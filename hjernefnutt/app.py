@@ -124,7 +124,15 @@ app.mount("/vendor", StaticFiles(directory=Path(__file__).parent / "static" / "v
 
 @app.get("/login")
 def login_page():
-    return FileResponse(Path(__file__).parent / "static" / "login.html")
+    """Only the saved light/dark choice is passed to the (public) login page, nothing else from the preferences."""
+    html = (Path(__file__).parent / "static" / "login.html").read_text()
+    try:
+        theme = json.loads(_prefs().get("settings") or "{}").get("theme")
+    except ValueError:
+        theme = None
+    if theme in ("light", "dark"):
+        html = html.replace('<html lang="en">', f'<html lang="en" data-theme-pref="{theme}">', 1)
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
 def _with_session(r, request: Request):
