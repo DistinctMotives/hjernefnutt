@@ -66,6 +66,7 @@
                                        border-bottom:1.5px solid var(--mut); transform:rotate(45deg); margin-top:-4px; transition:transform .15s; }
   aside details.sec[open] > summary::after { transform:rotate(-135deg); margin-top:3px; }
   .secbody { padding:0 10px 12px; }
+  #inboxbar { padding:10px 10px 0; } #inboxbar a { display:flex; align-items:center; gap:8px; font-weight:500; } #inboxbar .mut { margin-left:auto; }
   .sacts { margin-left:auto; display:flex; gap:2px; margin-block:-6px; }
   aside details.sec > summary:has(.sacts)::after { margin-left:8px; }
   .secbody .empty { color:var(--dim); padding:2px 8px; }
@@ -182,6 +183,9 @@
   .icard .t { font-weight:600; cursor:pointer; } .icard .t .dir, .hrow .dir { color:var(--mut); font-weight:400; }
   .icard .pv { color:var(--mut); font-size:13px; margin:6px 0 10px; white-space:pre-wrap; max-height:4.6em; overflow:hidden; }
   .icard .acts { display:flex; flex-wrap:wrap; gap:6px; } .icard .acts .btn { padding:4px 10px; font-size:13px; }
+  .icard .sug { margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--hover); display:grid; gap:8px; font-size:13px; }
+  .icard .sug input { margin-left:6px; width:min(420px, 70%); font:13px var(--mono); padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+  .icard .sug .chip { margin-left:4px; }
   .hsec h2 { font:500 17px var(--sans); margin:24px 0 4px; } .hsec .hint { color:var(--mut); font-size:13px; margin-bottom:6px; }
   .hrow { padding:4px 8px; border-radius:5px; cursor:pointer; } .hrow:hover { background:var(--sel); } .hrow .x { color:var(--mut); font-size:12.5px; margin-left:8px; }
   .ptable { border-collapse:collapse; width:100%; font-size:13.5px; } .ptable th, .ptable td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
@@ -361,6 +365,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
 <div class="app">
   <div id="scrim"></div>
   <aside id="side">
+    <div class="side-list" id="inboxbar" hidden><a href="#/inbox"><svg class="i sm" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Inbox <span class="mut" id="inboxn"></span></a></div>
     <details class="sec" open data-sec="pins" id="pinsec" hidden><summary>Pinned</summary><div class="secbody side-list" id="pins"></div></details>
     <details class="sec" open data-sec="vault"><summary>Vault<span class="sacts"><button class="ib" id="newnote" title="New note"><svg class="i" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M9 15h6M12 12v6"/></svg></button><button class="ib" data-view="docs" title="Upload documents"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg></button></span></summary><div class="secbody tree" id="tree"></div></details>
     <details class="sec" open data-sec="channels"><summary>Channels <span class="n" id="chann"></span><span class="sacts">
@@ -1059,7 +1064,8 @@ const REVIEW = [['changes', 'Changes by agents', 'ccount'], ['inbox', 'Inbox', '
 $('#review').onclick = e => { const b = e.currentTarget.getBoundingClientRect();
   menu({preventDefault() {}, clientX: b.right - 220, clientY: b.bottom + 4, target: e.currentTarget}, 'Review',
     REVIEW.map(([v, label, c]) => ({label: label + (c && $('#' + c).textContent ? ` (${$('#' + c).textContent})` : ''), run: () => v === 'clip' ? openClip() : show(v)}))); };
-new MutationObserver(() => $('#rcount').textContent = ['ccount', 'icount', 'pcount'].reduce((n, c) => n + (+$('#' + c).textContent || 0), 0) || '')
+new MutationObserver(() => { $('#rcount').textContent = ['ccount', 'icount', 'pcount'].reduce((n, c) => n + (+$('#' + c).textContent || 0), 0) || '';
+  $('#inboxn').textContent = $('#icount').textContent; $('#inboxbar').hidden = !$('#icount').textContent; })  // sidebar Inbox: only when something waits
   .observe($('#review > [hidden]'), {subtree: true, childList: true, characterData: true});
 document.addEventListener('mousedown', e => { if (!e.target.closest('#ctx')) closeMenu(); });
 window.addEventListener('blur', closeMenu); $('aside').addEventListener('scroll', closeMenu);
@@ -1866,6 +1872,7 @@ async function refreshCounts() {
 }
 async function status() {
   const s = await api('/api/status');
+  chatOn = !!s.chat;
   const errs = SIDES.filter(k => s[k]?.git_error).map(k => `${k}: git sync failing`);
   if (errs.length) setSaved(errs.join(' · '), 'bad');
 }
@@ -1877,8 +1884,9 @@ async function status() {
   window.addEventListener('popstate', () => route(false));
 })();
 // ---------- inbox triage ----------
-let inboxRows = [];
+let inboxRows = [], chatOn = null;
 async function loadInbox() {
+  if (chatOn === null) await status().catch(() => {});
   inboxRows = await api('/api/inbox');
   $('#icount').textContent = inboxRows.length || '';
   $('#v-inbox').innerHTML = `<div class="page"><h1>Inbox</h1>
@@ -1887,7 +1895,8 @@ async function loadInbox() {
     ${inboxRows.map((n, i) => `<div class="icard" data-i="${i}"><div class="t" data-open>${n.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(n.side)}/${esc(split(n.path)[0])}</span>${esc(split(n.path)[1])}</div>
       <div class="pv">${esc(n.preview.replace(/^# .*\n+/, ''))}</div>
       <div class="acts">${n.suggest.map(d => `<button class="btn" data-to="${esc(d)}" title="Move to ${esc(n.side + '/' + d)}">→ ${esc(d)}</button>`).join('')}
-        <button class="btn" data-act="move">Move to…</button><button class="btn" data-act="archive">Archive</button></div></div>`).join('')
+        <button class="btn" data-act="move">Move to…</button><button class="btn" data-act="archive">Archive</button>
+        ${chatOn ? `<button class="btn" data-act="suggest" title="Ask the local model for a folder, name, tags and links">Suggest</button>` : ''}</div><div class="sug" hidden></div></div>`).join('')
       || '<p class="note-msg">Inbox is empty.</p>'}</div>`;
 }
 $('#v-inbox').onclick = e => {
@@ -1899,7 +1908,35 @@ $('#v-inbox').onclick = e => {
   if (b.dataset.to) return doMove({side: n.side, path: n.path, new_side: n.side, new_path: b.dataset.to + n.path.split('/').pop()});
   if (b.dataset.act === 'move') return openMove(n.side, n.path, 'move');
   if (b.dataset.act === 'archive') return archiveNote(n.side, n.path);
+  if (b.dataset.act === 'suggest') return suggestFor(card, n, b);
+  if (b.dataset.act === 'dismiss') { card.querySelector('.sug').hidden = true; return; }
+  if (b.dataset.act === 'accept') return acceptSuggestion(card, n, b);
 };
+// Suggest: the local model proposes folder, name, tags and links; the server keeps only folders and notes that exist
+async function suggestFor(card, n, b) {
+  const box = card.querySelector('.sug'); b.disabled = true; b.textContent = 'Thinking…';
+  try {
+    const r = await api('/api/inbox/suggest', json('POST', {side: n.side, path: n.path}));
+    box.dataset.r = JSON.stringify(r);
+    box.innerHTML = `<label>Move to <input class="sug-path" value="${esc((r.folder || '') + r.name + '.md')}" spellcheck="false"></label>
+      ${r.folder ? '' : '<div class="mut">No existing folder fits; type one.</div>'}
+      ${r.tags.length ? `<div>Tags ${r.tags.map(t => `<span class="chip">#${esc(t)}</span>`).join('')}</div>` : ''}
+      ${r.links.length ? `<div>Link to ${r.links.map(l => `<span class="chip">[[${esc(l)}]]</span>`).join('')}</div>` : ''}
+      <div class="acts"><button class="btn p" data-act="accept">Accept</button><button class="btn" data-act="dismiss">Dismiss</button></div>`;
+    box.hidden = false; box.querySelector('.sug-path').focus();
+  } catch (err) { toast(err.message, 'bad'); }
+  b.disabled = false; b.textContent = 'Suggest';
+}
+async function acceptSuggestion(card, n, b) {
+  const r = JSON.parse(card.querySelector('.sug').dataset.r), to = card.querySelector('.sug-path').value.trim().replace(/^\/+/, '');
+  const i = to.lastIndexOf('/');
+  if (i < 1) return toast('Put it in a folder, e.g. resources/name.md', 'bad');
+  b.disabled = true;
+  try {
+    const res = await api('/api/inbox/apply', json('POST', {side: n.side, path: n.path, folder: to.slice(0, i), name: to.slice(i + 1).replace(/\.md$/, ''), tags: r.tags, links: r.links}));
+    toast(`Filed as ${n.side}/${res.path}`); await loadTree(); loadInbox();
+  } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
+}
 // ---------- brain health ----------
 async function loadHealth() {
   $('#v-health').innerHTML = '<div class="page"><h1>Brain health</h1><p class="note-msg">Checking…</p></div>';

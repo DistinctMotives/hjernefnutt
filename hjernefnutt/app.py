@@ -10,6 +10,7 @@ import re
 import threading
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
@@ -19,7 +20,8 @@ from pydantic import BaseModel
 from . import chat, clip, digest, mcp_server
 from .chats import Chats
 from .auth import ApiKeys, Sessions
-from .vault import IMAGE_TYPES, ConflictError, PathError, Vault, link_key, search_all
+from .vault import IMAGE_TYPES, WIKILINK, ConflictError, PathError, Vault, link_key, search_all
+from .vault import _frontmatter as vault_frontmatter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("hjernefnutt")
@@ -559,6 +561,66 @@ def inbox():
             out.append({"side": side, "path": rel, "mtime": int(p.stat().st_mtime), "preview": body[:240],
                         "suggest": sorted(folders, key=lambda d: -folders[d])[:3]})
     return sorted(out, key=lambda x: -x["mtime"])
+
+
+def _folders(v: Vault) -> list[str]:
+    return sorted({r.rsplit("/", 1)[0] + "/" for r in (v.rel(p) for p in v.notes()) if "/" in r and not r.startswith(FOLDER_SKIP)})
+
+
+class NoteRef(BaseModel):
+    side: str
+    path: str
+
+
+@app.post("/api/inbox/suggest")
+async def inbox_suggest(body: NoteRef):
+    """The local model's folder, name, tags and links for an inbox note, cut down to things that exist."""
+    if not CHAT_BASE_URL:
+        raise HTTPException(503, "CHAT_BASE_URL not configured")
+    v = vault(body.side)
+    text = v.read(body.path)
+    folders = await asyncio.to_thread(_folders, v)
+    related = [Path(r["path"]).stem for r in await asyncio.to_thread(v.related, body.path, 8)]
+    tags = [t["tag"] for t in (await asyncio.to_thread(v.tags))[:60]]
+    try:
+        d = await chat.suggest(body.path, text, folders, related, tags, CHAT_BASE_URL, CHAT_MODEL)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"chat model unavailable: {e}")
+    lst = lambda k: [str(x) for x in d.get(k) or [] if isinstance(x, (str, int))] if isinstance(d.get(k), list) else []
+    folder = str(d.get("folder") or "").strip().strip("/") + "/"
+    name = re.sub(r"[^\w-]+", "-", str(d.get("name") or "").lower()).strip("-")[:60]
+    return {"folder": folder if folder in folders else None,
+            "name": name or Path(body.path).stem,
+            "tags": list(dict.fromkeys(t.lower().lstrip("#") for t in lst("tags") if re.fullmatch(r"#?[\w/-]{1,30}", t)))[:4],
+            "links": [x for x in dict.fromkeys(lst("links")) if x in related][:4]}
+
+
+class ApplyIn(NoteRef):
+    folder: str
+    name: str
+    tags: list[str] = []
+    links: list[str] = []
+
+
+@app.post("/api/inbox/apply")
+def inbox_apply(body: ApplyIn):
+    """Accept a suggestion: add tags and a Related line, then move the note (links to it are rewritten)."""
+    v = vault(body.side)
+    name = re.sub(r"[^\w-]+", "-", body.name.lower()).strip("-")[:60] or Path(body.path).stem
+    new = body.folder.strip("/") + "/" + name + ".md"
+    if v.safe_path(new) != v.safe_path(body.path) and v.safe_path(new).exists():
+        raise HTTPException(409, f"{new} already exists")
+    text = v.read(body.path)
+    fm = vault_frontmatter(text)[0]
+    have = fm.get("tags") or []
+    have = [str(t) for t in (have if isinstance(have, list) else [have])]
+    if tags := [t for t in body.tags if t not in have]:
+        v.update_properties(body.path, {"tags": have + tags}, [], OWNER)
+    known = {link_key(t) for t in WIKILINK.findall(v.read(body.path))}
+    if links := [x for x in body.links if link_key(x) not in known]:
+        v.append(body.path, "\nRelated: " + ", ".join(f"[[{x}]]" for x in links), OWNER)
+    v.move(body.path, new, OWNER)
+    return {"path": v.canon(new)}
 
 
 def _known_links() -> set[str]:
