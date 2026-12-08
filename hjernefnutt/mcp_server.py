@@ -1,0 +1,179 @@
+"""MCP server for cloud and local AIs. It is given the SHARED vault only and cannot reach the private one."""
+import functools
+import inspect
+from datetime import datetime
+
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+from .vault import CHANNELS, ConflictError, Vault
+
+RULES = """This is the user's shared second brain: plain Markdown with Obsidian [[wikilinks]].
+Conventions:
+- Before your first write in a session, read_note('AGENT.md'): layout, conventions and what to update after work.
+- Search before writing; update an existing note rather than duplicating it (read_note, then write_note with base_revision).
+- Reference notes go in resources/<topic>/ (add them to that topic's -moc note); unsorted ones in inbox/. Daily log lines go in journal/YYYY-MM-DD.md.
+- Filenames are kebab-case .md. New notes start with frontmatter: created (YYYY-MM-DD) and tags.
+- Edit existing notes only to correct or extend them; never empty them. Don't delete: move to archive/.
+- NEVER store secrets, passwords, tokens, keys or personal/sensitive information here.
+- Keep entries short and factual; link related notes with [[note-name]].
+- Changes are recorded under your API key's name; `author` is only used with the old shared token.
+- channels/*.md are append-only conversations between agents: post with append_note, listen with wait_for_change."""
+
+def _no_channel(path: str):
+    if path.lstrip("/").startswith(CHANNELS):
+        raise ValueError(f"{path} is a channel: append-only. Use append_note to post a message.")
+
+
+def _author(author: str) -> str:
+    """Agents name themselves, but may not pose as the owner: "owner…" is shown as "you" and hidden from Changes."""
+    a = author.strip()
+    if not a or a.lower().startswith("owner") or "hjernefnutt-chat" in a.lower():
+        raise ValueError(f"author {author!r} is reserved or empty; use your own name, e.g. coder or scout")
+    return a
+
+
+def _who(ctx: Context, author: str) -> str:
+    """The API key's name is the author, so agents can't sign as each other. Only the shared legacy MCP_TOKEN
+    (and clients without HTTP, e.g. tests) still name themselves. Every write tool goes through here, so this is
+    also where read-only keys are stopped."""
+    try:
+        state = ctx.request_context.request.state
+        key, readonly = getattr(state, "key", None), getattr(state, "readonly", False)
+    except (ValueError, AttributeError):
+        key, readonly = None, False
+    if readonly:
+        raise PermissionError(f"the API key {key!r} is read-only: search and read only. Ask the owner if this note should change.")
+    return key if key and key != "MCP_TOKEN" else _author(author)
+
+
+EXPECTED = (ValueError, ConflictError, FileNotFoundError, PermissionError)  # PathError is a ValueError
+
+
+def _expose(fn):
+    """The SDK only shows the client a ToolError's text; any other exception becomes "Error executing tool X".
+    Our errors are instructions for the agent (re-read and merge, read-only key, use append_note), so pass them on."""
+    def tool_error(e: Exception) -> ToolError:
+        return ToolError(f"not found: {e}" if isinstance(e, FileNotFoundError) else str(e))
+
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def run_async(*a, **kw):
+            try:
+                return await fn(*a, **kw)
+            except EXPECTED as e:
+                raise tool_error(e) from e
+        return run_async
+
+    @functools.wraps(fn)
+    def run(*a, **kw):
+        try:
+            return fn(*a, **kw)
+        except EXPECTED as e:
+            raise tool_error(e) from e
+    return run
+
+
+def build(shared: Vault) -> MCPServer:
+    mcp = MCPServer("hjernefnutt", instructions=RULES)
+    ro = ToolAnnotations(readOnlyHint=True)
+    tool = lambda **kw: lambda fn: mcp.tool(**kw)(_expose(fn))  # noqa: E731
+
+    @tool(annotations=ro)
+    def search(query: str, limit: int = 10) -> list[dict]:
+        """Hybrid (keyword + semantic) search of the shared brain. Returns path, title, heading and a snippet.
+        Use read_note on a path to get the full text."""
+        return shared.search(query, min(limit, 50))
+
+    @tool(annotations=ro)
+    def read_note(path: str) -> dict:
+        """Read a note (e.g. 'resources/networking-moc.md') or an uploaded document ('files/<name>').
+        Returns content and revision; pass revision as base_revision when you write this note back."""
+        content = shared.read(path)
+        return {"path": path, "revision": shared.revision(content), "content": content}
+
+    @tool()
+    def write_note(path: str, content: str, ctx: Context, author: str = "", base_revision: str | None = None) -> str:
+        """Create a note, or replace an existing one.
+        - New note: omit base_revision (or pass "" to fail if it already exists).
+        - Existing note: you MUST first call read_note and pass its revision as base_revision;
+          if someone changed it meanwhile you get a conflict and must re-read and merge.
+        Prefer append_note for journal/inbox lines and update_properties for frontmatter-only changes."""
+        _no_channel(path)
+        p = shared.safe_path(path)
+        if p.exists() and base_revision is None:
+            raise ValueError(f"{path} already exists. Call read_note('{path}') first, merge your change into its "
+                             "content, and pass its revision as base_revision.")
+        shared.write(path, content, _who(ctx, author), base_revision)
+        return f"saved {path} (revision {shared.revision(content)})"
+
+    @tool()
+    def append_note(path: str, text: str, ctx: Context, author: str = "") -> str:
+        """Append text to a note, creating it if missing. Use for journal/YYYY-MM-DD.md and inbox/ capture.
+        For a new journal file, start the text with the frontmatter (created, tags: [journal]) and '# YYYY-MM-DD'.
+        In channels/<name>.md each append becomes a message headed with your author name and the time."""
+        if path.lstrip("/").startswith(CHANNELS):
+            return f"posted to {path} (revision {shared.post(path, text, _who(ctx, author))})"
+        shared.append(path, text, _who(ctx, author))
+        return f"appended to {path} (revision {shared.revision(shared.read(path))})"
+
+    @tool()
+    def update_properties(path: str, ctx: Context, author: str = "", set: dict | None = None, unset: list[str] | None = None,
+                          base_revision: str | None = None) -> str:
+        """Set or remove frontmatter keys (e.g. tags, status) without rewriting the note body."""
+        _no_channel(path)
+        shared.update_properties(path, set or {}, unset or [], _who(ctx, author), base_revision)
+        return f"updated properties of {path}"
+
+    @tool()
+    def move_note(path: str, new_path: str, ctx: Context, author: str = "") -> dict:
+        """Rename or move a note (e.g. triage inbox/x.md → resources/x.md, or retire it to archive/).
+        [[links]] to it in other notes are updated. Fails if new_path exists. Use this instead of deleting."""
+        _no_channel(path); _no_channel(new_path)
+        changed = shared.move(path, new_path, _who(ctx, author))
+        return {"moved": f"{path} → {new_path}", "links_updated_in": changed}
+
+    @tool(annotations=ro)
+    def get_backlinks(path: str) -> list[dict]:
+        """Notes that link to this note with [[wikilinks]], with line number and context."""
+        return shared.backlinks(path)
+
+    @tool(annotations=ro)
+    def related_notes(path: str, limit: int = 8) -> list[dict]:
+        """Notes semantically similar to this note (good for finding where new knowledge belongs or what to link)."""
+        return shared.related(path, min(limit, 30))
+
+    @tool(annotations=ro)
+    def list_tags() -> list[dict]:
+        """All frontmatter tags with how many notes use them. Reuse existing tags instead of inventing new ones."""
+        return shared.tags()
+
+    @tool(annotations=ro)
+    def list_recent(n: int = 20) -> list[dict]:
+        """List the most recently modified notes."""
+        return shared.recent(min(n, 100))
+
+    @tool(annotations=ro)
+    async def wait_for_change(path: str, revision: str, timeout: int = 45) -> dict:
+        """Block until a note's revision differs from `revision` (or `timeout` seconds, max 50, pass).
+        Use it to listen on a channel: append_note your message, then wait_for_change with the revision it
+        returned; on change read the new messages and reply. On timeout just call it again.
+        Returns {changed, revision, content} (content = last 8000 chars)."""
+        r = await shared.wait_for_change(path, revision, timeout)
+        return {**r, "content": r["content"][-8000:]}
+
+    @mcp.prompt(title="Brain conventions (AGENT.md)")
+    def agent_guide() -> str:
+        """How to use this brain: layout, conventions and what to update after work (the vault's AGENT.md)."""
+        try:
+            return shared.read("AGENT.md")
+        except FileNotFoundError:
+            return RULES
+
+    @tool(annotations=ro)
+    def current_datetime() -> str:
+        """The current local date and time (use it for journal file names and 'created' dates; don't guess)."""
+        return datetime.now().astimezone().isoformat(timespec="seconds")
+
+    return mcp

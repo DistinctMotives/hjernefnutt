@@ -1,0 +1,20 @@
+[project]
+name = "hjernefnutt"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi>=0.165.2",
+    "httpx>=0.29.0",
+    "markitdown[docx,pdf,pptx,xlsx]>=0.1.10",
+    "mcp>=2.3.0",
+    "meilisearch>=0.43.0",
+    "python-multipart>=0.0.34",
+    "pyyaml>=6.0.4",
+    "uvicorn>=0.56.0",
+    "watchfiles>=1.3.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

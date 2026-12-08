@@ -1,0 +1,781 @@
+"""One Markdown vault: files on disk + its own Meilisearch index + git sync."""
+import asyncio
+import hashlib
+import logging
+import re
+import subprocess
+import threading
+import time
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+
+import yaml
+from meilisearch import Client
+from meilisearch.errors import MeilisearchApiError
+
+log = logging.getLogger("hjernefnutt")
+
+EMBEDDER = {
+    "source": "huggingFace",  # runs inside Meilisearch, on CPU
+    # bge-m3 beat multilingual-e5-small (MRR 0.78 vs 0.60) on 8 EN/NO queries over the real brain;
+    # cost: ~100 ms per query and ~7 min first full index on 8 cores
+    "model": "BAAI/bge-m3",
+    "documentTemplate": "{{doc.title}}. {{doc.heading}}. {{doc.body|truncatewords: 200}}",
+}
+MAX_CHUNK = 2500  # chars; smaller chunks retrieve more precisely
+
+
+class PathError(ValueError):
+    pass
+
+
+class ConflictError(Exception):
+    def __init__(self, path: str, current: str, hint: str = ""):
+        self.path, self.current = path, current
+        super().__init__(hint or f"{path} changed since you read it (current revision {current or 'none: note does not exist'}). "
+                                 "Call read_note again, merge your change into the current content, and retry with the new base_revision.")
+
+
+TASK = re.compile(r"^\s*[-*+] \[ \] (.+)$")
+OPEN_ITEMS = re.compile(r"open items|todo|to do|next steps", re.I)
+WIKILINK = re.compile(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]")
+
+
+CHANNELS = "channels/"  # append-only conversation notes
+# a channel message starts with a line "**author** · <ISO time>"; text that looks like one would fake a new message
+MSG_HEADER = re.compile(r"^(\s*)(\*\*[^\n]*\*\*\s*·)", re.M)
+
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}  # no svg: it can run script
+
+LINK_PARTS = re.compile(r"(!?\[\[)([^\]|#\n]+)((?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\])")
+
+
+def link_key(target: str) -> str:
+    """Obsidian resolves [[links]] by note name, case-insensitively."""
+    return Path(target.strip()).stem.lower()
+
+
+def _commit(c: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{7,40}", c):
+        raise PathError(f"invalid commit id: {c!r}")
+    return c
+
+
+def _frontmatter(text: str) -> tuple[dict, str]:
+    if text.startswith("---\n"):
+        end = text.find("\n---", 4)
+        if end != -1:
+            try:
+                fm = yaml.safe_load(text[4:end]) or {}
+            except yaml.YAMLError:
+                fm = {}
+            return (fm if isinstance(fm, dict) else {}), text[end + 4 :].lstrip("\n")
+    return {}, text
+
+
+def chunk(path: str, text: str, source: str = "note") -> list[dict]:
+    """Split Markdown into one search document per #/## section (ignoring code fences)."""
+    fm, body = _frontmatter(text)
+    title = str(fm.get("title") or Path(path).stem)
+    tags = fm.get("tags") or []
+    tags = [str(t) for t in tags] if isinstance(tags, list) else [str(tags)]
+    sections, heading, buf, fence = [], "", [], False
+    for line in body.splitlines():
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        if not fence and re.match(r"#{1,2} ", line):
+            sections.append((heading, buf))
+            heading, buf = line.lstrip("# ").strip(), []
+        else:
+            buf.append(line)
+    sections.append((heading, buf))
+    docs = []
+    for heading, lines in sections:
+        text_ = "\n".join(lines).strip()
+        if not text_ and not heading:
+            continue
+        for i in range(0, max(len(text_), 1), MAX_CHUNK):
+            n = len(docs)
+            docs.append({
+                "id": hashlib.sha1(f"{path}#{n}".encode()).hexdigest()[:20],
+                "path": path, "title": title, "heading": heading,
+                "body": text_[i : i + MAX_CHUNK], "tags": tags, "source": source,
+            })
+    return docs
+
+
+class Vault:
+    def __init__(self, name: str, root: str | Path, meili: Client, files_dir: str | Path,
+                 skip_dirs: tuple[str, ...] = (), side: str = ""):
+        self.name = name  # Meilisearch index uid
+        self.side = side or name  # "shared" / "private"
+        self.root = Path(root).resolve()
+        self.files_dir = Path(files_dir).resolve()
+        self.meili = meili
+        self.index = meili.index(name)
+        self.skip_dirs = skip_dirs  # not indexed (e.g. private outbox/)
+        self.lock = threading.RLock()  # one writer: file writes + git
+        self.hashes: dict[str, str] = {}
+        self.authors: dict[str, set[str]] = {}  # path -> actors since last commit
+        self.git_error = ""
+        self.semantic = True
+        self.last_task: int | None = None
+        self.settings_task: int | None = None
+
+    # ---------- paths ----------
+    def safe_path(self, rel: str) -> Path:
+        p = (self.root / rel.lstrip("/")).resolve()
+        if not p.is_relative_to(self.root) or p.suffix != ".md" or any(
+            part.startswith(".") for part in p.relative_to(self.root).parts
+        ):
+            raise PathError(f"invalid note path: {rel!r}")
+        return p
+
+    def rel(self, p: Path) -> str:
+        return p.relative_to(self.root).as_posix()
+
+    def notes(self):
+        for p in self.root.rglob("*.md"):
+            parts = p.relative_to(self.root).parts
+            if not any(x.startswith(".") for x in parts) and parts[0] not in self.skip_dirs:
+                yield p
+
+    # ---------- index ----------
+    def setup(self):
+        """Enqueue index settings. Doesn't wait: an embedder change re-embeds everything (minutes)."""
+        try:
+            self.meili.get_index(self.name)
+        except MeilisearchApiError:  # first start: searches fail until the index exists
+            self._wait(self.meili.create_index(self.name, {"primaryKey": "id"}))
+        self.settings_task = self.index.update_settings({
+            "filterableAttributes": ["path", "source", "tags"],
+            "searchableAttributes": ["title", "heading", "body", "tags", "path"],
+            "embedders": {"default": EMBEDDER},
+        }).task_uid
+
+    def check_embedder(self):
+        done = self.meili.wait_for_task(self.settings_task, timeout_in_ms=24 * 3600_000, interval_in_ms=2000)
+        if done.status != "succeeded":
+            log.warning("%s: embedder setup failed (%s); keyword search only", self.name, done.error)
+            self.semantic = False
+
+    def _wait(self, task):
+        done = self.meili.wait_for_task(task.task_uid, timeout_in_ms=600_000, interval_in_ms=100)
+        if done.status != "succeeded":
+            raise RuntimeError(f"meilisearch task failed: {done.error}")
+
+    def index_status(self) -> dict:
+        """For the UI: queued index changes, notes/chunks indexed, and whether semantic search is ready."""
+        pending = self.meili.get_tasks({"indexUids": [self.name], "statuses": ["enqueued", "processing"], "limit": 1}).total
+        embedder = "off" if not self.semantic else "ready"
+        if self.semantic and self.settings_task is not None and self.meili.get_task(self.settings_task).status in ("enqueued", "processing"):
+            embedder = "setting up"
+        return {"pending": pending, "notes": len(self.hashes), "chunks": self.index.get_stats().number_of_documents, "embedder": embedder}
+
+    def flush(self):
+        """Wait until every queued index change is searchable (tests, mostly)."""
+        if self.last_task is not None:
+            self.meili.wait_for_task(self.last_task, timeout_in_ms=600_000, interval_in_ms=100)
+
+    def _replace(self, paths: list[str], docs: list[dict]):
+        # Meili applies tasks in order, so nobody waits for embedding; writes return immediately
+        for i in range(0, len(paths), 100):
+            f = "path IN [" + ", ".join(f'"{_q(p)}"' for p in paths[i:i + 100]) + "]"
+            self.last_task = self.index.delete_documents(filter=f).task_uid
+        for i in range(0, len(docs), 1000):
+            self.last_task = self.index.add_documents(docs[i:i + 1000]).task_uid
+
+    def _chunks(self, path: str, text: str, source: str) -> list[dict] | None:
+        h = hashlib.sha1(text.encode()).hexdigest()
+        if self.hashes.get(path) == h:
+            return None
+        self.hashes[path] = h
+        docs = chunk(path, text, source)
+        for d in docs:
+            d["hash"] = h
+        return docs
+
+    def index_text(self, path: str, text: str, source: str = "note"):
+        docs = self._chunks(path, text, source)
+        if docs is not None:
+            self._replace([path], docs)
+
+    def unindex(self, path: str):
+        self._replace([path], [])
+        self.hashes.pop(path, None)
+
+    def reindex(self):
+        """Sync the index with disk in one batch: only changed notes are re-embedded."""
+        self.hashes = {}
+        offset = 0
+        while True:
+            page = self.index.get_documents({"fields": ["path", "hash"], "limit": 1000, "offset": offset})
+            for d in page.results:
+                d = dict(d)
+                self.hashes[d["path"]] = d.get("hash", "")
+            if len(page.results) < 1000:
+                break
+            offset += 1000
+        changed, docs, on_disk = [], [], set()
+        for p in self.notes():
+            rel = self.rel(p)
+            on_disk.add(rel)
+            new = self._chunks(rel, p.read_text(errors="replace"), "note")
+            if new is not None:
+                changed.append(rel)
+                docs += new
+        gone = [p for p in self.hashes if p not in on_disk and not p.startswith("files/")]
+        for p in gone:
+            self.hashes.pop(p)
+        self._replace(changed + gone, docs)
+        log.info("%s: reindex queued %d changed, %d removed notes", self.name, len(changed), len(gone))
+
+    async def watch(self):
+        from watchfiles import awatch, Change
+        async for changes in awatch(self.root, watch_filter=lambda c, p: p.endswith(".md") and "/.git/" not in p):
+            for change, p in changes:
+                p = Path(p)
+                try:
+                    rel = self.rel(p)
+                    if rel.split("/")[0] in self.skip_dirs:
+                        continue
+                    if change == Change.deleted or not p.exists():
+                        await asyncio.to_thread(self.unindex, rel)
+                    else:
+                        await asyncio.to_thread(self.index_text, rel, p.read_text(errors="replace"))
+                except Exception:
+                    log.exception("%s: reindex of %s failed", self.name, p)
+
+    def _query(self, q: str, semantic_ratio: float) -> dict:
+        params = {
+            "indexUid": self.name, "q": q,
+            "attributesToRetrieve": ["path", "title", "heading", "source"],
+            "attributesToCrop": ["body"], "cropLength": 40,
+            "attributesToHighlight": ["body", "title", "heading"],
+            "highlightPreTag": "<mark>", "highlightPostTag": "</mark>",
+        }
+        if self.semantic and semantic_ratio > 0:
+            params["hybrid"] = {"embedder": "default", "semanticRatio": semantic_ratio}
+        return params
+
+    def search(self, q: str, limit: int = 10, semantic_ratio: float = 0.5) -> list[dict]:
+        return search_all([self], q, limit, semantic_ratio)
+
+    # ---------- notes ----------
+    def read(self, rel: str) -> str:
+        if rel.startswith("files/"):
+            p = (self.files_dir / (Path(rel).name + ".txt"))
+            if p.exists():
+                return p.read_text()
+        p = self.safe_path(rel)
+        if not p.exists():
+            raise FileNotFoundError(rel)
+        return p.read_text()
+
+    @staticmethod
+    def revision(text: str | None) -> str:
+        """Content hash agents pass back as base_revision ("" = note does not exist)."""
+        return hashlib.sha1(text.encode()).hexdigest()[:12] if text is not None else ""
+
+    def write(self, rel: str, content: str, author: str, base_revision: str | None = None):
+        p = self.safe_path(rel)
+        with self.lock:
+            if base_revision is not None:
+                current = self.revision(p.read_text() if p.exists() else None)
+                if current != base_revision:
+                    raise ConflictError(rel, current)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(content)
+            self.authors.setdefault(rel, set()).add(author)
+        if rel.split("/")[0] not in self.skip_dirs:
+            self.index_text(rel, content)
+
+    def append(self, rel: str, text: str, author: str):
+        p = self.safe_path(rel)
+        with self.lock:  # serialise concurrent appends
+            old = p.read_text() if p.exists() else ""
+            sep = "" if not old or old.endswith("\n") else "\n"
+            self.write(rel, old + sep + text.rstrip("\n") + "\n", author)
+
+    def post(self, rel: str, text: str, author: str) -> str:
+        """Append one message to a channel note, headed with author and time. Returns the new revision."""
+        if not rel.lstrip("/").startswith(CHANNELS):
+            raise PathError(f"{rel} is not a channel ({CHANNELS}<name>.md)")
+        if not text.strip():
+            raise PathError("empty message")
+        author = re.sub(r"[*\r\n`\[\]]", "", author).strip()[:60] or "unknown"
+        text = MSG_HEADER.sub(lambda m: m.group(1) + "\\" + m.group(2), text)  # "\**x** ·" renders as text, never parses as a header
+        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        with self.lock:
+            self.append(rel, f"\n**{author}** · {stamp}\n\n{text.strip()}\n", author)
+            return self.revision(self.safe_path(rel).read_text())
+
+    async def wait_for_change(self, rel: str, revision: str, timeout: float = 45, gone=None) -> dict:
+        """Wait until the note's revision differs from `revision`, or timeout (max 50 s), or `gone()` (client left).
+        Async, so waiters (open notes, channels, agents) hold no threads."""
+        self.safe_path(rel)
+        # ponytail: polls the file every 0.5 s per waiter; switch to a Condition fed by the watcher if many agents wait
+        deadline = time.monotonic() + max(1, min(timeout, 50))
+        while True:
+            try:
+                content = self.read(rel)
+            except FileNotFoundError:
+                content = None
+            rev = self.revision(content)
+            if rev != revision or time.monotonic() >= deadline or (gone and await gone()):
+                return {"changed": rev != revision, "revision": rev, "content": content or "", "exists": content is not None}
+            await asyncio.sleep(0.5)
+
+    def update_properties(self, rel: str, set_: dict, unset: list[str], author: str, base_revision: str | None = None):
+        p = self.safe_path(rel)
+        with self.lock:
+            text = p.read_text() if p.exists() else None
+            if text is None:
+                raise FileNotFoundError(rel)
+            fm, body = _frontmatter(text)
+            fm.update(set_ or {})
+            for k in unset or []:
+                fm.pop(k, None)
+            # ponytail: re-dumps the whole frontmatter (key order kept, formatting may normalise)
+            head = yaml.safe_dump(fm, sort_keys=False, allow_unicode=True, default_flow_style=None).strip()
+            self.write(rel, (f"---\n{head}\n---\n\n{body}" if fm else body), author, base_revision)
+
+    def delete(self, rel: str, author: str):
+        p = self.safe_path(rel)
+        with self.lock:
+            p.unlink()
+            self.authors.setdefault(rel, set()).add(author)
+        self.unindex(rel)
+
+    def move(self, rel: str, new_rel: str, author: str, update_links: bool = True) -> list[str]:
+        """Rename/move a note inside this vault. Rewrites [[links]] to it; returns the notes whose links changed."""
+        src, dst = self.safe_path(rel), self.safe_path(new_rel)
+        if src == dst:
+            return []
+        with self.lock:
+            if not src.exists():
+                raise FileNotFoundError(rel)
+            if dst.exists():
+                raise ConflictError(new_rel, self.revision(dst.read_text()), f"{new_rel} already exists")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            src.rename(dst)
+            for r in (rel, new_rel):
+                self.authors.setdefault(r, set()).add(author)
+            changed = self._rewrite_links(rel, new_rel, author) if update_links else []
+            self._prune_dirs(src.parent)
+        self.unindex(rel)
+        if new_rel.split("/")[0] not in self.skip_dirs:
+            self.index_text(new_rel, dst.read_text())
+        return changed
+
+    def move_folder(self, old_dir: str, new_dir: str, author: str) -> list[str]:
+        """Move every note under old_dir/ to new_dir/ (links follow). Refuses if any target exists."""
+        old_dir, new_dir = old_dir.strip("/"), new_dir.strip("/")
+        if not old_dir or not new_dir or new_dir == old_dir or new_dir.startswith(old_dir + "/"):
+            raise PathError("invalid folder move")
+        moves = [(r, new_dir + r[len(old_dir):]) for r in (self.rel(p) for p in self.notes()) if r.startswith(old_dir + "/")]
+        if not moves:
+            raise FileNotFoundError(old_dir + "/")
+        for _, new in moves:
+            if self.safe_path(new).exists():
+                raise ConflictError(new, "", f"{new} already exists")
+        changed = set()
+        with self.lock:
+            for old, new in moves:
+                changed |= set(self.move(old, new, author))
+        return sorted(changed)
+
+    def delete_folder(self, dir_: str, author: str) -> int:
+        """Delete every note under dir_/ (owner only; one commit keeps it all recoverable from git). Returns the count."""
+        d = dir_.strip("/")
+        rels = [self.rel(p) for p in self.notes() if d and self.rel(p).startswith(d + "/")]
+        if not rels:
+            raise FileNotFoundError(d + "/")
+        with self.lock:
+            for r in rels:
+                self.delete(r, author)
+            for r in sorted(rels, key=lambda r: -r.count("/")):  # deepest first, so nested empty folders go too
+                self._prune_dirs(self.safe_path(r).parent)
+        return len(rels)
+
+    def _rewrite_links(self, old: str, new: str, author: str) -> list[str]:
+        old_key, old_path = link_key(old), old.removesuffix(".md").lower()
+        new_name, new_path = Path(new).stem, new.removesuffix(".md")
+        # ponytail: name-only links are left alone if another note shares the old name (Obsidian would ask)
+        ambiguous = any(link_key(self.rel(p)) == old_key for p in self.notes() if self.rel(p) != new)
+
+        def fix(m: re.Match) -> str:
+            target = m.group(2).strip()
+            if "/" in target:  # path-style link
+                hit = target.lower().removesuffix(".md") == old_path
+                return f"{m.group(1)}{new_path}{m.group(3)}" if hit else m.group(0)
+            if link_key(target) != old_key or ambiguous:
+                return m.group(0)
+            return f"{m.group(1)}{new_name}{m.group(3)}"
+
+        changed = []
+        for p in self.notes():
+            r = self.rel(p)
+            text = p.read_text(errors="replace")
+            new_text = LINK_PARTS.sub(fix, text)
+            if new_text != text:
+                self.write(r, new_text, author)
+                changed.append(r)
+        return changed
+
+    def _prune_dirs(self, d: Path):
+        while d != self.root and d.is_relative_to(self.root) and d.is_dir() and not any(d.iterdir()):
+            d.rmdir()
+            d = d.parent
+
+    def recent(self, n: int = 20) -> list[dict]:
+        ps = sorted(self.notes(), key=lambda p: p.stat().st_mtime, reverse=True)[:n]
+        return [{"side": self.side, "path": self.rel(p), "mtime": int(p.stat().st_mtime)} for p in ps]
+
+    # ---------- links, tags, related ----------
+    # ponytail: links and tags are computed by scanning every note per request (fine for a few thousand notes)
+    def backlinks(self, rel: str) -> list[dict]:
+        key = Path(rel).stem.lower()
+        out = []
+        for p in self.notes():
+            if self.rel(p) == rel:
+                continue
+            for i, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
+                if any(link_key(t) == key for t in WIKILINK.findall(line)):
+                    out.append({"side": self.side, "path": self.rel(p), "line": i, "context": line.strip()[:200]})
+        return out
+
+    def outlinks(self) -> dict[str, list[str]]:
+        """Every note's raw [[link]] targets (unresolved; the UI resolves names across both vaults)."""
+        return {self.rel(p): sorted({t.strip() for t in WIKILINK.findall(p.read_text(errors="replace"))}) for p in self.notes()}
+
+    def tasks(self) -> list[dict]:
+        """Unchecked `- [ ]` items, plus top-level bullets under an "Open items"-style heading, per note."""
+        out = []
+        for p in self.notes():
+            rel = self.rel(p)
+            if rel.startswith(("archive/", "channels/", "templates/")):
+                continue
+            items, section, fence = [], "", False
+            for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
+                if line.lstrip().startswith("```"):
+                    fence = not fence
+                if fence:
+                    continue
+                if line.startswith("#"):
+                    section = line.lstrip("#").strip()
+                elif m := TASK.match(line):
+                    items.append({"line": n, "raw": line, "text": m.group(1).strip(), "section": section, "checkbox": True})
+                elif OPEN_ITEMS.search(section) and re.match(r"[-*+] (?!\[[xX ]\])", line):
+                    items.append({"line": n, "raw": line, "text": line[2:].strip(), "section": section, "checkbox": False})
+            if items:
+                out.append({"path": rel, "mtime": p.stat().st_mtime, "items": items})
+        return sorted(out, key=lambda x: -x["mtime"])
+
+    def tags(self) -> list[dict]:
+        c = Counter()
+        for p in self.notes():
+            t = _frontmatter(p.read_text(errors="replace"))[0].get("tags") or []
+            for x in t if isinstance(t, list) else [t]:
+                c[str(x)] += 1
+        return [{"tag": k, "count": v} for k, v in c.most_common()]
+
+    def related(self, rel: str, limit: int = 8) -> list[dict]:
+        """Semantically similar notes (Meilisearch /similar on the note's first chunk)."""
+        if not self.semantic:
+            return []
+        try:
+            res = self.index.get_similar_documents({
+                "id": hashlib.sha1(f"{rel}#0".encode()).hexdigest()[:20], "embedder": "default",
+                "limit": limit * 4, "attributesToRetrieve": ["path", "title", "heading"]})
+        except MeilisearchApiError:
+            return []
+        out, seen = [], {rel}
+        for h in res.hits if hasattr(res, "hits") else res["hits"]:
+            h = dict(h)
+            if h["path"] not in seen:
+                seen.add(h["path"])
+                out.append({"side": self.side, "path": h["path"], "title": h["title"]})
+        return out[:limit]
+
+    # ---------- health, unlinked mentions ----------
+    def last_commit_dates(self) -> dict[str, str]:
+        """path -> ISO date of its last commit (one git log; mtimes are useless after a clone)."""
+        if not (self.root / ".git").exists():
+            return {}
+        try:
+            out = self._git("log", "--format=%x1e%aI", "--name-only", "--no-renames", "--", "*.md")
+        except subprocess.CalledProcessError:
+            return {}
+        dates = {}
+        for rec in out.split("\x1e")[1:]:
+            date, *files = rec.strip().splitlines()
+            for f in files:
+                dates.setdefault(f.strip(), date)
+        return dates
+
+    def health(self, known: set[str], stale_days: int = 180) -> dict:
+        """Broken [[links]] (digests and archive left out: they name old paths), notes nothing links to, projects without status, notes untouched for stale_days.
+        known = every link key (name and path) that resolves in any vault."""
+        skip = ("archive/", "channels/", "journal/", "templates/")
+        texts = {self.rel(p): p.read_text(errors="replace") for p in self.notes()}
+        broken, linked = [], set()
+        for rel, text in texts.items():
+            body = re.sub(r"```.*?```|`[^`\n]*`", "", text, flags=re.S)
+            for t in WIKILINK.findall(body):
+                t = t.strip()
+                if not t or re.search(r"\.(png|jpe?g|gif|webp|pdf)$", t, re.I):
+                    continue
+                k = link_key(t)
+                linked.add(k)
+                if k not in known and t.lower().removesuffix(".md") not in known and not rel.startswith(("archive/", "journal/weekly/")):
+                    broken.append({"path": rel, "target": t})
+        orphans = [r for r in texts if not r.startswith(skip + ("inbox/",)) and "/" in r
+                   and link_key(r) not in linked and not r.endswith("-moc.md")]
+        no_status = [r for r, t in texts.items() if r.startswith("projects/") and "status" not in _frontmatter(t)[0]]
+        cutoff = datetime.now().astimezone().timestamp() - stale_days * 86400
+        dates = self.last_commit_dates()
+        stale = sorted(({"path": r, "date": d} for r, d in dates.items()
+                        if r in texts and not r.startswith(skip) and datetime.fromisoformat(d).timestamp() < cutoff),
+                       key=lambda x: x["date"])
+        return {"broken": broken, "orphans": sorted(orphans), "no_status": sorted(no_status), "stale": stale}
+
+    @staticmethod
+    def mention_terms(rel: str, text: str) -> list[str]:
+        """What a note is called in prose: its name with spaces, frontmatter title/aliases, and its # heading."""
+        fm, body = _frontmatter(text)
+        terms = [Path(rel).stem.replace("-", " ").replace("_", " ")]
+        al = fm.get("aliases") or []
+        terms += [str(fm["title"])] if fm.get("title") else []
+        terms += [str(a) for a in (al if isinstance(al, list) else [al])]
+        if h := re.search(r"^# (.+)$", body, re.M):
+            terms.append(h.group(1).strip())
+        return sorted({t for t in terms if len(t) >= 4}, key=len, reverse=True)
+
+    def unlinked(self, terms: list[str], target_key: str, exclude: str) -> list[dict]:
+        """Lines that mention one of `terms` as plain text in notes that don't already link to the target."""
+        if not terms:
+            return []
+        pat = re.compile(r"(?<![\w\[/-])(" + "|".join(re.escape(t) for t in terms) + r")(?![\w\]-])", re.I)
+        out = []
+        for p in self.notes():
+            rel = self.rel(p)
+            if rel == exclude or rel.startswith(("archive/", "channels/")):
+                continue
+            text = p.read_text(errors="replace")
+            if any(link_key(t) == target_key for t in WIKILINK.findall(text)):
+                continue
+            lines = text.splitlines()
+            fm_lines = lines.index("---", 1) + 1 if lines[:1] == ["---"] and "---" in lines[1:] else 0
+            fence = False
+            for i, line in enumerate(lines, 1):
+                if line.lstrip().startswith("```"):
+                    fence = not fence
+                if fence or i <= fm_lines or line.startswith("#"):
+                    continue
+                clean = re.sub(r"\[\[.*?\]\]|`[^`]*`|\[[^\]]*\]\([^)]*\)|https?://\S+", lambda m: " " * len(m.group(0)), line)
+                if m := pat.search(clean):
+                    out.append({"side": self.side, "path": rel, "line": i, "term": m.group(1), "context": line.strip()[:200]})
+                    break
+        return out
+
+    def link_mention(self, rel: str, line: int, term: str, target: str, author: str):
+        """Turn the first plain-text `term` on `line` into [[target]] (or [[target|term]] when they differ)."""
+        p = self.safe_path(rel)
+        with self.lock:
+            lines = p.read_text().split("\n")
+            if not 1 <= line <= len(lines):
+                raise ValueError("that line no longer exists")
+            l = lines[line - 1]
+            clean = re.sub(r"\[\[.*?\]\]|`[^`]*`|\[[^\]]*\]\([^)]*\)|https?://\S+", lambda m: " " * len(m.group(0)), l)
+            m = re.compile(r"(?<![\w\[/-])" + re.escape(term) + r"(?![\w\]-])", re.I).search(clean)
+            if not m:
+                raise ValueError("the mention is no longer on that line; reload")
+            word = l[m.start():m.end()]
+            link = f"[[{target}]]" if word.lower() == target.lower() else f"[[{target}|{word}]]"
+            lines[line - 1] = l[:m.start()] + link + l[m.end():]
+            self.write(rel, "\n".join(lines), author)
+
+    # ---------- attachments (images pasted into notes; kept in the vault and in git) ----------
+    def add_attachment(self, filename: str, data: bytes) -> str:
+        ext = Path(filename).suffix.lower()
+        if ext not in IMAGE_TYPES:
+            raise PathError("only png, jpg, gif and webp images can be attached")
+        if len(data) > 15 * 1024 * 1024:
+            raise PathError("image is larger than 15 MB")
+        stem = re.sub(r"[^\w-]+", "-", Path(filename).stem).strip("-")[:40] or "image"
+        name = f"{datetime.now():%Y%m%d-%H%M%S}-{stem}{ext}"
+        d = self.root / "attachments"
+        with self.lock:
+            d.mkdir(exist_ok=True)
+            (d / name).write_bytes(data)
+            self.authors.setdefault(f"attachments/{name}", set()).add("owner (web UI)")
+        return f"attachments/{name}"
+
+    def attachment(self, ref: str) -> Path:
+        """An image in the vault by path, or by bare file name (Obsidian ![[name.png]]) anywhere in it."""
+        if "/" not in ref:
+            hit = next((p for p in self.root.rglob(ref) if not any(x.startswith(".") for x in p.relative_to(self.root).parts)), None)
+            ref = self.rel(hit) if hit else ref
+        p = (self.root / ref).resolve()
+        if (not p.is_relative_to(self.root) or p.suffix.lower() not in IMAGE_TYPES or not p.is_file()
+                or any(x.startswith(".") for x in p.relative_to(self.root).parts)):
+            raise FileNotFoundError(ref)
+        return p
+
+    # ---------- documents ----------
+    def add_file(self, filename: str, data: bytes) -> str:
+        from markitdown import MarkItDown
+        name = Path(filename).name
+        if not name or name.startswith("."):
+            raise PathError("invalid filename")
+        self.files_dir.mkdir(parents=True, exist_ok=True)
+        dest = self.files_dir / name
+        dest.write_bytes(data)
+        text = MarkItDown().convert(str(dest)).text_content
+        (self.files_dir / (name + ".txt")).write_text(text)
+        self.index_text(f"files/{name}", text, source="file")
+        return f"files/{name}"
+
+    def _file(self, name: str) -> Path:
+        p = self.files_dir / Path(name).name
+        if not Path(name).name or name.startswith(".") or p.suffix == ".txt" and (self.files_dir / p.stem).exists():
+            raise PathError(f"invalid document name: {name!r}")
+        return p
+
+    def list_files(self) -> list[dict]:
+        if not self.files_dir.is_dir():
+            return []
+        return sorted(({"side": self.side, "name": f.name, "path": f"files/{f.name}", "size": f.stat().st_size,
+                        "mtime": int(f.stat().st_mtime)}
+                       for f in self.files_dir.iterdir()
+                       if f.is_file() and not (f.suffix == ".txt" and (self.files_dir / f.stem).exists())),
+                      key=lambda d: -d["mtime"])
+
+    def delete_file(self, name: str):
+        """Permanent: documents are not in git. Removes original, extracted text and search entries."""
+        p = self._file(name)
+        if not p.is_file():
+            raise FileNotFoundError(f"files/{name}")
+        p.unlink()
+        (self.files_dir / (p.name + ".txt")).unlink(missing_ok=True)
+        self.unindex(f"files/{p.name}")
+
+    # ---------- git: sync, history, changes, undo ----------
+    def _git(self, *a: str) -> str:
+        return subprocess.run(["git", "-C", str(self.root), *a], check=True,
+                              capture_output=True, text=True, timeout=120).stdout
+
+    def _log(self, *a: str) -> list[dict]:
+        """Commits as {commit, date, author, subject, actors{path: actor}, files[(status, path)]}."""
+        if not (self.root / ".git").exists():
+            return []
+        try:
+            out = self._git("log", "--format=%x1e%H%x1f%aI%x1f%an%x1f%B%x1f", "--name-status", "--no-renames", *a)
+        except subprocess.CalledProcessError:
+            return []  # e.g. no commits yet
+        commits = []
+        for rec in out.split("\x1e")[1:]:
+            h, date, author, body, files = rec.split("\x1f")
+            actors = dict(m.groups() for m in re.finditer(r"^Changed-by: (.+?)\t(.+)$", body, re.M))
+            commits.append({"commit": h, "date": date, "author": author, "subject": body.split("\n")[0],
+                            "actors": actors,
+                            "files": [tuple(l.split("\t", 1)) for l in files.strip().splitlines() if "\t" in l]})
+        return commits
+
+    def history(self, rel: str, limit: int = 50) -> list[dict]:
+        self.safe_path(rel)
+        return [{"commit": c["commit"], "date": c["date"], "subject": c["subject"],
+                 "actor": c["actors"].get(rel, c["author"])}
+                for c in self._log(f"-n{limit}", "--", rel)]
+
+    def changes(self, since: str, limit: int = 300) -> list[dict]:
+        """Per-file edits since an ISO date, excluding the owner's own web edits."""
+        out = []
+        for c in self._log(f"--since={since}", f"-n{limit}"):
+            for status, path in c["files"]:
+                actor = c["actors"].get(path, c["author"])
+                if not path.endswith(".md") or path.split("/")[0] in self.skip_dirs or actor.startswith("owner"):
+                    continue
+                out.append({"side": self.side, "commit": c["commit"], "date": c["date"], "path": path,
+                            "status": {"A": "created", "D": "deleted"}.get(status, "edited"),
+                            "actor": actor, "subject": c["subject"]})
+        return out
+
+    def diff(self, commit: str, rel: str) -> str:
+        self.safe_path(rel)
+        return self._git("show", "--format=", _commit(commit), "--", rel)
+
+    def content_at(self, rev: str, rel: str) -> str | None:
+        try:
+            return self._git("show", f"{rev}:{rel}")
+        except subprocess.CalledProcessError:
+            return None  # file did not exist in that revision
+
+    def version(self, commit: str, rel: str) -> str | None:
+        self.safe_path(rel)
+        return self.content_at(_commit(commit), rel)
+
+    def undo(self, commit: str, rel: str, author: str):
+        """Revert one edit, but only if nothing changed the note afterwards."""
+        commit = _commit(commit)
+        p = self.safe_path(rel)
+        with self.lock:
+            after, before = self.content_at(commit, rel), self.content_at(f"{commit}^", rel)
+            current = p.read_text() if p.exists() else None
+            if current != after:
+                raise ConflictError(rel, self.revision(current),
+                                    "the note changed after this edit; use History to restore a version instead")
+            if before is None:
+                self.delete(rel, author)
+            else:
+                self.write(rel, before, author)
+
+    def restore(self, commit: str, rel: str, author: str):
+        content = self.content_at(_commit(commit), rel)
+        if content is None:
+            raise FileNotFoundError(f"{rel} does not exist in {commit[:8]}")
+        self.write(rel, content, author)
+
+    def git_sync(self):
+        if not (self.root / ".git").exists():
+            return
+        with self.lock:
+            try:
+                self._git("add", "-A")
+                if subprocess.run(["git", "-C", str(self.root), "diff", "--cached", "--quiet"]).returncode:
+                    trailers = "\n".join(f"Changed-by: {path}\t{a}"
+                                          for path, actors in sorted(self.authors.items()) for a in sorted(actors))
+                    self._git("commit", "-q", "-m", f"hjernefnutt: {time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n\n{trailers}")
+                    self.authors.clear()
+                if self._git("remote").strip():  # no remote = local-only vault, commit only
+                    # ponytail: rebase conflicts are not auto-resolved; shown in UI until fixed by hand
+                    self._git("pull", "--rebase", "--autostash", "-q")
+                    self._git("push", "-q")
+                self.git_error = ""
+            except subprocess.CalledProcessError as e:
+                self.git_error = (e.stderr or str(e)).strip()[-500:]
+                log.error("%s: git sync failed: %s", self.name, self.git_error)
+            except subprocess.TimeoutExpired:
+                self.git_error = "git timed out"
+
+    async def git_loop(self, interval: int = 60):
+        while True:
+            await asyncio.to_thread(self.git_sync)
+            await asyncio.sleep(interval)
+
+def search_all(vaults: list["Vault"], q: str, limit: int = 10, semantic_ratio: float = 0.5) -> list[dict]:
+    """Federated search: hits from several vaults ranked together by Meilisearch."""
+    by_name = {v.name: v for v in vaults}
+    try:
+        res = vaults[0].meili.multi_search([v._query(q, semantic_ratio) for v in vaults], federation={"limit": limit})
+    except MeilisearchApiError:  # e.g. embedder still being configured: keyword-only
+        res = vaults[0].meili.multi_search([v._query(q, 0) for v in vaults], federation={"limit": limit})
+    return [{"side": by_name[h["_federation"]["indexUid"]].side, "path": h["path"], "title": h["title"],
+             "heading": h["heading"], "source": h["source"], "snippet": h["_formatted"].get("body", "")}
+            for h in res["hits"]]
+
+
+def _q(s: str) -> str:
+    return s.replace("\\", "\\\\").replace('"', '\\"')

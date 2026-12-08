@@ -1,0 +1,12 @@
+{
+  "name": "hjernefnutt-vendor",
+  "private": true,
+  "description": "Builds hjernefnutt/static/vendor/ (run: npm ci && npm run build). Output is committed so the app needs no internet.",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "codemirror": "^6", "@codemirror/lang-markdown": "^6", "@codemirror/view": "^6", "@codemirror/language": "^6",
+    "@lezer/highlight": "^1", "@codemirror/lang-yaml": "^6", "@codemirror/language-data": "^6", "@codemirror/theme-one-dark": "^6",
+    "force-graph": "^1", "mermaid": "^11", "marked": "^15", "dompurify": "^3", "@highlightjs/cdn-assets": "^11"
+  },
+  "devDependencies": { "esbuild": "^0.25" }
+}

@@ -1,0 +1,670 @@
+"""hjernefnutt: "mcp" vault (what AIs see over MCP) + "private" vault (local only). Web UI/API for the owner."""
+import asyncio
+import base64
+import contextlib
+import hmac
+import json
+import logging
+import os
+import re
+import threading
+from pathlib import Path
+
+from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from meilisearch import Client
+from pydantic import BaseModel
+
+from . import chat, clip, digest, mcp_server
+from .chats import Chats
+from .auth import ApiKeys, Sessions
+from .vault import IMAGE_TYPES, ConflictError, PathError, Vault, link_key, search_all
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("hjernefnutt")
+
+env = os.environ
+MCP_TOKEN = env["MCP_TOKEN"]
+OWNER_PASSWORD = env["OWNER_PASSWORD"]
+OWNER_USERNAME = env.get("OWNER_USERNAME", "owner")
+CHAT_BASE_URL = env.get("CHAT_BASE_URL", "")
+CHAT_MODEL = env.get("CHAT_MODEL", "qwen3.6-27b")
+if len(MCP_TOKEN) < 24 or len(OWNER_PASSWORD) < 12:
+    raise SystemExit("MCP_TOKEN must be >= 24 chars and OWNER_PASSWORD >= 12 chars")
+if CHAT_BASE_URL:
+    chat.check_local_url(CHAT_BASE_URL)
+
+meili = Client(env.get("MEILI_URL", "http://meilisearch:7700"), env.get("MEILI_MASTER_KEY"))
+files = Path(env.get("FILES_DIR", "/files"))
+# side "mcp" = the vault exposed over MCP (index uid stays "shared" so a rename needs no re-embedding)
+prefix = env.get("INDEX_PREFIX", "")  # lets a second instance (e.g. a sandbox) share one Meilisearch
+shared = Vault(prefix + "shared", env.get("SHARED_VAULT", "/vault/shared"), meili, files / "shared", skip_dirs=("templates",), side="mcp")
+private = Vault(prefix + "private", env.get("PRIVATE_VAULT", "/vault/private"), meili, files / "private", skip_dirs=("outbox",))
+vaults = {"mcp": shared, "private": private}
+OWNER = "owner (web UI)"
+sessions = Sessions(OWNER_USERNAME, OWNER_PASSWORD, Path(env.get("PASSWORD_FILE", files / "owner-password.json")))
+chats_store = Chats(files / "chats")  # saved conversations; never in the mcp vault
+keys = ApiKeys(Path(env.get("KEYS_FILE", files / "api-keys.json")), MCP_TOKEN)
+COOKIE = "hf_session"
+PUBLIC = {"/login", "/favicon.ico"}
+
+mcp = mcp_server.build(shared)  # the mcp vault only, by construction
+mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp", host="0.0.0.0")
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_):
+    async def index_then_watch(v: Vault):
+        await asyncio.to_thread(v.reindex)
+        await asyncio.gather(v.watch(), asyncio.to_thread(v.check_embedder))
+
+    tasks = []
+    for v in vaults.values():
+        await asyncio.to_thread(v.git_sync)
+        await asyncio.to_thread(v.setup)
+        tasks += [asyncio.create_task(index_then_watch(v)), asyncio.create_task(v.git_loop(int(env.get("GIT_INTERVAL", 60))))]
+    tasks.append(asyncio.create_task(digest.loop(shared)))  # last week's digest of the mcp vault, checked hourly
+    log.info("ready: mcp=%s private=%s", shared.root, private.root)
+    async with mcp.session_manager.run():
+        yield
+    for t in tasks:
+        t.cancel()
+    for v in vaults.values():
+        await asyncio.to_thread(v.git_sync)
+
+
+app = FastAPI(title="hjernefnutt", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.router.routes.extend(mcp_app.routes)  # served at exactly /mcp (a Mount would 307-redirect to /mcp/)
+
+
+@app.middleware("http")
+async def auth(request: Request, call_next):
+    path, h = request.url.path, request.headers.get("authorization", "")
+    if path.startswith("/mcp"):
+        name = keys.check(h.removeprefix("Bearer ")) if h.startswith("Bearer ") else None
+        if not name:
+            return JSONResponse({"error": "unauthorized"}, 401)
+        request.state.key, request.state.readonly = name, keys.readonly(name)
+        return await call_next(request)
+    if path in PUBLIC:
+        return await call_next(request)
+    ok = sessions.valid(request.cookies.get(COOKIE))
+    if not ok and h.startswith("Basic "):  # scripts/curl; never challenged, so browsers don't pop up a dialog
+        try:
+            u, _, pw = base64.b64decode(h.removeprefix("Basic ")).decode().partition(":")
+            ok = not sessions.locked() and sessions.check_login(u, pw)
+        except ValueError:
+            pass
+    if not ok:
+        if path.startswith(("/api/", "/files/")):
+            return JSONResponse({"error": "login required"}, 401)
+        return RedirectResponse("/login", 303)
+    # CSRF: SameSite=Lax already blocks most cross-site posts; a custom header forces a CORS preflight we never allow
+    if request.method not in ("GET", "HEAD") and request.headers.get("x-hjernefnutt") != "1":
+        return JSONResponse({"error": "missing X-Hjernefnutt header"}, 403)
+    return await call_next(request)
+
+
+# Everything the page runs is served from here (static/vendor, built by vendor-build/). The CSP makes the browser refuse
+# any script, fetch or form post to another origin, so a compromised library or injected note can't ship notes elsewhere.
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
+       "font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    r = await call_next(request)
+    r.headers.setdefault("Content-Security-Policy", CSP)
+    r.headers.setdefault("X-Content-Type-Options", "nosniff")
+    r.headers.setdefault("Referrer-Policy", "same-origin")
+    return r
+
+
+app.mount("/vendor", StaticFiles(directory=Path(__file__).parent / "static" / "vendor"), name="vendor")
+
+
+@app.get("/login")
+def login_page():
+    return FileResponse(Path(__file__).parent / "static" / "login.html")
+
+
+def _with_session(r, request: Request):
+    https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    r.set_cookie(COOKIE, sessions.issue(), max_age=30 * 86400, httponly=True, samesite="lax", secure=https)
+    return r
+
+
+@app.post("/login")
+def login(request: Request, username: str = Form(""), password: str = Form("")):
+    if sessions.locked():
+        return RedirectResponse("/login?e=locked", 303)
+    if not sessions.check_login(username, password):
+        sessions.failed()
+        log.warning("failed login for %r from %s", username[:40], request.client.host if request.client else "?")
+        return RedirectResponse("/login?e=bad", 303)
+    r = RedirectResponse("/", 303)
+    return _with_session(r, request)
+
+
+class PasswordIn(BaseModel):
+    current: str
+    new: str
+
+
+@app.post("/api/password")
+def change_password(body: PasswordIn, request: Request):
+    if sessions.locked():
+        raise HTTPException(429, "too many failed attempts, try again in 15 minutes")
+    try:
+        sessions.change_password(body.current, body.new)
+    except PermissionError as e:
+        sessions.failed()
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    log.warning("owner password changed from %s", request.client.host if request.client else "?")
+    r = JSONResponse({"ok": True})  # every other session is now invalid; keep this browser signed in
+    return _with_session(r, request)
+
+
+@app.post("/api/logout")
+def logout():
+    r = JSONResponse({"ok": True})
+    r.delete_cookie(COOKIE)
+    return r
+
+
+class KeyIn(BaseModel):
+    name: str
+    readonly: bool = False
+
+
+@app.get("/api/keys")
+def list_keys():
+    """Keys plus what each agent wrote to the mcp vault in the last 7 days (from git, plus not yet committed)."""
+    from collections import Counter
+    writes = Counter(a for c in shared._log("--since=7 days ago") for a in c["actors"].values())
+    writes.update(a for actors in list(shared.authors.values()) for a in actors)
+    return [k | {"writes_7d": writes.get(k["name"], 0)} for k in keys.list()] + [
+        {"id": "", "name": "MCP_TOKEN", "writes_7d": sum(n for a, n in writes.items()
+                                                         if not a.startswith(("owner", "hjernefnutt")) and a not in {k["name"] for k in keys.keys})}]
+
+
+@app.post("/api/keys")
+def create_key(body: KeyIn):
+    try:
+        return keys.create(body.name, body.readonly)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+class KeyPatch(BaseModel):
+    readonly: bool
+
+
+@app.patch("/api/keys/{kid}")
+def patch_key(kid: str, body: KeyPatch):
+    keys.set_readonly(kid, body.readonly)
+    return {"ok": True}
+
+
+@app.delete("/api/keys/{kid}")
+def revoke_key(kid: str):
+    keys.revoke(kid)
+    return {"ok": True}
+
+
+def vault(side: str) -> Vault:
+    if side not in vaults:
+        raise HTTPException(404, "unknown vault")
+    return vaults[side]
+
+
+@app.exception_handler(PathError)
+async def _bad_path(_, e):
+    return JSONResponse({"error": str(e)}, 400)
+
+
+@app.exception_handler(ConflictError)
+async def _conflict(_, e):
+    return JSONResponse({"error": str(e), "current_revision": e.current}, 409)
+
+
+@app.exception_handler(ValueError)
+async def _bad_value(_, e):
+    return JSONResponse({"error": str(e)}, 400)
+
+
+@app.exception_handler(FileNotFoundError)
+async def _missing(_, e):
+    return JSONResponse({"error": f"not found: {e}"}, 404)
+
+
+# Web UI preferences (pins, folder colors, open folders, settings…): one JSON object of string values, outside both vaults and
+# git (it names private paths). The page gets them embedded so it renders without waiting; changes come back as PATCH.
+PREFS, prefs_lock = files / "prefs.json", threading.Lock()
+
+
+def _prefs() -> dict:
+    return json.loads(PREFS.read_text()) if PREFS.exists() else {}
+
+
+@app.get("/")
+def index():
+    html = (Path(__file__).parent / "static" / "index.html").read_text()
+    data = json.dumps(_prefs(), ensure_ascii=False).replace("<", "\\u003c")  # can't close the <script> it sits in
+    html = html.replace('<script id="prefs" type="application/json">{}</script>', f'<script id="prefs" type="application/json">{data}</script>', 1)
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+
+@app.patch("/api/prefs")
+def patch_prefs(body: dict[str, str | None]):
+    """Merge changed keys (null deletes one), so two open tabs don't overwrite each other's other settings."""
+    if any(len(k) > 200 or (v is not None and len(v) > 100_000) for k, v in body.items()):
+        raise HTTPException(400, "preference too large")
+    with prefs_lock:
+        p = {k: v for k, v in {**_prefs(), **body}.items() if v is not None}
+        out = json.dumps(p, ensure_ascii=False)
+        if len(out) > 1_000_000:
+            raise HTTPException(400, "preferences too large")
+        files.mkdir(parents=True, exist_ok=True)
+        tmp = PREFS.with_suffix(".tmp")
+        tmp.write_text(out)
+        tmp.chmod(0o600)
+        tmp.replace(PREFS)
+    return {"ok": True}
+
+
+@app.get("/api/search")
+def search(q: str, side: str = "both", semantic: float = 0.5, limit: int = 20):
+    vs = list(vaults.values()) if side == "both" else [vault(side)]
+    return search_all(vs, q, min(limit, 100), semantic)
+
+
+@app.get("/api/note/{side}/{path:path}")
+def get_note(side: str, path: str):
+    v = vault(side)
+    content = v.read(path)
+    last = None if path.startswith("files/") else (v.history(path, limit=1) or [None])[0]
+    p = v.files_dir / path[6:] if path.startswith("files/") else v.safe_path(path)
+    return {"side": side, "path": path, "content": content, "revision": Vault.revision(content),
+            "mtime": int(p.stat().st_mtime) if p.exists() else None,
+            "last": last and {"actor": last["actor"], "date": last["date"]}}
+
+
+@app.get("/api/tags")
+def tags():
+    from collections import Counter
+    c = Counter()
+    for v in vaults.values():
+        for t in v.tags():
+            c[t["tag"]] += t["count"]
+    return [{"tag": k, "count": n} for k, n in c.most_common()]
+
+
+class NoteIn(BaseModel):
+    content: str
+    base_revision: str | None = None  # "" = must not exist yet
+
+
+class PostIn(BaseModel):
+    text: str
+
+
+@app.post("/api/channel/{path:path}")
+def post_channel(path: str, body: PostIn):
+    return {"revision": shared.post(path, body.text, OWNER)}
+
+
+@app.get("/api/wait/{side}/{path:path}")
+async def wait(side: str, path: str, revision: str, request: Request, timeout: float = 25):
+    # used by open notes and channels in the UI; stops early when the browser goes away (e.g. switched note)
+    return await vault(side).wait_for_change(path, revision, min(timeout, 30), gone=request.is_disconnected)
+
+
+@app.delete("/api/folder/{side}/{path:path}")
+def delete_folder(side: str, path: str):
+    return {"deleted": vault(side).delete_folder(path, OWNER)}
+
+
+@app.delete("/api/note/{side}/{path:path}")
+def delete_note(side: str, path: str):
+    vault(side).delete(path, OWNER)  # owner only; the commit keeps it recoverable from git history
+    return {"ok": True}
+
+
+@app.put("/api/note/{side}/{path:path}")
+def put_note(side: str, path: str, body: NoteIn):
+    vault(side).write(path, body.content, OWNER, body.base_revision)
+    return {"ok": True, "revision": Vault.revision(body.content)}
+
+
+class MoveIn(BaseModel):
+    side: str
+    path: str
+    new_side: str
+    new_path: str
+    folder: bool = False
+
+
+@app.post("/api/move")
+def move(body: MoveIn):
+    src, dst = vault(body.side), vault(body.new_side)
+    if body.folder:
+        if src is not dst:
+            raise HTTPException(400, "folders can only be moved within a vault")
+        return {"links_updated_in": src.move_folder(body.path, body.new_path, OWNER)}
+    if src is dst:
+        return {"links_updated_in": src.move(body.path, body.new_path, OWNER)}
+    # across vaults (owner only, explicit): copy then remove; links aren't rewritten across vaults
+    content = src.read(body.path)
+    dst.write(body.new_path, content, OWNER, base_revision="")
+    src.delete(body.path, OWNER)
+    return {"links_updated_in": []}
+
+
+@app.get("/api/links")
+def links():
+    return {side: v.outlinks() for side, v in vaults.items()}
+
+
+@app.post("/api/digest")
+def write_digest():
+    """This week so far (rewritten automatically once the week is over)."""
+    return {"path": digest.write(shared, digest.this_monday())}
+
+
+@app.get("/api/tasks")
+def tasks():
+    return [{"side": side, **t} for side, v in vaults.items() for t in v.tasks()]
+
+
+@app.get("/api/backlinks/{side}/{path:path}")
+def backlinks(side: str, path: str):
+    vault(side).safe_path(path)
+    return [b for v in vaults.values() for b in v.backlinks(path)]
+
+
+@app.get("/api/related/{side}/{path:path}")
+def related(side: str, path: str, limit: int = 8):
+    return vault(side).related(path, min(limit, 30))
+
+
+@app.get("/api/history/{side}/{path:path}")
+def history(side: str, path: str):
+    return vault(side).history(path)
+
+
+@app.get("/api/diff/{side}/{commit}/{path:path}")
+def diff(side: str, commit: str, path: str):
+    return {"diff": vault(side).diff(commit, path)}
+
+
+@app.get("/api/version/{side}/{commit}/{path:path}")
+def version(side: str, commit: str, path: str):
+    content = vault(side).version(commit, path)
+    if content is None:
+        raise HTTPException(404, "no such version")
+    return {"content": content}
+
+
+@app.post("/api/undo/{side}/{commit}/{path:path}")
+def undo(side: str, commit: str, path: str):
+    vault(side).undo(commit, path, OWNER)
+    return {"ok": True}
+
+
+@app.post("/api/restore/{side}/{commit}/{path:path}")
+def restore(side: str, commit: str, path: str):
+    vault(side).restore(commit, path, OWNER)
+    return {"ok": True}
+
+
+@app.get("/api/changes")
+def changes(since: str = "7 days ago"):
+    """What agents (anyone but the owner's web UI) changed in both vaults, newest first."""
+    out = [c for v in vaults.values() for c in v.changes(since)]
+    return sorted(out, key=lambda c: c["date"], reverse=True)
+
+
+@app.get("/api/tree")
+def tree():
+    """All note paths (and uploaded documents as files/<name>) per vault."""
+    out = {}
+    for side, v in vaults.items():
+        paths = [v.rel(p) for p in v.notes()]
+        paths += [f["path"] for f in v.list_files()]
+        out[side] = sorted(paths, key=str.lower)
+    return out
+
+
+@app.get("/api/recent")
+def recent(n: int = 30):
+    return sorted(shared.recent(n) + private.recent(n), key=lambda r: r["mtime"], reverse=True)[:n]
+
+
+@app.post("/api/upload/{side}")
+async def upload(side: str, file: UploadFile):
+    data = await file.read()
+    path = await asyncio.to_thread(vault(side).add_file, file.filename or "", data)
+    return {"path": path}
+
+
+class ClipIn(BaseModel):
+    url: str
+    side: str = "private"
+
+
+@app.post("/api/clip")
+async def clip_page(body: ClipIn):
+    return {"path": await asyncio.to_thread(clip.clip, body.url, vault(body.side), OWNER)}
+
+
+@app.get("/api/files")
+def list_files():
+    return [f for v in vaults.values() for f in v.list_files()]
+
+
+@app.delete("/api/files/{side}/{name}")
+def delete_file(side: str, name: str):
+    vault(side).delete_file(name)
+    return {"ok": True}
+
+
+@app.get("/files/{side}/{name}")
+def get_file(side: str, name: str):
+    p = (vault(side).files_dir / Path(name).name)
+    if not p.is_file():
+        raise HTTPException(404)
+    return FileResponse(p, filename=p.name)
+
+
+@app.get("/api/status")
+def status():
+    return {s: {"git_error": v.git_error, "semantic": v.semantic} for s, v in vaults.items()} | {"chat": bool(CHAT_BASE_URL)}
+
+
+@app.get("/api/index")
+def index_status():
+    return {s: v.index_status() for s, v in vaults.items()}
+
+
+@app.get("/api/proposals")
+def proposals():
+    return chat.list_proposals(private, shared)
+
+
+@app.post("/api/proposals/{pid}/approve")
+def approve(pid: str):
+    chat.approve(private, shared, pid)
+    return {"ok": True}
+
+
+@app.post("/api/proposals/{pid}/reject")
+def reject(pid: str):
+    chat.reject(private, pid)
+    return {"ok": True}
+
+
+class ChatIn(BaseModel):
+    messages: list[dict]
+    model: str | None = None  # one of /api/chat/models; default CHAT_MODEL
+    attach: list[dict] = []  # [{side, path}] notes the user @-mentioned for this question
+
+
+# ---------- inbox triage, brain health, table views, unlinked mentions ----------
+FOLDER_SKIP = ("inbox/", "archive/", "journal/", "channels/", "templates/", "attachments/")
+
+
+@app.get("/api/inbox")
+def inbox():
+    """Notes waiting in inbox/ (both vaults), each with the folders its most similar notes live in."""
+    out = []
+    for side, v in vaults.items():
+        for p in v.notes():
+            rel = v.rel(p)
+            if not rel.startswith("inbox/"):
+                continue
+            text = p.read_text(errors="replace")
+            body = re.sub(r"^---\n.*?\n---\n", "", text, flags=re.S).strip()
+            folders = {}
+            for r in v.related(rel, 8):
+                d = r["path"].rsplit("/", 1)[0] + "/" if "/" in r["path"] else ""
+                if d and not d.startswith(FOLDER_SKIP):
+                    folders[d] = folders.get(d, 0) + 1
+            out.append({"side": side, "path": rel, "mtime": int(p.stat().st_mtime), "preview": body[:240],
+                        "suggest": sorted(folders, key=lambda d: -folders[d])[:3]})
+    return sorted(out, key=lambda x: -x["mtime"])
+
+
+def _known_links() -> set[str]:
+    known = set()
+    for v in vaults.values():
+        for p in v.notes():
+            rel = v.rel(p)
+            known |= {link_key(rel), rel.lower().removesuffix(".md")}
+    return known
+
+
+@app.get("/api/health")
+def health():
+    known = _known_links()
+    return {side: v.health(known) for side, v in vaults.items()}
+
+
+@app.get("/api/props/{side}/{folder:path}")
+def props(side: str, folder: str):
+    """Frontmatter of every note directly or deeper under folder/, for the table view."""
+    from .vault import _frontmatter
+    v, d = vault(side), folder.strip("/") + "/"
+    rows = []
+    for p in v.notes():
+        rel = v.rel(p)
+        if rel.startswith(d) or d == "/":
+            fm = _frontmatter(p.read_text(errors="replace"))[0]
+            rows.append({"path": rel, "props": {k: (x if isinstance(x, (str, int, float, bool, list)) or x is None else str(x))
+                                               for k, x in fm.items()}})
+    return sorted(rows, key=lambda r: r["path"])
+
+
+@app.get("/api/unlinked/{side}/{path:path}")
+def unlinked(side: str, path: str):
+    v = vault(side)
+    terms = Vault.mention_terms(path, v.read(path))
+    # a private note's name must not be written into the mcp vault (it would reach GitHub and the cloud AIs)
+    where = [private] if side == "private" else list(vaults.values())
+    return {"terms": terms, "mentions": [m for w in where for m in w.unlinked(terms, link_key(path), path if w is v else "")]}
+
+
+class MentionIn(BaseModel):
+    side: str
+    path: str
+    line: int
+    term: str
+    target_side: str
+    target: str
+
+
+@app.post("/api/link-mention")
+def link_mention(body: MentionIn):
+    if body.target_side == "private" and body.side != "private":
+        raise HTTPException(400, "a private note can't be linked from the mcp vault")
+    vault(body.side).link_mention(body.path, body.line, body.term, Path(body.target).stem, OWNER)
+    return {"ok": True}
+
+
+@app.post("/api/attachment/{side}")
+async def upload_attachment(side: str, file: UploadFile):
+    data = await file.read()
+    return {"path": vault(side).add_attachment(file.filename or "image.png", data)}
+
+
+@app.get("/api/attachment/{side}/{ref:path}")
+def get_attachment(side: str, ref: str):
+    p = vault(side).attachment(ref)
+    return FileResponse(p, media_type=IMAGE_TYPES[p.suffix.lower()], headers={"Cache-Control": "private, max-age=3600"})
+
+
+class ProposalIn(BaseModel):
+    path: str
+    content: str
+    reason: str = ""
+
+
+@app.post("/api/proposals")
+def new_proposal(body: ProposalIn):
+    """Owner-initiated proposal (e.g. "propose this chat answer to mcp"): same review step as the chat's own."""
+    return {"id": chat.propose(private, body.path, body.content, body.reason or "saved from chat", shared)}
+
+
+@app.get("/api/chats")
+def list_chats():
+    return chats_store.list()
+
+
+@app.get("/api/chats/{cid}")
+def get_chat(cid: str):
+    return chats_store.get(cid)
+
+
+@app.put("/api/chats/{cid}")
+def save_chat(cid: str, body: dict):
+    return chats_store.save(cid, body)
+
+
+@app.delete("/api/chats/{cid}")
+def delete_chat(cid: str):
+    chats_store.delete(cid)
+    return {"ok": True}
+
+
+@app.post("/api/chats/{cid}/archive")
+def archive_chat(cid: str):
+    return {"path": chats_store.archive(cid, private)}  # private vault only: a chat can quote private notes
+
+
+@app.post("/api/chats/restore")
+def restore_chat(body: dict):
+    return {"id": chats_store.restore(str(body.get("path", "")), private)}
+
+
+@app.get("/api/chat/models")
+async def chat_models():
+    if not CHAT_BASE_URL:
+        return []
+    try:
+        return await chat.models(CHAT_BASE_URL, CHAT_MODEL)
+    except Exception as e:  # model server down: the chat still shows, just without a list
+        log.warning("model list failed: %s", e)
+        return []
+
+
+@app.post("/api/chat")
+async def chat_route(body: ChatIn):
+    if not CHAT_BASE_URL:
+        raise HTTPException(503, "CHAT_BASE_URL not configured")
+    model = body.model if body.model and re.fullmatch(r"[\w.:/@+-]{1,200}", body.model) else CHAT_MODEL
+    attach = [(a.get("side"), a.get("path")) for a in body.attach[:5] if a.get("side") in vaults]
+    return StreamingResponse(chat.run(body.messages, shared, private, CHAT_BASE_URL, model, attach),
+                             media_type="text/event-stream")

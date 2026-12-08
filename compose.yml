@@ -1,0 +1,40 @@
+# hjernefnutt with Docker Compose. Setup:
+#   mkdir -p ./data/{vault,files,meili,ssh}
+#   ssh-keygen -t ed25519 -N "" -f ./data/ssh/id_ed25519   # add .pub as a deploy key (write) on BOTH repos
+#   ssh-keyscan github.com > ./data/ssh/known_hosts          # + your private repo's host
+#   git clone <brain repo>   ./data/vault/shared
+#   git clone <private repo> ./data/vault/private
+#   chown -R 1000:1000 ./data ; cp .env.example .env ; edit .env
+#   docker compose up -d --build        → http://<host>:8765 (UI), http://<host>:8765/mcp (MCP)
+# Chat needs llama.cpp started with --jinja (tool calling).
+services:
+  meilisearch:
+    image: getmeili/meilisearch:v1.60
+    restart: unless-stopped
+    environment:
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
+      MEILI_NO_ANALYTICS: "true"
+      HF_HOME: /meili_data/hf   # embedding model cache (bge-m3, CPU)
+    volumes:
+      - ./data/meili:/meili_data
+    # no ports: only hjernefnutt talks to it
+
+  hjernefnutt:
+    build: .
+    restart: unless-stopped
+    user: "1000:1000"
+    depends_on: [meilisearch]
+    ports:
+      - "8765:8765"
+    env_file: .env
+    environment:
+      MEILI_URL: http://meilisearch:7700
+      GIT_AUTHOR_NAME: hjernefnutt
+      GIT_AUTHOR_EMAIL: hjernefnutt@localhost
+      GIT_COMMITTER_NAME: hjernefnutt
+      GIT_COMMITTER_EMAIL: hjernefnutt@localhost
+    volumes:
+      - ./data/vault/shared:/vault/shared
+      - ./data/vault/private:/vault/private
+      - ./data/files:/files
+      - ./data/ssh:/ssh:ro

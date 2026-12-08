@@ -1,0 +1,1931 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hjernefnutt</title>
+<script src="/vendor/marked.min.js"></script>
+<script src="/vendor/purify.min.js"></script>
+<script src="/vendor/highlight.min.js"></script>
+<style>
+  :root { color-scheme: dark;
+    --bg:#1b1b1d; --side:#161617; --panel:#222225; --hover:#2a2a2e; --sel:#2e3440; --line:#2c2c30; --line2:#3a3a40;
+    --fg:#e6e6e8; --mut:#8e8e96; --dim:#5f5f66; --acc:#8ab4f8; --accbg:#3b5b8f; --ok:#3ecf8e; --warn:#f0b429; --bad:#f26d6d;
+    --callout:#36c08f; --c-purple:#c678dd; --c-blue:#61afef; --c-pink:#e06c75; --c-green:#98c379; --c-orange:#d19a66; --c-yellow:#e5c07b;
+    --c-cyan:#56b6c2; --c-comment:#7f848e; --serif:"Iowan Old Style","Charter","Source Serif Pro",Georgia,serif;
+    --sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; --mono:"JetBrains Mono",ui-monospace,Menlo,monospace; }
+  @media (prefers-color-scheme: light) { :root { color-scheme: light;
+    --bg:#ffffff; --side:#f7f7f8; --panel:#f4f4f5; --hover:#ececef; --sel:#e3e9f5; --line:#e6e6e9; --line2:#d6d6db;
+    --fg:#1d1d1f; --mut:#6b6b73; --dim:#9a9aa2; --acc:#2f6fdb; --accbg:#2f6fdb; --callout:#13926a;
+    --c-purple:#a626a4; --c-blue:#4078f2; --c-pink:#e45649; --c-green:#50a14f; --c-orange:#b76b01; --c-yellow:#c18401; --c-cyan:#0184bc; --c-comment:#a0a1a7; } }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; font:14px/1.5 var(--sans); background:var(--bg); color:var(--fg); display:grid; grid-template-rows:52px 1fr; overflow:hidden; }
+  button { font:inherit; color:inherit; }
+  svg.i { width:18px; height:18px; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  svg.i.sm { width:15px; height:15px; }
+  .ib { background:none; border:0; padding:6px; border-radius:7px; color:var(--mut); cursor:pointer; display:inline-flex; position:relative; }
+  .ib:hover, .ib[aria-pressed=true] { background:var(--hover); color:var(--fg); }
+  .ib .dotc { position:absolute; top:-2px; right:-3px; min-width:17px; height:17px; padding:0 4px; border-radius:9px; background:var(--accbg);
+              color:#fff; font-size:10.5px; line-height:17px; text-align:center; font-weight:600; }
+  .ib .dotc:empty { display:none; }
+
+  /* header */
+  header { display:flex; align-items:center; gap:14px; padding:0 14px 0 18px; border-bottom:1px solid var(--line); background:var(--side); min-width:0; }
+  .logo { text-decoration:none; cursor:pointer; display:flex; align-items:center; gap:8px; font-weight:500; color:var(--fg); margin-right:22px; white-space:nowrap; }
+  .logo span { color:var(--mut); }
+  #crumb { display:flex; align-items:center; gap:10px; min-width:0; flex:0 1 auto; max-width:38%; white-space:nowrap; overflow:hidden; }
+  #searchbar { flex:0 1 460px; margin:0 auto; display:flex; align-items:center; gap:10px; height:34px; padding:0 8px 0 12px; cursor:text;
+               background:var(--panel); border:1px solid var(--line2); border-radius:9px; color:var(--mut); min-width:180px; }
+  #searchbar:hover { border-color:var(--mut); color:var(--fg); }
+  #searchbar span { flex:1; text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #searchbar kbd { font:11.5px var(--mono); border:1px solid var(--line2); border-radius:5px; padding:1px 6px; color:var(--mut); }
+  #crumb .dir { color:var(--mut); } #crumb b { font-weight:500; }
+  #crumb .meta { color:var(--mut); overflow:hidden; text-overflow:ellipsis; }
+  .tools { display:flex; align-items:center; gap:4px; }
+  #saved { display:flex; align-items:center; gap:7px; color:var(--mut); margin-right:10px; white-space:nowrap; }
+  #saved::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--ok); }
+  #idx { display:flex; align-items:center; gap:7px; color:var(--mut); font-size:12.5px; white-space:nowrap; margin-right:8px; background:none; border:0; cursor:pointer; }
+  #idx::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--warn); animation:pulse 1.2s infinite; }
+  #idx-info { margin-top:8px; display:grid; gap:4px; font-size:13px; }
+  #saved.busy::before { background:var(--warn); } #saved.bad::before { background:var(--bad); } #saved:empty { display:none; }
+  .sep { width:1px; height:22px; background:var(--line2); margin:0 6px; }
+  #menubtn, #scrim { display:none; }
+
+  /* layout */
+  .app { display:grid; grid-template-columns:300px 1fr; min-height:0; }
+  aside { background:var(--side); border-right:1px solid var(--line); overflow:auto; min-height:0; }
+  .shead { display:flex; align-items:center; padding:12px 12px 12px 18px; border-bottom:1px solid var(--line); }
+  .shead strong { font-weight:500; margin-right:auto; }
+  aside details.sec { border-bottom:1px solid var(--line); }
+  aside details.sec > summary { list-style:none; display:flex; align-items:center; gap:8px; padding:12px 14px 12px 18px; cursor:pointer;
+                                color:var(--fg); font-weight:500; user-select:none; }
+  aside details.sec > summary::-webkit-details-marker { display:none; }
+  aside details.sec > summary .n { color:var(--mut); font-weight:400; }
+  aside details.sec > summary::after { content:""; margin-left:auto; width:7px; height:7px; border-right:1.5px solid var(--mut);
+                                       border-bottom:1.5px solid var(--mut); transform:rotate(45deg); margin-top:-4px; transition:transform .15s; }
+  aside details.sec[open] > summary::after { transform:rotate(-135deg); margin-top:3px; }
+  .secbody { padding:0 10px 12px; }
+  .sacts { margin-left:auto; display:flex; gap:2px; margin-block:-6px; }
+  aside details.sec > summary:has(.sacts)::after { margin-left:8px; }
+  .secbody .empty { color:var(--dim); padding:2px 8px; }
+
+  /* tree */
+  .tree details > summary, .tree a { display:flex; align-items:center; gap:8px; padding:5px 8px; border-radius:7px; color:var(--fg);
+       text-decoration:none; cursor:pointer; white-space:nowrap; overflow:hidden; list-style:none; }
+  .tree details > summary::-webkit-details-marker { display:none; }
+  .tree details > summary:hover, .tree a:hover { background:var(--hover); }
+  .tree a.cur { background:var(--sel); }
+  .tree .kids { margin-left:14px; padding-left:8px; border-left:1px solid var(--line); }
+  .tree .chev { width:12px; height:12px; color:var(--mut); transition:transform .12s; }
+  .tree details[open] > summary .chev { transform:rotate(90deg); }
+  .tree a .nm, .tree summary .nm { overflow:hidden; text-overflow:ellipsis; }
+  .tree a { padding-left:28px; } .tree svg.i { color:var(--mut); } .tree summary svg.i:not(.chev):not(.lockc) { color:var(--c-blue); opacity:.85; }
+  .tree .root svg.lockc { color:var(--c-yellow); } .tree a.cur svg.i { color:var(--acc); }
+  .tree .unseen::after { content:""; margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--acc); flex:none; }
+  .tree .root > summary { color:var(--mut); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+  .side-list a { display:block; padding:5px 8px; border-radius:7px; color:var(--fg); text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .side-list a:hover { background:var(--hover); }
+  .side-list .ctx { display:block; color:var(--mut); font:12px var(--mono); overflow:hidden; text-overflow:ellipsis; }
+  #outline a.h2 { padding-left:20px; } #outline a.h3 { padding-left:32px; } #outline a.h4, #outline a.h5, #outline a.h6 { padding-left:44px; }
+  .tag { display:inline-block; margin:3px; padding:1px 8px; border-radius:6px; background:rgb(97 175 239 / .1); color:var(--c-blue); font-size:12.5px; cursor:pointer; }
+  .tag:hover { color:var(--fg); border-color:var(--mut); }
+
+  /* main */
+  main { min-height:0; min-width:0; display:flex; flex-direction:column; }
+  .bar { display:flex; align-items:center; gap:10px; padding:8px 14px; border-bottom:1px solid var(--line); min-height:52px; }
+  .seg { display:inline-flex; border:1px solid var(--line2); border-radius:9px; padding:3px; gap:2px; }
+  .seg button { display:flex; align-items:center; gap:7px; background:none; border:0; padding:5px 12px; border-radius:7px; color:var(--mut); cursor:pointer; }
+  .seg button:hover { color:var(--fg); } .seg button[aria-pressed=true] { background:var(--hover); color:var(--fg); box-shadow:inset 0 0 0 1px var(--line2); }
+  .mdbar { display:flex; align-items:center; gap:2px; padding:6px 14px; border-bottom:1px solid var(--line); overflow-x:auto; }
+  .mdbar button { background:none; border:0; min-width:32px; height:30px; border-radius:6px; color:var(--mut); cursor:pointer; font:600 13px var(--sans); }
+  .mdbar button:hover { background:var(--hover); color:var(--fg); }
+  .mdbar .sep { height:18px; margin:0 8px; }
+  .split { flex:1; display:grid; grid-template-columns:1fr 1fr; min-height:0; }
+  .split.mode-editor { grid-template-columns:1fr; } .split.mode-editor #pv { display:none; }
+  .split.mode-preview { grid-template-columns:1fr; } .split.mode-preview #ed { display:none; }
+  #ed { min-height:0; overflow:hidden; border-right:1px solid var(--line); }
+  #ed .cm-editor { height:100%; background:transparent; } #ed .cm-scroller { font:14.5px/1.75 var(--mono); padding:24px 10px; }
+  #ed .cm-gutters { display:none; } #ed .cm-content { max-width:78ch; }
+  #ed textarea { width:100%; height:100%; border:0; background:transparent; color:inherit; font:14.5px/1.75 var(--mono); padding:28px 40px; resize:none; outline:none; }
+  #pv { overflow:auto; padding:28px 40px 80px; min-height:0; }
+  .view { flex:1; overflow:auto; min-height:0; }
+  .page { max-width:1100px; margin:0 auto; padding:34px 40px 80px; }
+  .page h1 { font:500 26px var(--sans); margin:0 0 4px; }
+  .sub { color:var(--mut); margin-bottom:22px; }
+  .brain { font:15px/1.2 var(--mono); color:var(--acc); text-align:left; display:inline-block; margin:0 0 22px; text-shadow:0 0 12px rgb(138 180 248 / .35); }
+  .welcome { color:var(--mut); display:grid; place-items:center; height:100%; text-align:center; }
+
+  /* rendered markdown */
+  .md { max-width:46rem; font:17px/1.75 var(--serif); }
+  .md h1, .md h2, .md h3, .md h4 { font-family:var(--sans); font-weight:500; line-height:1.25; margin:1.6em 0 .6em; }
+  .md h1 { font-size:2.1em; margin-top:.4em; padding-bottom:.35em; border-bottom:1px solid var(--line); } .md h2 { font-size:1.55em; } .md h3 { font-size:1.2em; }
+  .md a { color:var(--acc); text-decoration:none; } .md a:hover { text-decoration:underline; }
+  .md code { font:.82em var(--mono); background:var(--panel); padding:.1em .35em; border-radius:4px; color:var(--c-pink); }
+  .md pre code { color:var(--fg); }
+  .hljs-keyword, .hljs-selector-tag, .hljs-meta .hljs-keyword, .hljs-doctag { color:var(--c-purple); }
+  .hljs-title.function_, .hljs-title, .hljs-section, .hljs-name { color:var(--c-blue); }
+  .hljs-string, .hljs-regexp, .hljs-addition, .hljs-template-tag { color:var(--c-green); }
+  .hljs-attr, .hljs-attribute, .hljs-property, .hljs-variable, .hljs-template-variable, .hljs-tag, .hljs-deletion, .hljs-params { color:var(--c-pink); }
+  .hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet, .hljs-link { color:var(--c-orange); }
+  .hljs-built_in, .hljs-type, .hljs-title.class_, .hljs-class .hljs-title, .hljs-selector-class { color:var(--c-yellow); }
+  .hljs-comment, .hljs-quote { color:var(--c-comment); font-style:italic; } .hljs-meta { color:var(--c-cyan); }
+  .md li::marker { color:var(--acc); } .md strong { color:var(--fg); font-weight:650; } .md em { color:var(--c-yellow); }
+  .md blockquote { border-left-color:var(--acc) !important; } .md del { color:var(--mut); }
+  .md input[type=checkbox] { accent-color:var(--ok) !important; } .md h2, .md h3 { color:var(--fg); }
+  .props .chip { display:inline-block; margin:0 6px 2px 0; padding:0 8px; border-radius:6px; font-size:13px;
+                 background:rgb(97 175 239 / .12); color:var(--c-blue); } .props dt { color:var(--c-comment); }
+  .md pre { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 14px; overflow:auto; line-height:1.5; }
+  .md pre code { background:none; padding:0; }
+  .md blockquote { margin:1em 0; padding:.1em 1em; border-left:3px solid var(--line2); color:var(--mut); }
+  .md table { border-collapse:collapse; font:14px var(--sans); } .md td, .md th { border:1px solid var(--line); padding:6px 10px; }
+  .md img { max-width:100%; } .md hr { border:0; border-top:1px solid var(--line); }
+  .md li:has(> input[type=checkbox]) { list-style:none; margin-left:-1.3em; } .md input[type=checkbox] { margin-right:.6em; accent-color:var(--mut); }
+  .md .br { color:var(--dim); font:.75em var(--mono); letter-spacing:-.05em; }
+  .md a.wl.missing { color:var(--mut); text-decoration:underline dashed; }
+  .props { font:14px var(--sans); border:1px solid var(--line); border-radius:10px; padding:6px 18px; margin:0 0 28px; max-width:46rem; }
+  .props div { display:grid; grid-template-columns:180px 1fr; padding:8px 0; border-bottom:1px dashed var(--line); }
+  .props div:last-child { border:0; } .props dt { color:var(--mut); } .props dd { margin:0; }
+  .callout { border-left:3px solid var(--callout); background:var(--panel); border-radius:0 8px 8px 0; padding:4px 22px; margin:1.2em 0; color:var(--fg); }
+  .callout > .ct { font:500 1.05em var(--sans); color:var(--callout); margin:.7em 0 .2em; }
+  .callout.warning, .callout.caution { --callout:#e8a23a; } .callout.danger, .callout.bug, .callout.error { --callout:#ef6b6b; }
+  .callout.note, .callout.info, .callout.abstract { --callout:#6aa6f8; } .callout.question, .callout.faq { --callout:#c59af6; }
+
+  /* lists: changes, history, documents, proposals */
+  .grp { border-top:1px solid var(--line); }
+  .grp > .day { color:var(--mut); padding:22px 0 10px; }
+  .crow { display:flex; align-items:center; gap:12px; padding:11px 10px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .crow:hover { background:var(--hover); }
+  .crow .chev { width:13px; height:13px; color:var(--mut); transition:transform .12s; }
+  .crow.open .chev { transform:rotate(90deg); }
+  .crow .dot { width:7px; height:7px; border-radius:50%; background:transparent; flex:none; } .crow .dot.on { background:var(--acc); }
+  .crow .nm .dir { color:var(--mut); } .crow .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .crow .r { margin-left:auto; display:flex; align-items:center; gap:12px; color:var(--mut); font:13px var(--mono); white-space:nowrap; }
+  .badge { font:12.5px var(--mono); border:1px solid var(--line2); border-radius:6px; padding:1px 8px; color:var(--fg); }
+  .badge.owner { border-color:transparent; color:var(--mut); padding:0; }
+  .new { color:var(--mut); font-size:13px; }
+  .cbody { padding:6px 0 18px 48px; }
+  .edit { display:flex; align-items:center; gap:14px; padding:9px 12px; border-bottom:1px solid var(--line); }
+  .edit .t { color:var(--mut); font:13px var(--mono); width:72px; }
+  .edit .acts { margin-left:auto; display:flex; gap:4px; }
+  .lnk { background:none; border:0; color:var(--fg); padding:5px 10px; border-radius:6px; cursor:pointer; }
+  .lnk:hover { background:var(--hover); }
+  .btn { background:var(--panel); border:1px solid var(--line2); border-radius:8px; padding:7px 14px; cursor:pointer; color:var(--fg); }
+  .btn:hover { border-color:var(--mut); }
+  .btn.p { background:var(--accbg); border-color:var(--accbg); color:#fff; }
+  .btn.danger:hover { border-color:var(--bad); color:var(--bad); }
+  pre.diff { font:13px/1.6 var(--mono); background:var(--side); border:1px solid var(--line); border-radius:8px; padding:10px 0; overflow:auto; margin:8px 0 12px; }
+  pre.diff span { display:block; padding:0 16px; white-space:pre; } pre.diff .add { background:rgb(46 160 67 / .16); color:#4fd18b; }
+  pre.diff .del { background:rgb(248 81 73 / .14); color:#ff8079; } pre.diff .hunk { color:var(--acc); } pre.diff .meta { color:var(--mut); }
+  .note-msg { color:var(--mut); padding:6px 0; }
+  .icard { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:0 0 10px; }
+  .icard .t { font-weight:600; cursor:pointer; } .icard .t .dir, .hrow .dir { color:var(--mut); font-weight:400; }
+  .icard .pv { color:var(--mut); font-size:13px; margin:6px 0 10px; white-space:pre-wrap; max-height:4.6em; overflow:hidden; }
+  .icard .acts { display:flex; flex-wrap:wrap; gap:6px; } .icard .acts .btn { padding:4px 10px; font-size:13px; }
+  .hsec h2 { font:500 17px var(--sans); margin:24px 0 4px; } .hsec .hint { color:var(--mut); font-size:13px; margin-bottom:6px; }
+  .hrow { padding:4px 8px; border-radius:5px; cursor:pointer; } .hrow:hover { background:var(--sel); } .hrow .x { color:var(--mut); font-size:12.5px; margin-left:8px; }
+  .ptable { border-collapse:collapse; width:100%; font-size:13.5px; } .ptable th, .ptable td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .ptable th { cursor:pointer; user-select:none; color:var(--mut); font-weight:500; white-space:nowrap; } .ptable th[aria-sort] { color:var(--fg); }
+  .ptable tbody tr { cursor:pointer; } .ptable tbody tr:hover td { background:var(--sel); } .ptable .chip { margin:0 4px 2px 0; }
+  .embed { border-left:3px solid var(--acc); padding:2px 0 2px 14px; margin:12px 0; } .embed > .eh { font-size:12px; color:var(--mut); margin-bottom:4px; }
+  .md img { max-width:100%; border-radius:6px; }
+  .aacts { margin-top:4px; } .aacts .lnk { color:var(--mut); font-size:12.5px; padding:2px 6px; } .aacts .lnk:hover { color:var(--fg); }
+  .ulm { display:flex; align-items:center; gap:6px; } .ulm a { flex:1; min-width:0; } .ulm .btn { padding:2px 8px; font-size:12px; flex:none; }
+  .blsub { color:var(--dim); font-size:12px; padding:8px 8px 2px; }
+  #mention { position:absolute; left:0; bottom:calc(100% + 4px); min-width:260px; max-width:min(520px, 90vw); background:var(--panel); border:1px solid var(--line2);
+    border-radius:10px; padding:4px; box-shadow:0 8px 24px rgb(0 0 0 / .25); z-index:20; }
+  #mention button { display:block; width:100%; text-align:left; border:0; background:none; color:var(--fg); padding:6px 10px; border-radius:6px; cursor:pointer;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } #mention button[aria-selected=true], #mention button:hover { background:var(--sel); }
+  #mention .dir { color:var(--mut); }
+  .krow .ro { display:flex; align-items:center; gap:5px; font-size:12.5px; color:var(--mut); white-space:nowrap; }
+  .md .mermaid { margin:14px 0; text-align:center; } .md .mermaid svg { max-width:100%; height:auto; }
+  .tgrp { margin:0 0 16px; cursor:pointer; } .tgrp .tnote { font-weight:600; } .tgrp .tnote .dir { color:var(--mut); font-weight:400; }
+  .titem { padding:3px 8px 3px 22px; border-radius:5px; text-indent:-14px; } .titem:hover { background:var(--sel); } .titem input { margin:0 6px 0 0; vertical-align:-2px; accent-color:var(--c-green); cursor:pointer; } .titem.done .tx { text-decoration:line-through; color:var(--mut); }
+  .titem .sec { color:var(--mut); font-size:12px; margin-left:6px; }
+  .titem a { color:var(--acc); text-decoration:none; } .titem a:hover { text-decoration:underline; } .titem .br { color:var(--dim); font:.75em var(--mono); }
+  .conflict { display:flex; align-items:center; gap:10px; padding:10px 14px; background:rgb(240 180 41 / .12); border-bottom:1px solid var(--warn); }
+
+  /* documents */
+  .drop { border:1.5px dashed var(--line2); border-radius:12px; padding:34px; text-align:center; color:var(--mut); margin:6px 0 26px; transition:.15s; }
+  .drop.over { border-color:var(--acc); background:rgb(138 180 248 / .06); color:var(--fg); }
+  .drop .choose { display:inline-flex; gap:16px; margin:14px 0 12px; }
+  .drop label { display:inline-flex; align-items:center; gap:6px; color:var(--fg); cursor:pointer; }
+  body.dragging .app::after { content:"Drop to upload"; position:fixed; inset:52px 0 0 300px; display:grid; place-items:center; font-size:20px;
+     background:rgb(0 0 0 / .35); color:#fff; border:2px dashed var(--acc); pointer-events:none; }
+
+  /* chat */
+  .chat { max-width:860px; margin:0 auto; padding:28px 40px 120px; }
+  .msg { margin:18px 0; } .msg.user { color:var(--acc); white-space:pre-wrap; font-weight:500; position:relative; padding-right:34px; }
+  .msg.user { padding-right:64px; } .msg.user .qacts { position:absolute; right:0; top:-4px; display:flex; opacity:0; }
+  .msg.user:hover .qacts, .msg.user .qacts:focus-within { opacity:1; }
+  @media (hover: none) { .msg.user .qacts { opacity:.6; } }
+  .msg.tool { color:var(--mut); font:12.5px var(--mono); margin:4px 0; }
+  .srcs { color:var(--mut); font-size:13px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .srcs a { color:var(--acc); text-decoration:none; padding:2px 8px; border-radius:6px; background:var(--panel); border:1px solid var(--line); }
+  .srcs a:hover { border-color:var(--acc); } .srcs a .n { color:var(--mut); margin-right:4px; }
+  a.cite { color:var(--acc); text-decoration:none; font:12px var(--mono); vertical-align:super; padding:0 1px; }
+  .chatmeta { display:flex; align-items:center; gap:12px; font-size:12.5px; color:var(--mut); }
+  .chatmeta select { height:auto; padding:4px 8px; max-width:340px; font-size:12.5px; }
+  .homeask { display:flex; gap:8px; width:min(520px, 90vw); margin:0 auto 18px; } .homeask .txt { flex:1; height:40px; font-size:15px; }
+  #ctxuse { display:flex; align-items:center; gap:8px; margin-left:auto; white-space:nowrap; }
+  .ctxbar { width:90px; height:6px; border-radius:3px; background:var(--line2); overflow:hidden; display:inline-block; }
+  #ctxfill { display:block; height:100%; width:0; background:var(--c-green); transition:width .3s; }
+  #ctxfill.warn { background:var(--c-orange); } #ctxfill.full { background:var(--bad); }
+  #chatform .txt { flex:1; }
+  .chatform { position:sticky; bottom:0; display:flex; gap:8px; padding:14px 40px; background:var(--bg); border-top:1px solid var(--line); max-width:860px; margin:0 auto; }
+  input.txt, textarea.txt { flex:1; background:var(--panel); border:1px solid var(--line2); border-radius:9px; padding:9px 12px; color:var(--fg); font:inherit; outline:none; }
+  input.txt:focus, textarea.txt:focus { border-color:var(--acc); }
+
+  /* palette + dialogs */
+  dialog { border:1px solid var(--line2); border-radius:14px; padding:0; background:var(--panel); color:var(--fg); width:min(820px, 94vw); margin-top:13vh;
+           box-shadow:0 30px 80px rgb(0 0 0 / .55); }
+  dialog::backdrop { background:rgb(0 0 0 / .55); backdrop-filter:blur(3px); }
+  #k-input { width:100%; border:0; border-bottom:1px solid var(--line); background:none; color:var(--fg); padding:18px 22px; font:17px var(--sans); outline:none; }
+  #k-list { max-height:58vh; overflow:auto; padding:6px; }
+  #k-list .it { padding:11px 16px; border-radius:9px; cursor:pointer; }
+  #k-list .it[aria-selected=true] { background:var(--hover); }
+  #k-list .t { font-weight:500; } #k-list .p { color:var(--mut); font-size:13px; margin:2px 0; }
+  #k-list .s { color:var(--fg); opacity:.85; font-size:13.5px; }
+  #k-list .hd { color:var(--dim); font-size:12px; padding:8px 16px 4px; text-transform:uppercase; letter-spacing:.05em; }
+  mark { background:rgb(229 192 123 / .28); color:var(--fg); border-radius:3px; padding:0 2px; }
+  #ask-up .body, #mv .body, #settings .body { padding:22px; } #settings .row { display:flex; justify-content:flex-end; margin-top:18px; }
+  .setrow { display:flex; align-items:center; gap:24px; justify-content:space-between; padding:14px 0; border-top:1px solid var(--line); }
+  .setrow .mut { font-size:13px; } #settings { width:min(760px, 94vw); }
+  .krow { display:flex; align-items:center; gap:12px; padding:9px 2px; border-bottom:1px solid var(--line); } .krow:last-child { border:0; }
+  .krow code { font:12.5px var(--mono); color:var(--mut); } .krow .r { margin-left:auto; color:var(--mut); font-size:12.5px; white-space:nowrap; }
+  #key-fresh { margin:12px 0 6px; padding:12px 14px; border:1px solid var(--ok); border-radius:10px; background:rgb(62 207 142 / .07); }
+  #key-fresh pre { margin:8px 0 0; font:12.5px var(--mono); white-space:pre-wrap; word-break:break-all; user-select:all; } #set-start { max-width:360px; } #mv .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
+  select.txt { background:var(--panel); border:1px solid var(--line2); border-radius:9px; padding:9px 10px; color:var(--fg); font:inherit; }
+  .tree .drop-target { background:var(--sel) !important; outline:1px dashed var(--acc); } #ask-up .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
+  .lockc { color:var(--warn); }
+  #graphbar { position:absolute; z-index:2; top:14px; left:16px; display:flex; align-items:center; gap:12px; }
+  #graphbar .seg { background:var(--bg); } #graph { position:absolute; inset:0; }
+  textarea.txt { font:inherit; line-height:1.5; }
+  .thread { max-width:860px; margin:0 auto; padding:26px 40px 30px; }
+  .cmsg { padding:12px 0; border-bottom:1px solid var(--line); } .cmsg:last-child { border:0; }
+  .cmsg .who { display:flex; align-items:center; gap:10px; margin-bottom:4px; } .cmsg .who .mut { font:12.5px var(--mono); }
+  .cmsg .md { font-size:15.5px; } .cmsg .md > :first-child { margin-top:0; } .cmsg .md > :last-child { margin-bottom:0; }
+  .cmsg.new { animation:flash 1.6s ease-out; } @keyframes flash { from { background:rgb(138 180 248 / .12); } to { background:transparent; } }
+  .live { display:inline-flex; align-items:center; gap:6px; color:var(--mut); font-size:13px; }
+  .live::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--ok); animation:pulse 2s infinite; }
+  @keyframes pulse { 50% { opacity:.3; } }
+  #channels a .nm::before { content:"# "; color:var(--c-cyan); }
+  #ctx { position:fixed; z-index:50; min-width:200px; padding:5px; background:var(--panel); border:1px solid var(--line2); border-radius:10px;
+         box-shadow:0 16px 40px rgb(0 0 0 / .45); }
+  #ctx button { display:flex; align-items:center; gap:10px; width:100%; padding:7px 10px; border:0; border-radius:6px; background:none; color:var(--fg);
+                text-align:left; cursor:pointer; } #ctx button:hover, #ctx button:focus { background:var(--hover); outline:none; }
+  #ctx button.danger { color:var(--bad); } #ctx .sw { width:12px; height:12px; border-radius:50%; flex:none; } #ctx hr { border:0; border-top:1px solid var(--line); margin:4px 2px; }
+  #ctx .hd { color:var(--dim); font-size:12px; padding:5px 10px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px; }
+  #askdlg { width:min(500px, 94vw); } #askdlg .body { padding:22px 24px; } .askt { font-size:16.5px; font-weight:500; margin-bottom:8px; }
+  #ask-b { white-space:pre-line; line-height:1.55; } #ask-in { width:100%; margin-top:14px; }
+  #askdlg .row { display:flex; gap:8px; justify-content:flex-end; margin-top:22px; }
+  .btn.dangerbtn { background:var(--bad); border-color:var(--bad); color:#fff; } .btn.dangerbtn:hover { filter:brightness(1.1); }
+  #toasts { position:fixed; right:18px; bottom:18px; z-index:60; display:flex; flex-direction:column; gap:8px; align-items:flex-end; }
+  .toast { max-width:440px; padding:10px 14px; border-radius:9px; background:var(--panel); border:1px solid var(--line2); border-left:3px solid var(--acc);
+           box-shadow:0 12px 30px rgb(0 0 0 / .4); animation:tin .18s ease-out; } .toast.bad { border-left-color:var(--bad); }
+  @keyframes tin { from { opacity:0; transform:translateY(8px); } }
+  [hidden] { display:none !important; }
+
+  /* ---------- phones: sidebar becomes a drawer, header wraps, one pane at a time ---------- */
+  @media (max-width: 760px) {
+    body { grid-template-rows:auto 1fr; }
+    header { flex-wrap:wrap; gap:6px 8px; padding:8px 10px 4px; }
+    #menubtn { display:inline-flex; }
+    .logo { margin-right:0; } .logo span, #crumb, #searchbar kbd { display:none; }
+    #searchbar { flex:1 1 0; min-width:0; margin:0; height:38px; }
+    #idx { order:5; margin:0; font-size:0; } #idx::before { margin:0 4px; }
+    .tools { order:10; width:100%; justify-content:space-between; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; }
+    .tools .ib { padding:8px; }
+    .app { grid-template-columns:1fr; }
+    aside { position:fixed; z-index:60; inset:0 auto 0 0; width:min(86vw, 340px); transform:translateX(-102%); transition:transform .2s ease;
+            visibility:hidden; transition:transform .2s ease, visibility .2s; }
+    body.nav aside { transform:none; visibility:visible; box-shadow:0 0 40px rgb(0 0 0 / .35); }
+    body.nav #scrim { display:block; position:fixed; inset:0; z-index:55; background:rgb(0 0 0 / .45); }
+    aside details.sec > summary, .tree a, .tree summary, .side-list a { padding-top:10px; padding-bottom:10px; }  /* finger-sized rows */
+    .split { grid-template-columns:1fr !important; grid-template-rows:1fr; }
+    .split.mode-both { grid-template-rows:1fr 1fr; } .split.mode-both #ed { border-right:0; border-bottom:1px solid var(--line); }
+    #pv { padding:18px 16px 70px; } #ed .cm-scroller { padding:14px 2px; font-size:14px; } #ed .cm-content { max-width:none; }
+    .page { padding:20px 16px 70px; }
+    .md { font-size:16px; } .md h1 { font-size:1.6em; } .md pre, .md table { max-width:100%; overflow-x:auto; display:block; }
+    .props { padding:4px 12px; } .props div { grid-template-columns:84px 1fr; gap:8px; } .props dd { overflow-wrap:anywhere; }
+    .bar { padding-left:8px; padding-right:8px; } .bar .seg button { padding-left:8px; padding-right:8px; }
+    .mdbar { overflow-x:auto; flex-wrap:nowrap; scrollbar-width:none; }
+    dialog { width:calc(100vw - 16px); margin-top:5vh; max-height:88vh; overflow:auto; }
+    .setrow { flex-wrap:wrap; gap:10px; }
+    pre.brain { font-size:8.5px; }
+    .crow .r span:not(.badge) { display:none; }
+  }
+
+  .pulse { color:#ff4f7b; animation:beat 2.4s ease-in-out infinite; }
+  @keyframes beat { 0%, 40%, 100% { text-shadow:0 0 4px rgb(255 79 123 / .25); opacity:.75; }
+                    10%, 28% { text-shadow:0 0 14px rgb(255 79 123 / .9), 0 0 28px rgb(255 79 123 / .5); opacity:1; }
+                    18% { text-shadow:0 0 6px rgb(255 79 123 / .4); opacity:.85; } }  /* lub-dub, then rest */
+  @media (prefers-reduced-motion: reduce) { .pulse { animation:none; opacity:1; } }
+</style>
+</head>
+<body>
+<header>
+  <button class="ib" id="menubtn" title="Notes and panels" aria-label="Open sidebar" aria-controls="side"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <a class="logo" href="#" id="home" title="Home"><svg class="i" viewBox="0 0 24 24"><path d="M8 3H4v18h4M16 3h4v18h-4"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>hjerne<span>fnutt</span></a>
+  <div id="crumb"></div>
+  <button id="searchbar" title="Search (Ctrl+K or /)"><svg class="i sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+    <span>Search notes and documents…</span><kbd>Ctrl K</kbd></button>
+  <button id="idx" hidden title="Search index status (Settings)"></button>
+  <div class="tools">
+    <span id="saved"></span>
+    <button class="ib" id="review" title="Review: agent changes, inbox, proposals, tasks, brain health" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="dotc" id="rcount"></span><span hidden><span id="ccount"></span><span id="icount"></span><span id="tcount"></span><span id="pcount"></span></span></button>
+    <button class="ib" id="daily" title="Today's journal note"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></button>
+    <button class="ib" data-view="graph" title="Graph: how notes link together"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="17" r="2.5"/><path d="m10.8 7.2-4.6 8.6M13.2 7.2l4.6 7.6M7.5 17.8h9"/></svg></button>
+    <button class="ib" data-view="chat" title="Chat (local model, sees both vaults)"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
+    <button class="ib" id="setbtn" title="Settings"><svg class="i" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+  </div>
+</header>
+
+<div class="app">
+  <div id="scrim"></div>
+  <aside id="side">
+    <details class="sec" open data-sec="pins" id="pinsec" hidden><summary>Pinned</summary><div class="secbody side-list" id="pins"></div></details>
+    <details class="sec" open data-sec="vault"><summary>Vault<span class="sacts"><button class="ib" id="newnote" title="New note"><svg class="i" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M9 15h6M12 12v6"/></svg></button><button class="ib" data-view="docs" title="Upload documents"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg></button></span></summary><div class="secbody tree" id="tree"></div></details>
+    <details class="sec" open data-sec="channels"><summary>Channels <span class="n" id="chann"></span><span class="sacts">
+      <button class="ib" id="newchan" title="New channel"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></span></summary>
+      <div class="secbody side-list" id="channels"></div></details>
+    <details class="sec" open data-sec="chats"><summary>Chats <span class="n" id="chatn"></span><span class="sacts">
+      <button class="ib" id="newchat" title="New chat"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></span></summary>
+      <div class="secbody side-list" id="chats"></div></details>
+    <details class="sec" data-sec="tags"><summary>Tags <span class="n" id="tagn"></span></summary><div class="secbody" id="tags"></div></details>
+    <details class="sec" open data-sec="outline"><summary>Outline</summary><div class="secbody side-list" id="outline"><div class="empty">–</div></div></details>
+    <details class="sec" open data-sec="backlinks"><summary>Backlinks <span class="n" id="bln"></span></summary><div class="secbody side-list" id="backlinks"><div class="empty">–</div></div></details>
+    <details class="sec" data-sec="related"><summary>Related</summary><div class="secbody side-list" id="related"><div class="empty">–</div></div></details>
+  </aside>
+
+  <main>
+    <section id="v-note" class="view-wrap" style="display:contents">
+      <div class="welcome view" id="welcome"><div><pre class="brain" aria-hidden="true">
+        _.-~~~-._       _.-~~~-._
+      .~ ,-. ,-. ~.   .~ ,-. ,-. ~.
+     / ,(   Y   ),-\ /-,(   Y   ), \
+    | (  `-' `-'(   Y   )`-' `-'  ) |
+    | `-.,-~~-.  `-'|`-'  .-~~-.,-' |
+     \ (  ,-.  ),-. | .-,(  ,-.  ) /
+      `.`(   )'(   )|(   )`(   )'.'
+        `.`-' ,-`-' | `-'-. `-'.'
+          `. (  ,-. | ,-.  ) .'
+            `.`(   )|(   )'.'
+              `.`-' | `-'.'
+                `.  |  .'<span class="pulse">     /\</span>
+  <span class="pulse">________________</span>`.|.'<span class="pulse">______/  \    ______</span>
+<span class="pulse">                                 \  /
+                                  \/</span></pre><form id="homeask" class="homeask"><input class="txt" placeholder="Ask your brain…" aria-label="Ask your brain" autocomplete="off"><button class="btn p">Ask</button></form>
+      <p>Pick a note in the sidebar, or search with <b>Ctrl K</b> or <b>/</b>.</p></div></div>
+      <div id="noteui" hidden style="display:contents">
+        <div class="bar">
+          <div class="seg" role="group" aria-label="View mode">
+            <button data-mode="editor"><svg class="i sm" viewBox="0 0 24 24"><path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/></svg>Editor</button>
+            <button data-mode="preview"><svg class="i sm" viewBox="0 0 24 24"><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/></svg>Preview</button>
+            <button data-mode="both"><svg class="i sm" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></svg>Both</button>
+          </div>
+          <span style="margin-left:auto"></span>
+          <button class="ib" id="mvbtn" title="Rename / move"><svg class="i" viewBox="0 0 24 24"><path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10M9 16l3-3-3-3"/></svg></button>
+          <button class="ib" id="histbtn" title="History"><svg class="i" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></svg></button>
+          <a class="ib" id="dlbtn" title="Download original" hidden><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg></a>
+        </div>
+        <div class="mdbar" id="mdbar">
+          <button data-md="h1">H1</button><button data-md="h2">H2</button><button data-md="h3">H3</button><span class="sep"></span>
+          <button data-md="bold" title="Bold"><b>B</b></button><button data-md="italic" title="Italic"><i>I</i></button><button data-md="strike" title="Strikethrough"><s>S</s></button><span class="sep"></span>
+          <button data-md="ul" title="Bullet list">•</button><button data-md="ol" title="Numbered list">1.</button><button data-md="task" title="Task">☐</button><button data-md="quote" title="Quote">❝</button><span class="sep"></span>
+          <button data-md="code" title="Inline code">&lt;/&gt;</button><button data-md="codeblock" title="Code block">{ }</button><button data-md="table" title="Table">⊞</button><button data-md="hr" title="Divider">—</button><span class="sep"></span>
+          <button data-md="wikilink" title="Wikilink">[[ ]]</button><button data-md="callout" title="Callout">[!]</button>
+        </div>
+        <div id="conflict" class="conflict" hidden></div>
+        <div class="split" id="split"><div id="ed"></div><div id="pv"></div></div>
+      </div>
+    </section>
+    <section id="v-history" class="view" hidden></section>
+    <section id="v-changes" class="view" hidden></section>
+    <section id="v-docs" class="view" hidden></section>
+    <section id="v-proposals" class="view" hidden></section>
+    <section id="v-channel" class="view" hidden style="display:flex;flex-direction:column">
+      <div class="view" id="thread"></div>
+      <form class="chatform" id="postform" style="width:100%;align-items:flex-end"><textarea class="txt" id="postbox" rows="1" placeholder="Message the channel… (Enter sends, Shift+Enter for a new line)"
+        aria-label="Message" style="resize:none;max-height:40vh"></textarea><button class="btn p">Send</button></form>
+    </section>
+    <section id="v-graph" class="view" hidden style="position:relative;overflow:hidden">
+      <div id="graphbar"><div class="seg" role="group" aria-label="Graph scope"><button data-scope="local">This note</button><button data-scope="all">Whole vault</button></div>
+        <span class="mut" id="graphinfo"></span></div>
+      <div id="graph"></div>
+    </section>
+    <section id="v-tasks" class="view" hidden></section>
+    <section id="v-inbox" class="view" hidden></section>
+    <section id="v-health" class="view" hidden></section>
+    <section id="v-table" class="view" hidden></section>
+    <section id="v-clip" class="view" hidden></section>
+    <section id="v-chat" class="view" hidden>
+      <div class="chat" id="log"><p class="sub">Local model on your own hardware. It sees both vaults, writes to private, and can only <i>propose</i> changes to mcp.</p></div>
+      <div class="chatform" style="flex-direction:column;gap:8px">
+        <div class="chatmeta"><select class="txt" id="model" aria-label="Model" title="Local model (llama-swap). Picking one that isn't loaded makes the first answer slower."></select>
+          <span id="ctxuse" title="Context used by this conversation after the last answer"><span class="ctxbar"><span id="ctxfill"></span></span><span id="ctxtxt"></span></span></div>
+        <form id="chatform" style="display:flex;gap:8px;position:relative"><div id="mention" role="listbox" hidden></div><input class="txt" id="ask" placeholder="Ask your brain… (@ attaches a note)" aria-label="Message" autocomplete="off" spellcheck="true">
+          <button class="btn p">Send</button><button type="button" class="btn" id="clear">New chat</button></form></div>
+    </section>
+  </main>
+</div>
+
+<dialog id="k" aria-label="Search"><input id="k-input" placeholder="Search notes and documents…" aria-label="Search" autocomplete="off"><div id="k-list" role="listbox"></div></dialog>
+<dialog id="settings" aria-label="Settings"><form method="dialog" class="body">
+  <div style="font-size:18px;margin-bottom:18px">Settings</div>
+  <div class="setrow"><div><b>Default view</b><div class="mut">How a note opens. You can still switch per note.</div></div>
+    <div class="seg" id="set-mode"><button type="button" data-v="editor">Editor</button><button type="button" data-v="preview">Preview</button><button type="button" data-v="both">Both</button></div></div>
+  <div class="setrow"><div><b>Start view</b><div class="mut">Shown when hjernefnutt opens and when you click the logo.</div></div>
+    <select class="txt" id="set-start" aria-label="Start view"></select></div>
+  <div class="setrow"><div><b>Ask box on the home view</b><div class="mut">"Ask your brain" under the brain; it opens the chat with your question.</div></div>
+    <input type="checkbox" id="set-homeask" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Ask box on the home view"></div>
+  <div class="setrow" style="display:block"><div style="display:flex;align-items:center;gap:12px"><div><b>API keys</b>
+      <div class="mut">One per AI agent or tool. They give read/write access to the mcp vault only, never private.</div></div>
+      <button type="button" class="btn" id="key-new" style="margin-left:auto;flex:none">New key</button></div>
+    <div id="key-fresh" hidden></div><div id="key-list"></div></div>
+  <div class="setrow" style="display:block"><div><b>Search index</b>
+      <div class="mut">Meilisearch: keyword + semantic (bge-m3). Changes are indexed as they're saved.</div></div>
+    <div id="idx-info"></div></div>
+  <div class="setrow" style="display:block"><div style="display:flex;align-items:center;gap:12px"><div><b>Password</b>
+      <div class="mut">For signing in to this web UI. Changing it signs out every other browser.</div></div>
+      <button type="button" class="btn" id="pw-open" style="margin-left:auto;flex:none">Change password</button></div>
+    <div id="pw-form" hidden style="margin-top:12px;display:grid;gap:8px;max-width:360px">
+      <input class="txt" type="password" id="pw-cur" placeholder="Current password" autocomplete="current-password" aria-label="Current password">
+      <input class="txt" type="password" id="pw-new" placeholder="New password (12+ characters)" autocomplete="new-password" aria-label="New password" minlength="12">
+      <input class="txt" type="password" id="pw-rep" placeholder="Repeat new password" autocomplete="new-password" aria-label="Repeat new password">
+      <div class="mut" id="pw-msg" role="alert"></div>
+      <div style="display:flex;gap:8px"><button type="button" class="btn" id="pw-cancel">Cancel</button><button type="button" class="btn p" id="pw-save">Save password</button></div>
+    </div></div>
+  <div class="row" style="justify-content:space-between"><button type="button" class="btn" id="logout">Log out</button><button class="btn p" value="ok">Done</button></div>
+</form></dialog>
+<div id="ctx" role="menu" hidden></div>
+<dialog id="askdlg" aria-labelledby="ask-t"><form method="dialog" class="body">
+  <div id="ask-t" class="askt"></div><div id="ask-b" class="mut"></div>
+  <input class="txt" id="ask-in" aria-labelledby="ask-t" spellcheck="false" hidden>
+  <div class="row"><button type="button" class="btn" data-close>Cancel</button><button class="btn p" id="ask-ok" value="ok">OK</button></div>
+</form></dialog>
+<div id="toasts" role="status" aria-live="polite"></div>
+<dialog id="mv" aria-label="Rename or move"><form method="dialog" class="body" id="mvform">
+  <div style="font-size:16px;margin-bottom:14px" id="mvtitle">Rename / move</div>
+  <div style="display:flex;gap:8px"><select id="mvside" class="txt" style="flex:none" aria-label="Vault"><option>mcp</option><option>private</option></select>
+    <input class="txt" id="mvpath" aria-label="New path" spellcheck="false" list="mvfolders"><datalist id="mvfolders"></datalist></div>
+  <div class="mut" id="mvhint" style="margin-top:10px">[[links]] to this note are updated automatically.</div>
+  <div class="row"><button type="button" class="btn" data-close>Cancel</button><button class="btn p" value="ok" id="mvok">Move</button></div>
+</form></dialog>
+<dialog id="ask-up" aria-label="Upload destination"><form method="dialog" class="body">
+  <div id="ask-up-text"></div>
+  <div class="row"><button class="btn" value="">Cancel</button><button class="btn" value="private">🔒 private</button><button class="btn p" value="mcp">mcp (AIs can read)</button></div>
+</form></dialog>
+
+<script id="prefs" type="application/json">{}</script>
+<script>
+const H = {'X-Hjernefnutt': '1'};
+const $ = s => document.querySelector(s);
+// UI preferences live on the server (embedded in this page; changes sent back as PATCH). Same string-valued API as
+// localStorage. On first use, whatever this browser had in localStorage is moved over.
+const store = (() => {
+  const data = JSON.parse($('#prefs').textContent), dirty = {}; let t;
+  const flush = () => { const body = {...dirty}; for (const k in dirty) delete dirty[k]; if (!Object.keys(body).length) return;
+    fetch('/api/prefs', {method: 'PATCH', headers: {...H, 'Content-Type': 'application/json'}, body: JSON.stringify(body), keepalive: true})
+      .then(r => { if (!r.ok) throw new Error(r.status); }).catch(() => { Object.assign(dirty, body); toast("Couldn't save your settings to the server", 'bad'); }); };
+  const later = () => { clearTimeout(t); t = setTimeout(flush, 400); };
+  if (!Object.keys(data).length && localStorage.length) { for (const k of Object.keys(localStorage)) data[k] = dirty[k] = localStorage[k]; later(); }
+  addEventListener('pagehide', flush);
+  return new Proxy(data, {set(o, k, v) { o[k] = dirty[k] = String(v); later(); return true; },
+                          deleteProperty(o, k) { delete o[k]; dirty[k] = null; later(); return true; }});
+})();
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const enc = p => p.split('/').map(encodeURIComponent).join('/');
+const SIDES = ['mcp', 'private'];
+const I = {
+  file: '<svg class="i sm" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>',
+  doc: '<svg class="i sm" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8"/></svg>',
+  folder: '<svg class="i sm" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+  chev: '<svg class="i chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>',
+  lock: '<svg class="i sm lockc" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  server: '<svg class="i sm" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>',
+};
+const sideIcon = s => s === 'private' ? I.lock : I.server;
+async function api(url, opt = {}) {
+  const r = await fetch(url, {...opt, headers: {...H, ...(opt.headers || {})}});
+  const body = r.headers.get('content-type')?.includes('json') ? await r.json() : {error: await r.text()};
+  if (r.status === 401) { location.href = '/login' + location.hash; throw new Error('login required'); }
+  if (!r.ok) { const e = new Error(body.error || body.detail || r.status); e.status = r.status; e.body = body; throw e; }
+  return body;
+}
+// in-app replacements for confirm() / prompt() / alert()
+function ask({title, body = '', ok = 'OK', danger = false, value = null, placeholder = ''}) {
+  const d = $('#askdlg'), inp = $('#ask-in');
+  $('#ask-t').textContent = title; $('#ask-b').textContent = body; $('#ask-b').hidden = !body;
+  inp.hidden = value === null; inp.value = value ?? ''; inp.placeholder = placeholder;
+  $('#ask-ok').textContent = ok; $('#ask-ok').className = 'btn ' + (danger ? 'dangerbtn' : 'p');
+  d.returnValue = ''; d.showModal();
+  if (value === null) $('#ask-ok').focus(); else { inp.focus(); inp.select(); }
+  return new Promise(res => d.onclose = () => res(d.returnValue === 'ok' ? (value === null ? true : inp.value) : (value === null ? false : null)));
+}
+function toast(msg, kind = '') {
+  const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = msg;
+  $('#toasts').append(t); setTimeout(() => t.remove(), kind === 'bad' ? 8000 : 4000);
+}
+document.addEventListener('click', e => { const b = e.target.closest('dialog [data-close]'); if (b) b.closest('dialog').close(''); });
+const json = (method, data) => ({method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+function ago(t) {
+  const s = (Date.now() - (typeof t === 'number' ? t * 1000 : Date.parse(t))) / 1000;
+  for (const [n, u] of [[86400 * 30, 'mo'], [86400, 'd'], [3600, 'h'], [60, 'm']]) if (s >= n) return `${Math.floor(s / n)}${u} ago`;
+  return 'just now';
+}
+const fmtTime = d => new Date(d).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+const dayLabel = d => { const x = new Date(d), t = new Date(); const diff = Math.round((new Date(t.toDateString()) - new Date(x.toDateString())) / 864e5);
+  return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : x.toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'short'}); };
+const isOwner = a => a.startsWith('owner');
+const hue = a => [...a].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+const badge = a => isOwner(a) ? `<span class="badge owner">you</span>`
+  : `<span class="badge" style="color:hsl(${hue(a)} 70% 72%);border-color:hsl(${hue(a)} 50% 45% / .6);background:hsl(${hue(a)} 60% 50% / .1)">${esc(a)}</span>`;
+const split = p => { const i = p.lastIndexOf('/'); return [i >= 0 ? p.slice(0, i + 1) : '', p.slice(i + 1).replace(/\.md$/, '')]; };
+
+// ---------- markdown rendering: frontmatter, [[wikilinks]], callouts ----------
+let paths = {mcp: [], private: []};
+const stem = p => p.split('/').pop().replace(/\.md$/i, '').toLowerCase();
+function resolve(target, side) {
+  const t = target.trim().toLowerCase().replace(/\.md$/, '');
+  for (const s of [side, ...SIDES.filter(x => x !== side)]) {
+    const hit = paths[s].find(p => p.toLowerCase().replace(/\.md$/, '') === t) || paths[s].find(p => stem(p) === stem(t));
+    if (hit) return {side: s, path: hit};
+  }
+  return null;
+}
+function linkify(md, side) {
+  return md.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, i) => i % 2 ? part :
+    part.replace(/!?\[\[([^\]|#\n]*)(#[^\]|\n]*)?(?:\|([^\]\n]*))?\]\]/g, (all, target, h, alias) => {
+      if (!target.trim()) return h ? `<a href="#" class="wl" data-heading="${esc(h.slice(1))}">${esc(alias || h.slice(1))}</a>` : all;  // [[#Heading]] in this note
+      if (all[0] === '!' && /\.(png|jpe?g|gif|webp)$/i.test(target.trim()))  // ![[image.png]]: from the vault (attachments/)
+        return `<img src="/api/attachment/${esc(side)}/${encodeURIComponent(target.trim())}" alt="${esc(alias || target.trim())}" loading="lazy">`;
+      const r = resolve(target, side);
+      if (all[0] === '!' && r) return `<div class="embed" data-side="${esc(r.side)}" data-path="${esc(r.path)}"${h ? ` data-heading="${esc(h.slice(1))}"` : ''}><a href="#" class="wl" data-side="${esc(r.side)}" data-path="${esc(r.path)}" data-target="${esc(target.trim())}">${esc(target.trim() + (h || ''))}</a></div>`;
+      return `<span class="br">[[</span><a href="#" class="wl${r ? '' : ' missing'}" data-side="${esc(r?.side ?? side)}" data-path="${esc(r?.path ?? '')}"
+        data-target="${esc(target.trim())}"${h ? ` data-heading="${esc(h.slice(1))}"` : ''}>${esc(alias || target.trim() + (h || ''))}</a><span class="br">]]</span>`;
+    })).join('');
+}
+function render(md, side) {
+  const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  const props = m ? `<dl class="props">${m[1].split('\n').filter(l => l.trim()).map(l => {
+    const i = l.indexOf(':'), v = l.slice(i + 1).trim().replace(/^\[(.*)\]$/, '$1');
+    const k = l.slice(0, i).trim(), val = ['tags', 'aliases'].includes(k) && v ? v.split(',').map(x => `<span class="chip">${k === 'tags' ? '#' : ''}${esc(x.trim())}</span>`).join('') : esc(v);
+    return i > 0 ? `<div><dt>${esc(k)}</dt><dd>${val}</dd></div>` : `<div><dt></dt><dd>${esc(l)}</dd></div>`; }).join('')}</dl>` : '';
+  const t = document.createElement('template');
+  t.innerHTML = DOMPurify.sanitize(marked.parse(linkify(m ? md.slice(m[0].length) : md, side)));
+  for (const bq of t.content.querySelectorAll('blockquote')) {  // > [!tip] Title → callout
+    const p = bq.firstElementChild, mm = p?.tagName === 'P' && p.innerHTML.match(/^\[!(\w+)\][+-]?\s*([^\n<]*)(?:\n|<br>)?/);
+    if (!mm) continue;
+    const div = document.createElement('div'); div.className = 'callout ' + mm[1].toLowerCase();
+    div.innerHTML = `<div class="ct">${esc(mm[2] || mm[1][0].toUpperCase() + mm[1].slice(1))}</div>`;
+    p.innerHTML = p.innerHTML.slice(mm[0].length); if (!p.textContent.trim() && !p.children.length) p.remove();
+    div.append(...bq.childNodes); bq.replaceWith(div);
+  }
+  for (const img of t.content.querySelectorAll('img[src]')) {  // ![](attachments/x.png): relative image paths come from the vault
+    const src = img.getAttribute('src'); if (!/^([a-z]+:|\/|#)/i.test(src)) img.src = `/api/attachment/${side}/${src.split('/').map(encodeURIComponent).join('/')}`;
+  }
+  return props + t.innerHTML;
+}
+// ![[note]] / ![[note#Heading]]: the embedded note's text, rendered in place (two levels deep at most)
+async function fillEmbeds(root, depth = 0) {
+  for (const d of root.querySelectorAll('div.embed:not([data-done])')) {
+    d.dataset.done = '1';
+    if (depth > 1) continue;
+    try {
+      let md = (await api(`/api/note/${d.dataset.side}/${enc(d.dataset.path)}`)).content.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n/, '');
+      if (d.dataset.heading) {
+        const lines = md.split('\n'), want = d.dataset.heading.trim().toLowerCase();
+        const i = lines.findIndex(l => /^#{1,6} /.test(l) && l.replace(/^#+ /, '').trim().toLowerCase() === want);
+        if (i < 0) continue;
+        const lvl = lines[i].match(/^#+/)[0].length, end = lines.findIndex((l, j) => j > i && new RegExp(`^#{1,${lvl}} `).test(l));
+        md = lines.slice(i + 1, end < 0 ? undefined : end).join('\n');
+      }
+      const link = d.innerHTML;
+      d.innerHTML = `<div class="eh">${link}</div>${render(md, d.dataset.side)}`;
+      await fillEmbeds(d, depth + 1);
+    } catch { /* missing or unreadable: the link stays */ }
+  }
+}
+document.addEventListener('click', async e => {
+  const a = e.target.closest('a.wl'); if (!a) return; e.preventDefault();
+  const heading = a.dataset.heading;
+  if (!a.dataset.target) return scrollToHeading(heading);
+  if (a.dataset.path) { await openNote(a.dataset.side, a.dataset.path); if (heading) scrollToHeading(heading); return; }
+  const slug = a.dataset.target.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  if (await ask({title: `Create "${a.dataset.target}"?`, body: `That note doesn't exist yet. It will be created as ${a.dataset.side}/inbox/${slug}.md.`, ok: 'Create note'})) createNote(a.dataset.side, `inbox/${slug}.md`, a.dataset.target);
+});
+function scrollToHeading(name) {
+  const want = (name || '').trim().toLowerCase();
+  [...document.querySelectorAll('#pv article :is(h1,h2,h3,h4,h5,h6)')].find(h => h.textContent.trim().toLowerCase() === want)
+    ?.scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+const today = () => new Date().toISOString().slice(0, 10);
+const newNoteText = (title, tags = '[]') => `---\ncreated: ${today()}\ntags: ${tags}\n---\n\n# ${title}\n\n`;
+
+// ---------- views ----------
+let view = 'note';
+// the address bar mirrors where you are (#mcp/path, #/changes …) so a reload comes back here
+// pushState (not replace) so the browser's Back/Forward walk through notes and views; popstate → route()
+const setHash = h => { if ((h ? '#' + h : '') !== location.hash) window.history.pushState(null, '', h ? '#' + h : location.pathname); };
+async function show(name) {
+  if (name !== 'note' && !await leaveOk()) return false;
+  if (name !== 'note') watchCtl?.abort();
+  view = name;
+  $('#v-note').style.display = name === 'note' ? 'contents' : 'none';
+  for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'table', 'clip']) $(`#v-${v}`).hidden = v !== name;
+  $$('.tools .ib[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === name));
+  $('#review').setAttribute('aria-pressed', REVIEW.some(r => r[0] === name));
+  if (!['note', 'channel', 'history', 'table'].includes(name)) setHash(name === 'chat' && chatId ? '/chat/' + chatId : '/' + name);
+  if (name === 'channel') return true;
+  if (name !== 'note') setCrumb(null, {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', table: 'Table', clip: 'Clip a web page'}[name]);
+  else if (current) setCrumb(current);
+  ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: loadModels, inbox: loadInbox, health: loadHealth})[name]?.();
+  return true;
+}
+$$('[data-view]').forEach(b => b.onclick = () => show(b.dataset.view));
+$$('.sacts').forEach(x => x.addEventListener('click', e => e.preventDefault()));  // buttons in the summary shouldn't fold the tree
+function setCrumb(n, title) {
+  if (!n) { $('#crumb').innerHTML = `<b>${esc(title)}</b>`; document.title = `${title} · hjernefnutt`; return; }
+  const [dir, name] = split(n.path);
+  $('#crumb').innerHTML = `${sideIcon(n.side)}<span><span class="dir">${esc(dir)}</span><b>${esc(name)}</b></span>
+    <span class="meta">${n.last ? `edited by ${esc(isOwner(n.last.actor) ? 'you' : n.last.actor)} · ${ago(n.last.date)}` : n.mtime ? `modified ${ago(n.mtime)}` : ''}</span>`;
+  document.title = `${name} · hjernefnutt`;
+}
+
+// ---------- sidebar: tree, tags ----------
+const openDirs = new Set(JSON.parse(store.openDirs || '["mcp","private"]'));
+let unseen = new Set();
+function treeHtml(side, list) {
+  const root = {};
+  for (const p of list) { let n = root; const parts = p.split('/'); parts.slice(0, -1).forEach(d => n = (n[d + '/'] ??= {})); n[parts.at(-1)] = p; }
+  const walk = (node, prefix) => Object.keys(node).sort((a, b) => (b.endsWith('/') - a.endsWith('/')) || a.localeCompare(b)).map(k => {
+    if (k.endsWith('/')) { const id = prefix + k;
+      const fc = fcolor(id), icon = fc ? I.folder.replace('<svg ', `<svg style="color:${fc};fill:color-mix(in srgb, ${fc} 28%, transparent)" `) : I.folder;
+      return `<details data-dir="${esc(id)}" ${openDirs.has(id) ? 'open' : ''}><summary>${I.chev}${icon}<span class="nm">${esc(k.slice(0, -1))}</span></summary>
+        <div class="kids">${walk(node[k], id)}</div></details>`; }
+    const p = node[k], cls = [current?.side === side && current?.path === p ? 'cur' : '', unseen.has(side + ':' + p) ? 'unseen' : ''].join(' ');
+    return `<a href="#" draggable="${!p.startsWith('files/')}" class="${cls}" data-side="${side}" data-path="${esc(p)}">${p.startsWith('files/') ? I.doc : I.file}<span class="nm">${esc(k.replace(/\.md$/, ''))}</span></a>`;
+  }).join('');
+  return `<details class="root" data-dir="${side}" ${openDirs.has(side) ? 'open' : ''}><summary>${I.chev}${sideIcon(side)}<span>${side}</span></summary>${walk(root, side + '/')}</details>`;
+}
+async function loadTree() {
+  paths = await api('/api/tree');
+  const chans = paths.mcp.filter(p => p.startsWith('channels/'));
+  $('#chann').textContent = chans.length || '';
+  $('#channels').innerHTML = chans.length ? chans.map(p => `<a href="#" data-side="mcp" data-path="${esc(p)}" class="${current?.path === p ? 'cur' : ''}"><span class="nm">${esc(split(p)[1])}</span></a>`).join('')
+    : '<div class="empty">none yet: agents create one by posting</div>';
+  $('#tree').innerHTML = SIDES.map(s => treeHtml(s, paths[s])).join('');
+  $('#icount').textContent = SIDES.reduce((n, s) => n + paths[s].filter(p => p.startsWith('inbox/')).length, 0) || '';
+  $$('#tree details').forEach(d => d.ontoggle = () => { d.open ? openDirs.add(d.dataset.dir) : openDirs.delete(d.dataset.dir);
+    store.openDirs = JSON.stringify([...openDirs]); });
+  renderPins();
+}
+// Pinned notes: kept in this browser (like the other settings), shown above the vault tree
+// folder colors, per browser like pins: {"mcp/resources/": "#3e63dd"}; a subfolder takes its nearest colored parent's color
+const FCOLORS = [['Red', '#e5484d'], ['Orange', '#f76b15'], ['Yellow', '#d6a100'], ['Green', '#30a46c'], ['Teal', '#12a594'], ['Blue', '#3e63dd'], ['Purple', '#8e4ec6'], ['Pink', '#d6409f']];
+let fcolors = JSON.parse(store.fcolors || '{}');
+const fcolor = id => { for (let k = id; k.includes('/'); k = k.replace(/[^/]*\/$/, '')) if (fcolors[k]) return fcolors[k]; };
+const setFcolor = (id, c) => { c ? fcolors[id] = c : delete fcolors[id]; store.fcolors = JSON.stringify(fcolors); loadTree(); };
+let pins = JSON.parse(store.pins || '[]');  // ["side:path", …]
+const pinKey = (side, path) => side + ':' + path, unpinKey = k => k.split(/:(.*)/s).slice(0, 2);
+const savePins = () => { store.pins = JSON.stringify(pins); renderPins(); };
+const isPinned = (side, path) => pins.includes(pinKey(side, path));
+const togglePin = (side, path) => { const k = pinKey(side, path); pins = pins.includes(k) ? pins.filter(x => x !== k) : [...pins, k]; savePins(); };
+function renderPins() {
+  const live = pins.map(unpinKey).filter(([s, p]) => paths[s]?.includes(p));  // deleted notes just disappear
+  $('#pinsec').hidden = !live.length;
+  $('#pins').innerHTML = live.map(([s, p]) => `<a href="#" data-side="${s}" data-path="${esc(p)}" class="${current?.side === s && current?.path === p ? 'cur' : ''}"
+    title="${esc(s + '/' + p)}">${s === 'private' ? I.lock + ' ' : ''}${esc(p.split('/').pop().replace(/\.md$/, ''))}</a>`).join('');
+}
+$('#pins').onclick = e => { const a = e.target.closest('a[data-path]'); if (a) { e.preventDefault(); toggleNote(a.dataset.side, a.dataset.path); } };
+$('#pins').oncontextmenu = e => { const a = e.target.closest('a[data-path]'); if (!a) return; const {side, path} = a.dataset;
+  menu(e, `${side}/${path}`, [{label: 'Open', run: () => openNote(side, path)}, {label: 'Unpin', run: () => togglePin(side, path)}]); };
+$('#tree').onclick = e => {
+  const a = e.target.closest('a[data-path]'); if (!a) return; e.preventDefault();
+  toggleNote(a.dataset.side, a.dataset.path);
+};
+// Clicking the note that's already open goes back to the brain view (sidebar, search, backlinks/related).
+const toggleNote = (side, path) => view === 'note' && current?.side === side && current?.path === path ? goHome() : openNote(side, path);
+async function loadTags() {
+  const t = await api('/api/tags');
+  $('#tagn').textContent = t.length || '';
+  $('#tags').innerHTML = t.length ? t.map(x => `<span class="tag" data-tag="${esc(x.tag)}">#${esc(x.tag)} <span class="n">${x.count}</span></span>`).join('') : '<div class="empty">none</div>';
+}
+$('#tags').onclick = e => { const t = e.target.closest('[data-tag]'); if (t) { openPalette('#' + t.dataset.tag.replace(/^#/, '')); } };
+$$('aside details.sec').forEach(d => { const k = 'sec.' + d.dataset.sec; if (store[k]) d.open = store[k] === '1';
+  d.ontoggle = () => store[k] = d.open ? '1' : '0'; });
+
+// ---------- note: editor / preview / both ----------
+let current = null, CM = null, cmView = null, dirty = false, saveTimer = null, conflictText = null;
+const settings = JSON.parse(store.settings || '{}');  // {mode: 'editor'|'preview'|'both', start: '' | 'side:path'}
+let mode = settings.mode || 'preview';  // Editor/Preview/Both chosen on a note applies to that note only
+async function leaveOk() {  // notes autosave, so leaving just saves first
+  if (!dirty) return true;
+  if (conflictText) { toast('This note has a conflict. Choose "Load their version" or "Keep mine" first.', 'bad'); return false; }
+  await save(); return !dirty;  // a failed save keeps you on the note; the header says why
+}
+window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
+const text = () => cmView ? cmView.state.doc.toString() : current?.content ?? '';
+function setSaved(s, cls = '') { $('#saved').textContent = s; $('#saved').className = cls; }
+async function loadCM() {
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const {cm, md, view, lang, hl, yaml, data, od} = await import('/vendor/codemirror.js');  // one local bundle (vendor-build/)
+  const t = hl.tags, v = n => `var(--${n})`;
+  const style = lang.HighlightStyle.define([
+    {tag: t.heading, fontWeight: '700', color: v('fg')}, {tag: [t.processingInstruction, t.meta], color: v('c-yellow')},
+    {tag: t.strong, fontWeight: '700'}, {tag: t.emphasis, fontStyle: 'italic', color: v('c-yellow')}, {tag: t.strikethrough, textDecoration: 'line-through'},
+    {tag: [t.link, t.url], color: v('c-blue')}, {tag: t.labelName, color: v('c-blue')}, {tag: t.monospace, color: v('c-pink')},
+    {tag: t.quote, color: v('mut')}, {tag: t.list, color: v('fg')}, {tag: t.contentSeparator, color: v('c-yellow')},
+    {tag: t.keyword, color: v('c-purple')}, {tag: [t.string, t.special(t.string)], color: v('c-green')}, {tag: [t.number, t.bool, t.atom], color: v('c-orange')},
+    {tag: t.comment, color: v('c-comment'), fontStyle: 'italic'}, {tag: [t.function(t.variableName), t.function(t.propertyName)], color: v('c-blue')},
+    {tag: [t.propertyName, t.attributeName], color: v('c-pink')}, {tag: [t.typeName, t.className], color: v('c-yellow')},
+    {tag: [t.squareBracket, t.brace, t.punctuation], color: v('mut')}, {tag: t.definition(t.propertyName), color: v('c-pink')},
+  ]);
+  const markdown = () => yaml.yamlFrontmatter({content: md.markdown({codeLanguages: data.languages})});
+  return {...cm, ...md, markdown, keymap: view.keymap, theme: [dark ? od.oneDarkTheme : [], lang.syntaxHighlighting(style)]};
+}
+async function openNote(side, path, {keepMode} = {}) {
+  if (!await leaveOk()) return;
+  if (side === 'mcp' && path.startsWith('channels/')) return openChannel(path);
+  dirty = false; clearTimeout(saveTimer); conflictText = null; $('#conflict').hidden = true;
+  const n = await api(`/api/note/${side}/${enc(path)}`);
+  current = {...n, side, path};
+  show('note'); setHash(`${side}/${enc(path)}`);
+  $('#welcome').hidden = true; $('#noteui').hidden = false;
+  $('#noteui').style.display = 'contents';
+  const isFile = path.startsWith('files/');
+  $('#histbtn').hidden = $('#mvbtn').hidden = isFile; $('#dlbtn').hidden = !isFile;
+  if (isFile) $('#dlbtn').href = `/files/${side}/${encodeURIComponent(path.slice(6))}`;
+  setCrumb(current); setSaved('');
+  cmView?.destroy(); cmView = null; $('#ed').innerHTML = '';
+  await setMode(isFile ? 'preview' : settings.mode || 'preview', true);
+  $$('#tree a.cur').forEach(a => a.classList.remove('cur'));
+  $(`#tree a[data-side="${side}"][data-path="${CSS.escape(path)}"]`)?.classList.add('cur');
+  renderPins(); loadRail(); watchNote();
+}
+// Live updates: while a note is open, long-poll for edits made elsewhere (agents, another tab, git pull) and apply them
+// in place. With unsaved local edits we leave it alone: autosave then hits the revision check and shows the conflict bar.
+let watchCtl = null, applyingRemote = false;
+async function watchNote() {
+  watchCtl?.abort(); const ctl = watchCtl = new AbortController(), {side, path} = current;
+  const here = () => !ctl.signal.aborted && view === 'note' && current?.side === side && current?.path === path;
+  let rev = current.revision;
+  while (here()) {
+    try {
+      const r = await api(`/api/wait/${side}/${enc(path)}?revision=${rev}&timeout=25`, {signal: ctl.signal});
+      if (!here() || !r.changed) continue;
+      rev = r.revision;
+      if (!r.exists) { toast('This note was moved or deleted elsewhere.', 'bad'); break; }
+      if (r.content === text()) { current.revision = r.revision; continue; }  // our own save coming back
+      if (dirty || conflictText || r.revision === current.revision) continue;
+      await applyRemote(side, path);
+    } catch { if (ctl.signal.aborted) break; await new Promise(res => setTimeout(res, 5000)); }
+  }
+}
+async function applyRemote(side, path) {
+  const n = await api(`/api/note/${side}/${enc(path)}`);
+  if (dirty || current?.side !== side || current?.path !== path) return;
+  Object.assign(current, n);
+  if (cmView) {  // replace only the changed middle so the cursor and scroll stay put
+    const old = cmView.state.doc.toString(), nw = n.content; let a = 0, b = 0;
+    while (a < old.length && a < nw.length && old[a] === nw[a]) a++;
+    while (b < old.length - a && b < nw.length - a && old[old.length - 1 - b] === nw[nw.length - 1 - b]) b++;
+    applyingRemote = true;
+    try { cmView.dispatch({changes: {from: a, to: old.length - b, insert: nw.slice(a, nw.length - b)}}); } finally { applyingRemote = false; }
+  }
+  const st = $('#pv').scrollTop; preview(); $('#pv').scrollTop = st;
+  setCrumb(current); setSaved('Updated elsewhere');  // author shows in the crumb once git has committed it
+}
+async function setMode(m, opening) {
+  const isFile = current?.path.startsWith('files/');
+  if (isFile && m !== 'preview') return;
+  if (!opening) { mode = m; }
+  $$('.seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
+  $('#split').className = 'split mode-' + m;
+  $('#mdbar').hidden = m === 'preview';
+  $$('.seg button').forEach(b => b.disabled = isFile && b.dataset.mode !== 'preview');
+  if (m !== 'preview' && !cmView) await mountEditor();
+  preview();
+}
+$$('.seg button').forEach(b => b.onclick = () => current && setMode(b.dataset.mode));
+let mermaidLib;
+async function mermaidBlocks(root) {  // ```mermaid fences → diagrams; library loads on first use
+  const codes = root.querySelectorAll('pre > code.language-mermaid'); if (!codes.length) return;
+  for (const c of codes) { const d = document.createElement('div'); d.className = 'mermaid'; d.textContent = c.textContent; c.parentElement.replaceWith(d); }
+  mermaidLib ??= import('/vendor/mermaid.js').then(({default: m}) => {
+    m.initialize({startOnLoad: false, securityLevel: 'strict', theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default'}); return m; });
+  const m = await mermaidLib;
+  await m.run({nodes: root.querySelectorAll('div.mermaid:not([data-processed])'), suppressErrors: true}).catch(() => {});
+}
+const highlight = root => window.hljs && root.querySelectorAll('pre code').forEach(el => hljs.highlightElement(el));
+function preview() {
+  $('#pv').innerHTML = `<article class="md">${render(text(), current.side)}</article>`;
+  mermaidBlocks($('#pv')); highlight($('#pv'));  // mermaid first: it swaps its fences out synchronously
+  fillEmbeds($('#pv')).then(() => { mermaidBlocks($('#pv')); highlight($('#pv')); });
+  const hs = [...$('#pv article').querySelectorAll('h1,h2,h3,h4,h5,h6')];
+  hs.forEach((h, i) => h.id = 'h-' + i);
+  $('#outline').innerHTML = hs.length ? hs.map((h, i) => `<a href="#h-${i}" class="${h.tagName.toLowerCase()}">${esc(h.textContent)}</a>`).join('') : '<div class="empty">–</div>';
+}
+async function mountEditor() {
+  let t;
+  const onChange = () => { if (applyingRemote) return; dirty = true; setSaved('Unsaved', 'busy'); clearTimeout(t); t = setTimeout(preview, 150);
+    clearTimeout(saveTimer); if (!conflictText) saveTimer = setTimeout(save, 1200); };
+  try {
+    CM ??= await loadCM();
+    const complete = ctx => {
+      const m = ctx.matchBefore(/\[\[[^\]\n]*/); if (!m) return null;
+      const all = [...paths[current.side], ...SIDES.filter(s => s !== current.side).flatMap(s => paths[s])].filter(p => !p.startsWith('files/'));
+      return {from: m.from + 2, options: all.map(p => ({label: p.split('/').pop().replace(/\.md$/, ''), detail: split(p)[0],
+        apply: (view, c, from, to) => {  // closeBrackets may already have typed the closing ]] — reuse it
+          const eat = view.state.sliceDoc(to, to + 2) === ']]' ? 2 : 0;
+          view.dispatch({changes: {from, to: to + eat, insert: c.label + ']]'}, selection: {anchor: from + c.label.length + 2}}); }}))};
+    };
+    cmView = new CM.EditorView({doc: current.content, parent: $('#ed'), extensions: [
+      CM.basicSetup, CM.markdown(), CM.markdownLanguage.data.of({autocomplete: complete}), CM.EditorView.lineWrapping, CM.theme,
+      CM.EditorView.theme({'&': {backgroundColor: 'transparent'}, '.cm-content': {caretColor: 'var(--acc)'}, '&.cm-focused': {outline: 'none'},
+        '.cm-activeLine': {backgroundColor: 'rgb(255 255 255 / .035)'}}),
+      CM.keymap.of([{key: 'Mod-s', preventDefault: true, run: () => { save(); return true; }}]),
+      CM.EditorView.domEventHandlers({
+        paste: (e, v) => attachImages([...(e.clipboardData?.files || [])], v, null, e),
+        drop: (e, v) => attachImages([...(e.dataTransfer?.files || [])], v, v.posAtCoords({x: e.clientX, y: e.clientY}), e)}),
+      CM.EditorView.updateListener.of(u => { if (u.docChanged) onChange(); })]});
+  } catch (err) {  // CDN unavailable: a textarea still works
+    console.warn('CodeMirror failed, using textarea', err);
+    $('#ed').innerHTML = `<textarea aria-label="Note content">${esc(current.content)}</textarea>`;
+    const ta = $('#ed textarea');
+    cmView = {state: {get doc() { return {toString: () => ta.value}; }}, destroy() {}, focus: () => ta.focus(), textarea: ta};
+    ta.oninput = onChange;
+  }
+  cmView.focus?.();
+}
+// Pasted or dropped images go to <vault>/attachments/ (in git, like Obsidian) and are linked as ![[name]]
+function attachImages(files, v, pos, e) {
+  const imgs = files.filter(f => /^image\/(png|jpeg|gif|webp)$/.test(f.type)); if (!imgs.length) return false;
+  e.preventDefault();
+  const side = current.side, at = pos ?? v.state.selection.main.head;
+  if (side === 'mcp') toast('Images in mcp notes go to GitHub with the vault.');
+  (async () => {
+    let insert = '';
+    for (const f of imgs) {
+      const fd = new FormData(); fd.append('file', f, f.name && f.name !== 'image.png' ? f.name : `pasted.${f.type.split('/')[1].replace('jpeg', 'jpg')}`);
+      try { const r = await api(`/api/attachment/${side}`, {method: 'POST', body: fd}); insert += `![[${r.path.split('/').pop()}]]\n`; }
+      catch (err) { toast(err.message, 'bad'); }
+    }
+    if (insert) v.dispatch({changes: {from: at, insert}, selection: {anchor: at + insert.length}});
+  })();
+  return true;
+}
+async function save(force = false) {
+  if (!current || !cmView || (!dirty && !force)) return;
+  clearTimeout(saveTimer);
+  const content = text();
+  setSaved('Saving…', 'busy');
+  try {
+    const r = await api(`/api/note/${current.side}/${enc(current.path)}`, json('PUT', {content, base_revision: force ? null : current.revision}));
+    current.revision = r.revision; current.content = content; current.last = {actor: 'owner', date: new Date().toISOString()};
+    if (text() === content) dirty = false;
+    setSaved('Saved'); setCrumb(current);
+  } catch (e) {
+    if (e.status !== 409) return setSaved('Save failed: ' + e.message, 'bad');
+    conflictText = content; setSaved('Conflict', 'bad');
+    $('#conflict').hidden = false;
+    $('#conflict').innerHTML = `<b>Changed elsewhere</b><span>Someone (an agent?) edited this note while you were editing. Autosave is paused.</span>
+      <span style="margin-left:auto"></span><button class="btn" id="c-theirs">Load their version</button><button class="btn p" id="c-mine">Keep mine (overwrite)</button>`;
+    $('#c-theirs').onclick = () => { dirty = false; openNote(current.side, current.path); };
+    $('#c-mine').onclick = async () => { conflictText = null; $('#conflict').hidden = true; await save(true); };
+  }
+}
+// formatting toolbar
+const wrap = (b, a = b) => ({from, to, sel}) => ({insert: b + sel + a, cursor: sel ? null : from + b.length});
+const line = pre => ({from, to, sel, view}) => { const l = view.state.doc.lineAt(from);
+  return {from: l.from, to: l.from, insert: pre, cursor: null}; };
+const MD = {
+  h1: line('# '), h2: line('## '), h3: line('### '), ul: line('- '), ol: line('1. '), task: line('- [ ] '), quote: line('> '),
+  bold: wrap('**'), italic: wrap('*'), strike: wrap('~~'), code: wrap('`'), wikilink: wrap('[[', ']]'),
+  codeblock: wrap('\n```\n', '\n```\n'), hr: wrap('\n---\n', ''), callout: wrap('\n> [!tip] Title\n> ', '\n'),
+  table: wrap('\n| Column | Column |\n| --- | --- |\n| ', ' |  |\n'),
+};
+$('#mdbar').onclick = e => {
+  const b = e.target.closest('button[data-md]'); if (!b || !cmView?.dispatch) return;
+  const v = cmView, {from, to} = v.state.selection.main, sel = v.state.sliceDoc(from, to);
+  const r = MD[b.dataset.md]({from, to, sel, view: v});
+  const f = r.from ?? from, t2 = r.to ?? to;
+  v.dispatch({changes: {from: f, to: t2, insert: r.insert}, selection: r.cursor != null ? {anchor: r.cursor} : undefined});
+  v.focus();
+};
+async function createNote(side, path, title, tags) {
+  try { await api(`/api/note/${side}/${enc(path)}`, json('PUT', {content: newNoteText(title, tags), base_revision: ''})); }
+  catch (e) { if (e.status !== 409) return toast(e.message, 'bad'); }  // exists → just open it
+  await loadTree(); await openNote(side, path);
+}
+$('#newnote').onclick = async () => {
+  const side0 = current?.side ?? 'mcp', dir = current && !current.path.startsWith('files/') ? split(current.path)[0] : 'inbox/';
+  const name = await ask({title: `New note in ${side0}`, body: 'Name or path; folders are created as needed. Start with "private:" or "mcp:" to pick the vault.', ok: 'Create', value: dir});
+  if (!name || name.endsWith('/')) return;
+  const m = name.match(/^(mcp|private):(.*)$/), side = m ? m[1] : side0, p = (m ? m[2] : name).trim().replace(/^\/+/, '');
+  const path = p.endsWith('.md') ? p : p + '.md';
+  createNote(side, path, split(path)[1].replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()));
+};
+$('#daily').onclick = () => createNote('mcp', `journal/${today()}.md`, today(), '[journal]');
+
+// ---------- rename / move ----------
+async function doMove(body) {
+  if (body.new_side === 'mcp' && body.side === 'private' &&
+      !await ask({title: `Move ${body.path} to mcp?`, body: 'It leaves your private vault. All your AIs will be able to read it.', ok: 'Move to mcp', danger: true})) return false;
+  const movingCurrent = current && !body.folder && current.side === body.side && current.path === body.path;
+  const inFolder = current && body.folder && current.side === body.side && current.path.startsWith(body.path.replace(/\/?$/, '/'));
+  if ((movingCurrent || inFolder) && dirty) await save();
+  try {
+    const r = await api('/api/move', json('POST', body));
+    pins = pins.map(k => { const [s, p] = unpinKey(k); if (s !== body.side) return k;  // pins follow renames and moves
+      if (!body.folder && p === body.path) return pinKey(body.new_side, body.new_path);
+      if (body.folder && p.startsWith(body.path + '/')) return pinKey(s, body.new_path + p.slice(body.path.length));
+      return k; });
+    store.pins = JSON.stringify(pins);
+    if (body.folder) { const from = `${body.side}/${body.path}/`, to = `${body.new_side}/${body.new_path}/`;  // colors follow folder moves
+      fcolors = Object.fromEntries(Object.entries(fcolors).map(([k, c]) => [k.startsWith(from) ? to + k.slice(from.length) : k, c]));
+      store.fcolors = JSON.stringify(fcolors); }
+    await loadTree(); if (view === 'inbox') loadInbox();
+    if (movingCurrent) await openNote(body.new_side, body.new_path);
+    else if (inFolder) await openNote(body.side, body.new_path.replace(/\/?$/, '/') + current.path.slice(body.path.replace(/\/?$/, '/').length));
+    else if (current) loadRail();
+    if (r.links_updated_in?.length) setSaved(`Links updated in ${r.links_updated_in.length} note${r.links_updated_in.length > 1 ? 's' : ''}`);
+    return true;
+  } catch (e) { toast(e.message, 'bad'); return false; }
+}
+const folders = side => [...new Set(paths[side].filter(p => !p.startsWith('files/')).flatMap(p =>
+  p.split('/').slice(0, -1).map((_, k, a) => a.slice(0, k + 1).join('/'))))].sort();
+// kind: 'rename' (name only), 'move' (pick a folder/vault, keep the name), 'path' (edit the full path)
+function openMove(side, path, kind = 'path') {
+  const [dir, name] = split(path), file = path.split('/').pop();
+  $('#mvtitle').textContent = {rename: `Rename ${name}`, move: `Move ${name} to folder`, path: `Rename / move ${side}/${path}`}[kind];
+  $('#mvok').textContent = kind === 'rename' ? 'Rename' : 'Move';
+  $('#mvside').value = side; $('#mvside').hidden = kind === 'rename';
+  $('#mvpath').value = kind === 'rename' ? name : kind === 'move' ? dir.replace(/\/$/, '') : path.replace(/\.md$/, '');
+  $('#mvpath').placeholder = kind === 'move' ? 'folder (empty = top of the vault)' : '';
+  const fill = () => $('#mvfolders').innerHTML = kind === 'move' ? folders($('#mvside').value).map(f => `<option value="${esc(f)}">`).join('') : '';
+  $('#mvside').onchange = () => { fill(); $('#mvhint').textContent = $('#mvside').value !== side
+    ? `Moves the note to the ${$('#mvside').value} vault. Links in other notes are not rewritten across vaults.` : '[[links]] to this note are updated automatically.'; };
+  $('#mvside').onchange();
+  $('#mv').returnValue = ''; $('#mv').showModal(); $('#mvpath').focus();
+  if (kind === 'path') { const k = $('#mvpath').value.lastIndexOf('/') + 1; $('#mvpath').setSelectionRange(k, $('#mvpath').value.length); } else $('#mvpath').select();
+  $('#mv').onclose = () => {
+    if ($('#mv').returnValue !== 'ok') return;
+    const v = $('#mvpath').value.trim().replace(/^\/+|\/+$/g, '');
+    let np = kind === 'rename' ? (v ? dir + v : '') : kind === 'move' ? (v ? v + '/' : '') + file : v;
+    if (!np || (kind === 'rename' && v.includes('/'))) return;
+    if (!np.endsWith('.md')) np += '.md';
+    if (np !== path || $('#mvside').value !== side) doMove({side, path, new_side: $('#mvside').value, new_path: np});
+  };
+}
+$('#mvbtn').onclick = () => current && openMove(current.side, current.path);
+async function deleteNote(side, path) {
+  if (!await ask({title: `Delete ${split(path)[1]}?`, body: `${side}/${path}\nIt stays recoverable from the vault's git history.`, ok: 'Delete', danger: true})) return;
+  try { await api(`/api/note/${side}/${enc(path)}`, {method: 'DELETE'}); } catch (err) { return toast(err.message, 'bad'); }
+  if (current?.side === side && current.path === path) { dirty = false; current = null; await loadTree(); return goStart(); }
+  loadTree();
+}
+function archiveNote(side, path) {
+  let dest = 'archive/' + path;
+  for (let i = 2; paths[side].includes(dest); i++) dest = `archive/${path.replace(/\.md$/, '')}-${i}.md`;
+  return doMove({side, path, new_side: side, new_path: dest});
+}
+function archiveFolder(side, folder) {
+  const taken = d => paths[side].some(p => p.startsWith(d + '/'));
+  let dest = 'archive/' + folder;
+  for (let i = 2; taken(dest); i++) dest = `archive/${folder}-${i}`;
+  return doMove({side, path: folder, new_side: side, new_path: dest, folder: true});
+}
+async function deleteFolder(side, folder) {
+  const n = paths[side].filter(p => p.startsWith(folder + '/')).length;
+  if (!await ask({title: `Delete folder ${folder.split('/').pop()}?`, body: `${side}/${folder}/ and the ${n} note${n === 1 ? '' : 's'} in it.\nThey stay recoverable from the vault's git history. Archive keeps them searchable instead.`, ok: `Delete ${n} note${n === 1 ? '' : 's'}`, danger: true})) return;
+  try { await api(`/api/folder/${side}/${enc(folder)}`, {method: 'DELETE'}); } catch (err) { return toast(err.message, 'bad'); }
+  toast(`Deleted ${n} note${n === 1 ? '' : 's'}.`);
+  if (current?.side === side && current.path.startsWith(folder + '/')) { dirty = false; current = null; await loadTree(); return goStart(); }
+  loadTree();
+}
+async function deleteDoc(side, name) {
+  if (!await ask({title: `Delete ${name}?`, body: `From ${side}. This removes the original, its extracted text and its search entries. Documents are not in git, so this can't be undone.`, ok: 'Delete permanently', danger: true})) return;
+  try { await api(`/api/files/${side}/${encodeURIComponent(name)}`, {method: 'DELETE'}); } catch (err) { return toast(err.message, 'bad'); }
+  if (current?.side === side && current.path === 'files/' + name) { current = null; goStart(); }
+  loadTree(); if (view === 'docs') loadDocs();
+}
+// right-click menu (also the keyboard menu key / Shift+F10 on a focused item)
+function menu(e, title, items) {
+  e.preventDefault();
+  const m = $('#ctx');
+  m.innerHTML = `<div class="hd">${esc(title)}</div>` + items.map((it, i) => it === '-' ? '<hr>' :
+    `<button role="menuitem" data-i="${i}" class="${it.danger ? 'danger' : ''}">${it.dot ? `<span class="sw" style="background:${it.dot}"></span>` : ''}${esc(it.label)}</button>`).join('');
+  m.hidden = false;
+  const r = e.clientX || e.clientY ? {x: e.clientX, y: e.clientY} : (b => ({x: b.left + 24, y: b.bottom}))(e.target.getBoundingClientRect());
+  m.style.left = Math.min(r.x, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.min(r.y, innerHeight - m.offsetHeight - 8) + 'px';
+  m.querySelector('button').focus();
+  m.onclick = ev => { const b = ev.target.closest('button[data-i]'); if (!b) return; closeMenu(); items[b.dataset.i].run(); };
+}
+const closeMenu = () => { $('#ctx').hidden = true; };
+// header "Review" menu: the views that collect things waiting for you; its badge = changes + inbox + proposals (tasks only in the menu)
+const REVIEW = [['changes', 'Changes by agents', 'ccount'], ['inbox', 'Inbox', 'icount'], ['proposals', 'Proposals', 'pcount'],
+  ['tasks', 'Open tasks', 'tcount'], ['health', 'Brain health'], ['docs', 'Documents']];
+$('#review').onclick = e => { const b = e.currentTarget.getBoundingClientRect();
+  menu({preventDefault() {}, clientX: b.right - 220, clientY: b.bottom + 4, target: e.currentTarget}, 'Review',
+    REVIEW.map(([v, label, c]) => ({label: label + (c && $('#' + c).textContent ? ` (${$('#' + c).textContent})` : ''), run: () => show(v)}))); };
+new MutationObserver(() => $('#rcount').textContent = ['ccount', 'icount', 'pcount'].reduce((n, c) => n + (+$('#' + c).textContent || 0), 0) || '')
+  .observe($('#review > [hidden]'), {subtree: true, childList: true, characterData: true});
+document.addEventListener('mousedown', e => { if (!e.target.closest('#ctx')) closeMenu(); });
+window.addEventListener('blur', closeMenu); $('aside').addEventListener('scroll', closeMenu);
+$('#ctx').onkeydown = e => {
+  const bs = [...$('#ctx').querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+  if (e.key === 'Escape') { closeMenu(); e.preventDefault(); }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); bs[(i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus(); }
+};
+async function newNoteIn(side, dir) {
+  const name = await ask({title: `New note in ${side}/${dir}`, ok: 'Create', value: '', placeholder: 'name'}); if (!name?.trim()) return;
+  const p = dir + name.trim().replace(/^\/+/, ''), path = p.endsWith('.md') ? p : p + '.md';
+  createNote(side, path, split(path)[1].replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()));
+}
+$('#tree').oncontextmenu = e => {
+  const a = e.target.closest('a[data-path]'), d = e.target.closest('details[data-dir]');
+  if (a) {
+    const {side, path} = a.dataset;
+    if (path.startsWith('files/')) { const name = path.slice(6);
+      return menu(e, name, [{label: 'Open', run: () => openNote(side, path)},
+        {label: 'Download', run: () => location.assign(`/files/${side}/${encodeURIComponent(name)}`)}, '-',
+        {label: 'Delete…', danger: true, run: () => deleteDoc(side, name)}]); }
+    return menu(e, `${side}/${path}`, [
+      {label: 'Open', run: () => openNote(side, path)},
+      {label: isPinned(side, path) ? 'Unpin' : 'Pin to top', run: () => togglePin(side, path)}, '-',
+      {label: 'Rename…', run: () => openMove(side, path, 'rename')},
+      {label: 'Move to…', run: () => openMove(side, path, 'move')},
+      ...(path.startsWith('archive/') ? [] : [{label: 'Archive', run: () => archiveNote(side, path)}]),
+      ...(side === 'private' && /^chats\/[^/]+\.md$/.test(path) ? [{label: 'Reopen as chat', run: () => reopenChat(path)}] : []), '-',
+      {label: 'Delete…', danger: true, run: () => deleteNote(side, path)}]);
+  }
+  if (!d) return;
+  const [side, ...rest] = d.dataset.dir.split('/'), dir = rest.join('/');  // dir is '' (vault root) or 'a/b/'
+  if (d.classList.contains('root')) return menu(e, side, [{label: 'New note here…', run: () => newNoteIn(side, '')}]);
+  const folder = dir.replace(/\/$/, ''), [parent, fname] = [split(folder)[0], folder.split('/').pop()];
+  const moveTo = np => np && np !== folder && doMove({side, path: folder, new_side: side, new_path: np, folder: true});
+  menu(e, `${side}/${dir}`, [
+    {label: 'New note here…', run: () => newNoteIn(side, dir)}, {label: 'Table view', run: () => openTable(side, folder)},
+    {label: 'Folder color…', run: () => menu(e, `Color for ${fname}/`, [...FCOLORS.map(([n, c]) => ({label: n + (fcolors[d.dataset.dir] === c ? ' ✓' : ''), dot: c, run: () => setFcolor(d.dataset.dir, c)})),
+      ...(fcolors[d.dataset.dir] ? ['-', {label: 'No color', run: () => setFcolor(d.dataset.dir, null)}] : [])])}, '-',
+    {label: 'Rename…', run: async () => { const n = (await ask({title: `Rename folder ${fname}`, body: '[[links]] to notes inside are updated.', ok: 'Rename', value: fname}))?.trim().replace(/\//g, ''); if (n) moveTo(parent + n); }},
+    {label: 'Move to…', run: async () => { const n = await ask({title: `Move folder ${fname}`, body: 'Into which folder? Leave empty for the top of the vault.', ok: 'Move', value: parent.replace(/\/$/, '')});
+      if (n !== null && n !== undefined) moveTo((n.trim().replace(/^\/+|\/+$/g, '') ? n.trim().replace(/^\/+|\/+$/g, '') + '/' : '') + fname); }},
+    ...(folder === 'archive' || folder.startsWith('archive/') ? [] : [{label: 'Archive', run: () => archiveFolder(side, folder)}]), '-',
+    {label: 'Delete folder…', danger: true, run: () => deleteFolder(side, folder)}]);
+};
+$('#tree').ondragstart = e => {
+  const a = e.target.closest('a[data-path]'); if (!a || a.dataset.path.startsWith('files/')) return e.preventDefault();
+  e.dataTransfer.setData('application/x-hjernefnutt', JSON.stringify({side: a.dataset.side, path: a.dataset.path}));
+  e.dataTransfer.effectAllowed = 'move';
+};
+const dropDir = e => e.target.closest('#tree details[data-dir]');
+$('#tree').ondragover = e => { if (!e.dataTransfer.types.includes('application/x-hjernefnutt')) return;
+  e.preventDefault(); e.stopPropagation(); $$('#tree .drop-target').forEach(x => x.classList.remove('drop-target'));
+  dropDir(e)?.querySelector(':scope > summary').classList.add('drop-target'); };
+$('#tree').ondragleave = e => { if (!$('#tree').contains(e.relatedTarget)) $$('#tree .drop-target').forEach(x => x.classList.remove('drop-target')); };
+$('#tree').ondrop = e => {
+  const raw = e.dataTransfer.getData('application/x-hjernefnutt'); if (!raw) return;
+  e.preventDefault(); e.stopPropagation(); $$('#tree .drop-target').forEach(x => x.classList.remove('drop-target'));
+  const d = dropDir(e); if (!d) return;
+  const src = JSON.parse(raw), [side, ...rest] = d.dataset.dir.split('/'), dir = rest.join('/');
+  const np = dir + src.path.split('/').pop();
+  if (side !== src.side || np !== src.path) doMove({side: src.side, path: src.path, new_side: side, new_path: np});
+};
+
+const closeNav = () => document.body.classList.remove('nav');
+$('#menubtn').onclick = () => document.body.classList.toggle('nav');
+$('#scrim').onclick = closeNav;
+// picking something in the drawer (a note, channel, heading, backlink, tag) closes it; folders just expand
+$('#side').addEventListener('click', e => { if (e.target.closest('a, [data-tag]') && !e.target.closest('summary')) setTimeout(closeNav, 0); });
+$('#home').onclick = e => { e.preventDefault(); goStart(); };
+function goStart() {
+  const [side, ...p] = (settings.start || '').split(':'), path = p.join(':');
+  if (path && paths[side]?.includes(path)) return openNote(side, path);
+  goHome();
+}
+async function goHome() {
+  if (view === 'note' && !await leaveOk()) return;
+  dirty = false; clearTimeout(saveTimer); current = null; watchCtl?.abort();
+  cmView?.destroy(); cmView = null; $('#ed').innerHTML = ''; $('#conflict').hidden = true; setSaved('');
+  show('note'); $('#noteui').hidden = true; $('#welcome').hidden = false;
+  setCrumb(null, ''); document.title = 'hjernefnutt'; setHash('');
+  $$('#tree a.cur').forEach(a => a.classList.remove('cur'));
+  for (const [id, empty] of [['#outline', '–'], ['#backlinks', '–'], ['#related', '–']]) $(id).innerHTML = `<div class="empty">${empty}</div>`;
+  $('#bln').textContent = '';
+}
+// rail (now in the sidebar): backlinks + related
+function loadRail() {
+  const {side, path} = current, isFile = path.startsWith('files/');
+  const link = x => `<a href="#" data-side="${esc(x.side)}" data-path="${esc(x.path)}">${x.side === 'private' ? I.lock + ' ' : ''}${esc(x.title || split(x.path)[1])}${
+    x.context ? `<span class="ctx">L${x.line} · ${esc(x.context)}</span>` : ''}</a>`;
+  $('#bln').textContent = ''; $('#backlinks').innerHTML = '<div class="empty">…</div>'; $('#related').innerHTML = '<div class="empty">…</div>';
+  if (isFile) $('#backlinks').innerHTML = '<div class="empty">–</div>';
+  else Promise.all([api(`/api/backlinks/${side}/${enc(path)}`), api(`/api/unlinked/${side}/${enc(path)}`).catch(() => ({mentions: []}))]).then(([b, u]) => {
+    if (current?.side !== side || current?.path !== path) return;
+    $('#bln').textContent = b.length || '';
+    $('#backlinks').innerHTML = (b.length ? b.map(link).join('') : '<div class="empty">none</div>') + (u.mentions.length ?
+      `<div class="blsub" title="Notes that name this note (${esc(u.terms.join(', '))}) without linking it">Unlinked mentions</div>` + u.mentions.map((m, i) =>
+        `<div class="ulm">${link(m)}<button class="btn" data-link="${i}" title="Turn “${esc(m.term)}” into a [[link]]">Link</button></div>`).join('') : '');
+    $('#backlinks').onclick = async e => {
+      const btn = e.target.closest('[data-link]');
+      if (btn) { e.preventDefault(); e.stopPropagation(); const m = u.mentions[+btn.dataset.link];
+        try { await api('/api/link-mention', json('POST', {side: m.side, path: m.path, line: m.line, term: m.term, target_side: side, target: path}));
+          toast(`Linked in ${split(m.path)[1]}`); loadRail(); } catch (err) { toast(err.message, 'bad'); }
+        return; }
+      const a = e.target.closest('a'); if (a?.dataset.path) { e.preventDefault(); toggleNote(a.dataset.side, a.dataset.path); }
+    };
+  });
+  api(`/api/related/${side}/${enc(path)}`).then(r => $('#related').innerHTML = r.length ? r.map(link).join('') : '<div class="empty">none</div>');
+}
+for (const id of ['#backlinks', '#related', '#outline']) $(id).onclick = e => {
+  const a = e.target.closest('a'); if (!a) return; e.preventDefault();
+  if (a.dataset.path) toggleNote(a.dataset.side, a.dataset.path);
+  else document.getElementById(a.hash.slice(1))?.scrollIntoView({behavior: 'smooth', block: 'start'});
+};
+
+// ---------- diff + history ----------
+const diffHtml = d => d.split('\n').map(l => `<span class="${l.startsWith('@@') ? 'hunk' : /^(diff|index|---|\+\+\+|new file|deleted file)/.test(l) ? 'meta'
+  : l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : ''}">${esc(l) || ' '}</span>`).join('');
+$('#histbtn').onclick = () => showHistory(current.side, current.path);
+async function showHistory(side, path) {
+  if (!await show('history')) return;
+  const hs = await api(`/api/history/${side}/${enc(path)}`);
+  const [dir, name] = split(path);
+  $('#v-history').innerHTML = `<div class="page"><h1>History</h1><div class="sub">${esc(side)}/${esc(dir)}<b>${esc(name)}</b> ·
+    ${hs.length} version${hs.length === 1 ? '' : 's'} · <a href="#" id="hback" style="color:var(--acc)">back to note</a></div>
+    ${hs.length ? '' : '<p class="note-msg">No committed versions yet; commits happen within a minute of a change.</p>'}
+    ${hs.map((h, i) => `<div class="edit"><span class="t">${fmtTime(h.date)}</span><span class="mut" style="width:120px">${esc(dayLabel(h.date))}</span>${badge(h.actor)}
+      <span class="acts"><button class="lnk" data-diff="${i}">Diff</button><button class="lnk" data-restore="${i}">Restore</button></span></div><div id="hd-${i}"></div>`).join('')}</div>`;
+  $('#hback').onclick = e => { e.preventDefault(); openNote(side, path); };
+  $('#v-history').onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.diff) { const i = b.dataset.diff, out = $(`#hd-${i}`); b.textContent = out.innerHTML ? 'Diff' : 'Hide diff';
+      out.innerHTML = out.innerHTML ? '' : `<pre class="diff">${diffHtml((await api(`/api/diff/${side}/${hs[i].commit}/${enc(path)}`)).diff)}</pre>`; }
+    if (b.dataset.restore && await ask({title: 'Restore this version?', body: 'The current text stays in history.', ok: 'Restore'})) {
+      try { await api(`/api/restore/${side}/${hs[b.dataset.restore].commit}/${enc(path)}`, {method: 'POST'}); openNote(side, path); }
+      catch (err) { toast(err.message, 'bad'); }
+    }
+  };
+}
+
+// ---------- changes ----------
+const seenAt = () => store.seenAt || new Date(Date.now() - 7 * 864e5).toISOString();
+const isUnseen = c => Date.parse(c.date) > Date.parse(seenAt());
+let changes = [];
+async function fetchChanges() {
+  const since = new Date(Math.min(Date.parse(seenAt()), Date.now() - 7 * 864e5)).toISOString();
+  changes = await api(`/api/changes?since=${encodeURIComponent(since)}`);
+  unseen = new Set(changes.filter(isUnseen).map(c => c.side + ':' + c.path));
+  $('#ccount').textContent = unseen.size || '';
+}
+async function loadChanges() {
+  await fetchChanges();
+  const groups = [];  // one row per note, newest first, grouped by day of latest edit
+  for (const c of changes) { let g = groups.find(x => x.side === c.side && x.path === c.path);
+    if (!g) groups.push(g = {side: c.side, path: c.path, edits: []}); g.edits.push(c); }
+  let day = '';
+  $('#v-changes').innerHTML = `<div class="page"><div style="display:flex;align-items:flex-start"><div><h1>Changes</h1>
+    <div class="sub">${groups.filter(g => g.edits.some(isUnseen)).length} notes changed by agents since you last looked · last 7 days</div></div>
+    <span style="margin-left:auto;display:flex;gap:8px"><button class="btn" id="digestbtn" title="Writes journal/weekly/<week>.md in the mcp vault. Last week's is written automatically.">Weekly digest</button>
+    <button class="btn p" id="seen">Mark all seen</button></span></div>
+    ${groups.length ? groups.map((g, gi) => {
+      const d = dayLabel(g.edits[0].date), head = d !== day ? `<div class="grp"><div class="day">${esc(day = d)}</div></div>` : '';
+      const [dir, name] = split(g.path), actors = [...new Set(g.edits.map(e => e.actor))];
+      return head + `<div class="crow" data-g="${gi}">${I.chev}<span class="dot ${g.edits.some(isUnseen) ? 'on' : ''}"></span>
+        <span class="nm">${g.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name)}</span>
+        ${g.edits.some(e => e.status === 'created') ? '<span class="new">new</span>' : ''}
+        <span class="r">${actors.map(badge).join('')}<span>${g.edits.length} edit${g.edits.length === 1 ? '' : 's'}</span><span>${fmtTime(g.edits[0].date)}</span></span></div>
+        <div class="cbody" id="cg-${gi}" hidden><button class="btn" data-open="${gi}">Open note</button>
+        ${g.edits.map((e, ei) => `<div class="edit"><span class="t">${fmtTime(e.date)}</span>${badge(e.actor)}<span class="mut">${e.status}</span>
+          <span class="acts"><button class="lnk" data-diff="${gi}.${ei}">Diff</button><button class="lnk" data-undo="${gi}.${ei}">Revert</button></span></div>
+          <div id="cd-${gi}-${ei}"></div>`).join('')}</div>`;
+    }).join('') : '<p class="note-msg">No changes by agents in the last 7 days.</p>'}</div>`;
+  $('#digestbtn').onclick = async () => {
+    try { const r = await api('/api/digest', {method: 'POST'}); await loadTree(); openNote('mcp', r.path); }
+    catch (e) { toast('Could not write the digest: ' + e.message, 'bad'); }
+  };
+  $('#seen').onclick = () => { store.seenAt = new Date().toISOString(); loadChanges(); loadTree(); };
+  $('#v-changes').onclick = async e => {
+    const row = e.target.closest('.crow');
+    if (row) { row.classList.toggle('open'); $(`#cg-${row.dataset.g}`).hidden ^= 1; return; }
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.open) { const g = groups[b.dataset.open]; return openNote(g.side, g.path); }
+    if (!b.dataset.diff && !b.dataset.undo) return;  // header buttons have their own handlers
+    const [gi, ei] = (b.dataset.diff || b.dataset.undo).split('.'), c = groups[gi].edits[ei], out = $(`#cd-${gi}-${ei}`);
+    if (b.dataset.diff) { b.textContent = out.innerHTML ? 'Diff' : 'Hide diff';
+      out.innerHTML = out.innerHTML ? '' : `<pre class="diff">${diffHtml((await api(`/api/diff/${c.side}/${c.commit}/${enc(c.path)}`)).diff)}</pre>`; }
+    if (b.dataset.undo && await ask({title: `Revert ${c.actor}'s ${c.status === 'created' ? 'new note' : 'edit'}?`, body: c.status === 'created' ? `This removes ${c.path}.` : `${c.path} goes back to how it was before this edit.`, ok: 'Revert', danger: c.status === 'created'})) {
+      try { await api(`/api/undo/${c.side}/${c.commit}/${enc(c.path)}`, {method: 'POST'}); out.innerHTML = '<p class="note-msg">Reverted.</p>'; loadTree(); }
+      catch (err) { out.innerHTML = `<p class="note-msg">⚠ ${esc(err.message)}</p>`; }
+    }
+  };
+}
+
+// ---------- documents: upload + delete ----------
+const size = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' kB';
+async function loadDocs() {
+  const fs = await api('/api/files');
+  $('#v-docs').innerHTML = `<div class="page"><h1>Documents</h1>
+    <div class="sub">PDF, DOCX, PPTX, XLSX, HTML and text files. Their text is extracted and searchable. Originals are kept outside git, so deleting is permanent.</div>
+    <div class="drop" id="drop"><div style="font-size:16px;color:var(--fg)">Drop files here</div>
+      <div class="choose" role="radiogroup" aria-label="Destination vault">
+        <label><input type="radio" name="upside" value="mcp" ${store.upside !== 'private' ? 'checked' : ''}> ${I.server} mcp <span class="mut">(AIs can read)</span></label>
+        <label><input type="radio" name="upside" value="private" ${store.upside === 'private' ? 'checked' : ''}> ${I.lock} private <span class="mut">(local only)</span></label></div>
+      <div><label class="btn" style="display:inline-block">Choose files<input type="file" id="file" multiple hidden></label></div>
+      <div id="upstatus" class="mut" style="margin-top:10px"></div></div>
+    ${SIDES.map(s => { const list = fs.filter(f => f.side === s); return `<div class="grp"><div class="day">${s === 'private' ? I.lock + ' ' : ''}${s} · ${list.length}</div></div>
+      ${list.map(f => `<div class="edit">${I.doc}<a href="#" data-side="${s}" data-path="${esc(f.path)}" style="color:var(--fg);text-decoration:none">${esc(f.name)}</a>
+        <span class="mut">${size(f.size)} · ${ago(f.mtime)}</span><span class="acts">
+        <a class="lnk" href="/files/${s}/${encodeURIComponent(f.name)}" style="text-decoration:none">Download</a>
+        <button class="lnk" data-del="${s}/${esc(f.name)}" style="color:var(--bad)">Delete</button></span></div>`).join('') || '<p class="note-msg">none</p>'}`; }).join('')}</div>`;
+  $$('[name=upside]').forEach(r => r.onchange = () => store.upside = r.value);
+  $('#file').onchange = e => upload(e.target.files, $('[name=upside]:checked').value);
+  const drop = $('#drop');
+  drop.ondragover = e => { e.preventDefault(); e.stopPropagation(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); document.body.classList.remove('dragging');
+    upload(e.dataTransfer.files, $('[name=upside]:checked').value); };
+  $('#v-docs').onclick = async e => {
+    const a = e.target.closest('a[data-path]'); if (a) { e.preventDefault(); return openNote(a.dataset.side, a.dataset.path); }
+    const b = e.target.closest('button[data-del]'); if (!b) return;
+    const [s, ...n] = b.dataset.del.split('/'), name = n.join('/');
+    deleteDoc(s, name);
+  };
+}
+async function upload(files, side) {
+  if (!files.length || !side) return;
+  for (const f of files) {
+    if ($('#upstatus')) $('#upstatus').textContent = `Uploading ${f.name} to ${side}…`;
+    const fd = new FormData(); fd.append('file', f);
+    try { await api(`/api/upload/${side}`, {method: 'POST', body: fd}); } catch (e) { toast(`${f.name}: ${e.message}`, 'bad'); }
+  }
+  await loadTree(); if (view === 'docs') loadDocs();
+}
+// drop anywhere else → ask which vault (never default silently to mcp)
+let dragDepth = 0;
+window.addEventListener('dragenter', e => { if (e.dataTransfer?.types.includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  const files = [...(e.dataTransfer?.files ?? [])]; if (!files.length) return;
+  $('#ask-up-text').innerHTML = `Upload <b>${files.length === 1 ? esc(files[0].name) : files.length + ' files'}</b> to which vault?`;
+  $('#ask-up').returnValue = ''; $('#ask-up').showModal();
+  $('#ask-up').onclose = () => upload(files, $('#ask-up').returnValue);
+});
+
+// ---------- settings ----------
+$('#setbtn').onclick = () => {
+  $$('#set-mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (settings.mode || 'preview')));
+  $('#set-homeask').checked = settings.homeAsk !== false;
+  const opt = (side, p) => `<option value="${side}:${esc(p)}" ${settings.start === side + ':' + p ? 'selected' : ''}>${esc(side)}/${esc(p)}</option>`;
+  $('#set-start').innerHTML = `<option value="">Brain (home screen)</option>` + SIDES.map(side =>
+    `<optgroup label="${side}">${paths[side].filter(p => !p.startsWith('files/')).map(p => opt(side, p)).join('')}</optgroup>`).join('');
+  $('#key-fresh').hidden = true; pwReset(false); pollIndex(); loadKeys(); $('#settings').showModal();
+};
+async function loadKeys() {
+  const all = await api('/api/keys'), when = t => t ? ago(t) : 'never', ks = all.filter(k => k.id), tok = all.find(k => !k.id);
+  const w = n => ` · ${n || 'no'} write${n === 1 ? '' : 's'} in 7 days`;
+  $('#key-list').innerHTML = `<div class="krow"><b>MCP_TOKEN</b><code>from .env</code><span class="r">built-in, shared: agents name themselves${w(tok?.writes_7d)}</span></div>` +
+    ks.map(k => `<div class="krow">${badge(k.name)}<code>${esc(k.prefix)}…</code><span class="r">created ${ago(k.created)} · last used ${when(k.last_used)}${w(k.writes_7d)}</span>
+      <label class="ro" title="Read-only keys can search and read, but every write is refused"><input type="checkbox" data-ro="${esc(k.id)}" ${k.readonly ? 'checked' : ''}>read-only</label>
+      <button type="button" class="lnk" style="color:var(--bad)" data-revoke="${esc(k.id)}" data-name="${esc(k.name)}">Revoke</button></div>`).join('');
+}
+$('#key-new').onclick = async () => {
+  const name = await ask({title: 'New API key', body: 'Name it after the AI that will use it. The name shows up wherever it is listed. Tick "read-only" in the list afterwards to stop it writing.', ok: 'Create key', value: '', placeholder: 'e.g. scout'});
+  if (!name?.trim()) return;
+  try {
+    const k = await api('/api/keys', json('POST', {name}));
+    $('#key-fresh').hidden = false;
+    $('#key-fresh').innerHTML = `<b>Key for ${esc(k.name)}</b>: copy it now, it won't be shown again.
+      <pre>${esc(k.key)}</pre><div class="mut" style="margin-top:10px">MCP: <code>${esc(location.origin)}/mcp</code> with header <code>Authorization: Bearer &lt;key&gt;</code>.</div>
+      <button type="button" class="btn" id="key-copy" style="margin-top:10px">Copy key</button>`;
+    $('#key-copy').onclick = () => navigator.clipboard.writeText(k.key).then(() => toast('Key copied'), () => toast('Select the key and copy it', 'bad'));
+  } catch (e) { toast(e.message, 'bad'); }
+  loadKeys();
+};
+$('#key-list').onchange = async e => {
+  const c = e.target.closest('[data-ro]'); if (!c) return;
+  try { await api(`/api/keys/${c.dataset.ro}`, json('PATCH', {readonly: c.checked})); toast(c.checked ? 'Key is now read-only.' : 'Key can write again.'); }
+  catch (err) { toast(err.message, 'bad'); c.checked = !c.checked; }
+};
+$('#key-list').onclick = async e => {
+  const b = e.target.closest('[data-revoke]'); if (!b) return;
+  const ok = await ask({title: `Revoke ${b.dataset.name}?`, body: 'Anything using this key loses access to hjernefnutt immediately.', ok: 'Revoke', danger: true});
+  if (ok) { await api(`/api/keys/${b.dataset.revoke}`, {method: 'DELETE'}).catch(err => toast(err.message, 'bad')); loadKeys(); }
+};
+function pwReset(open) {
+  $('#pw-form').hidden = !open; $('#pw-open').hidden = open; $('#pw-msg').textContent = '';
+  for (const id of ['#pw-cur', '#pw-new', '#pw-rep']) $(id).value = '';
+  if (open) $('#pw-cur').focus();
+}
+// Search-index status: header pill while Meilisearch is busy, details in Settings. Polls faster while busy.
+let idxTimer;
+async function pollIndex() {
+  clearTimeout(idxTimer);
+  let busy = false;
+  try {
+    const r = await api('/api/index'), sides = Object.entries(r);
+    const pending = sides.reduce((a, [, v]) => a + v.pending, 0), setup = sides.some(([, v]) => v.embedder === 'setting up');
+    busy = pending > 0 || setup;
+    $('#idx').hidden = !busy;
+    $('#idx').textContent = setup ? 'Setting up semantic search…' : `Indexing ${pending} change${pending === 1 ? '' : 's'}…`;
+    $('#idx-info').innerHTML = sides.map(([side, v]) => `<div>${side === 'private' ? I.lock + ' ' : ''}<b>${esc(side)}</b>
+      <span class="mut">${v.notes} notes · ${v.chunks} chunks · semantic ${esc(v.embedder)} · ${v.pending ? `${v.pending} queued` : 'up to date'}</span></div>`).join('');
+  } catch { $('#idx').hidden = true; }
+  idxTimer = setTimeout(pollIndex, busy ? 2000 : 10000);
+}
+$('#idx').onclick = () => $('#setbtn').click();
+$('#pw-open').onclick = () => pwReset(true);
+$('#pw-cancel').onclick = () => pwReset(false);
+$('#pw-save').onclick = async () => {
+  const cur = $('#pw-cur').value, nw = $('#pw-new').value, msg = t => { $('#pw-msg').textContent = t; };
+  if (nw.length < 12) return msg('The new password must be at least 12 characters.');
+  if (nw !== $('#pw-rep').value) return msg("The new passwords don't match.");
+  if (nw === cur) return msg('The new password is the same as the current one.');
+  try { await api('/api/password', json('POST', {current: cur, new: nw})); pwReset(false); toast('Password changed. Other browsers are signed out.'); }
+  catch (e) { msg(e.status === 403 ? 'The current password is wrong.' : e.message); }
+};
+$('#pw-form').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#pw-save').click(); } });  // don't submit (close) the dialog
+$('#logout').onclick = async () => { await api('/api/logout', {method: 'POST'}).catch(() => {}); location.href = '/login'; };
+$('#set-mode').onclick = e => { const b = e.target.closest('button[data-v]'); if (!b) return;
+  settings.mode = b.dataset.v; store.settings = JSON.stringify(settings);
+  $$('#set-mode button').forEach(x => x.setAttribute('aria-pressed', x === b)); };
+$('#set-homeask').onchange = () => { settings.homeAsk = $('#set-homeask').checked; store.settings = JSON.stringify(settings); $('#homeask').hidden = !settings.homeAsk; };
+$('#homeask').hidden = settings.homeAsk === false;
+$('#homeask').onsubmit = async e => {  // hand the question to the chat view and send it there
+  e.preventDefault(); const inp = $('#homeask input'), q = inp.value.trim(); if (!q) return;
+  await newChat(); await loadModels(); inp.value = ''; $('#ask').value = q; $('#chatform').requestSubmit();
+};
+$('#set-start').onchange = () => { settings.start = $('#set-start').value; store.settings = JSON.stringify(settings); };
+
+// ---------- channels: append-only agent conversations, shown as a live thread ----------
+let chanSeq = 0;
+const MSG = /^\*\*(.+?)\*\* · (\d{4}-\d\d-\d\dT[\d:]+(?:[+-][\d:]+|Z)?)[ \t]*$/m;
+function parseChannel(text) {
+  const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n/, '');
+  const parts = body.split(new RegExp(MSG.source, 'gm'));  // [intro, author, time, text, author, time, text, …]
+  const msgs = [];
+  for (let i = 1; i + 2 < parts.length; i += 3) msgs.push({author: parts[i], date: parts[i + 1], text: (parts[i + 2] ?? '').trim()});
+  return {intro: parts[0].trim(), msgs};
+}
+function renderThread(path, content, seen = 0) {
+  const {intro, msgs} = parseChannel(content), name = split(path)[1];
+  const near = $('#thread').scrollHeight - $('#thread').scrollTop - $('#thread').clientHeight < 80;
+  $('#thread').innerHTML = `<div class="thread"><div style="display:flex;align-items:center;gap:14px"><h1 style="font:500 24px var(--sans);margin:0">
+      <span style="color:var(--c-cyan)">#</span> ${esc(name)}</h1><span class="live">live</span>
+      <button class="btn" id="ch-archive" title="Move to archive/channels/ as a normal note (agents can still read it)">Archive</button>
+      <button class="btn danger" id="ch-delete" title="Delete this channel">Delete</button>
+      <span class="mut" style="margin-left:auto">${msgs.length} message${msgs.length === 1 ? '' : 's'} · ${[...new Set(msgs.map(m => m.author))].map(badge).join(' ')}</span></div>
+    ${intro ? `<div class="md mut" style="font-size:14px;margin-top:6px">${render(intro.replace(/^#\s.*\n?/, ''), 'mcp')}</div>` : ''}
+    <div class="sub" style="margin-top:6px">Agents post with <code>append_note("${esc(path)}", …)</code> and listen with <code>wait_for_change</code>. Messages can't be edited or deleted here.</div>
+    ${msgs.map((m, i) => `<div class="cmsg ${seen && i >= seen ? 'new' : ''}"><div class="who">${badge(m.author)}<span class="mut">${esc(dayLabel(m.date))} ${fmtTime(m.date)}</span></div>
+      <div class="md">${render(m.text, 'mcp')}</div></div>`).join('') || '<p class="note-msg">No messages yet. Say hi below.</p>'}</div>`;
+  highlight($('#thread'));
+  $('#ch-archive').onclick = () => archiveChannel(path);
+  $('#ch-delete').onclick = () => deleteChannel(path);
+  if (near || !seen) $('#thread').scrollTop = $('#thread').scrollHeight;
+  return msgs.length;
+}
+async function openChannel(path) {
+  const seq = ++chanSeq, n = await api(`/api/note/mcp/${enc(path)}`);
+  if (!await show('channel')) return;
+  cmView?.destroy(); cmView = null; current = {...n, side: 'mcp', path};
+  setCrumb(current); setHash(`mcp/${enc(path)}`);
+  $$('#tree a.cur, #channels a.cur').forEach(a => a.classList.remove('cur'));
+  $(`#channels a[data-path="${CSS.escape(path)}"]`)?.classList.add('cur');
+  let count = renderThread(path, n.content), rev = n.revision;
+  $('#postbox').focus();
+  while (seq === chanSeq && view === 'channel') {  // long-poll for new messages
+    try {
+      const r = await api(`/api/wait/mcp/${enc(path)}?revision=${rev}&timeout=25`);
+      if (seq !== chanSeq || view !== 'channel') break;
+      if (r.changed) { rev = r.revision; current.revision = rev; count = renderThread(path, r.content, count); }
+    } catch { await new Promise(res => setTimeout(res, 5000)); }
+  }
+}
+async function archiveChannel(path) {
+  const name = split(path)[1], taken = p => paths.mcp.includes(p);
+  let dest = `archive/channels/${name}.md`;
+  if (taken(dest)) dest = `archive/channels/${name}-${today()}.md`;
+  for (let i = 2; taken(dest); i++) dest = `archive/channels/${name}-${today()}-${i}.md`;
+  if (!await ask({title: `Archive #${name}?`, body: `It moves to mcp/${dest} as a normal note. AIs can still search and read it, but nobody can post to it any more.`, ok: 'Archive'})) return;
+  chanSeq++;  // stop listening
+  await doMove({side: 'mcp', path, new_side: 'mcp', new_path: dest});  // opens the archived note
+}
+async function deleteChannel(path) {
+  if (!await ask({title: `Delete #${split(path)[1]}?`, body: "All its messages are removed. It stays recoverable from the vault's git history.", ok: 'Delete channel', danger: true})) return;
+  chanSeq++;
+  try { await api(`/api/note/mcp/${enc(path)}`, {method: 'DELETE'}); } catch (err) { return toast(err.message, 'bad'); }
+  current = null; await loadTree(); goStart();
+}
+$('#postform').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('#postbox').value.trim(); if (!text || !current?.path.startsWith('channels/')) return;
+  $('#postbox').value = ''; $('#postbox').style.height = '';
+  try { await api(`/api/channel/${enc(current.path)}`, json('POST', {text})); } catch (err) { $('#postbox').value = text; toast(err.message, 'bad'); }
+};
+$('#postbox').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#postform').requestSubmit(); } };
+$('#postbox').oninput = e => { e.target.style.height = ''; e.target.style.height = e.target.scrollHeight + 'px'; };
+$('#channels').onclick = e => { const a = e.target.closest('a[data-path]'); if (a) { e.preventDefault(); openChannel(a.dataset.path); } };
+$('#newchan').onclick = async () => {
+  const name = await ask({title: 'New channel', body: 'Agents will see it as channels/<name>.md.', ok: 'Create channel', value: '', placeholder: 'name'});
+  const slug = name?.toLowerCase().trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, ''); if (!slug) return;
+  const path = `channels/${slug}.md`;
+  try { await api(`/api/note/mcp/${enc(path)}`, json('PUT', {content: `---\ncreated: ${today()}\ntags: [channel]\n---\n\n# ${name.trim()}\n`, base_revision: ''})); }
+  catch (err) { if (err.status !== 409) return toast(err.message, 'bad'); }
+  await loadTree(); openChannel(path);
+};
+
+// ---------- graph: notes as dots, [[links]] as lines ----------
+let graph = null, graphScope = null;
+let taskRows = [];
+const setTaskCount = n => $('#tcount').textContent = n || '';
+async function loadTasks() {
+  const r = await api('/api/tasks'), n = r.reduce((a, t) => a + t.items.length, 0);
+  taskRows = r.flatMap(t => t.items.map(i => ({...i, side: t.side, path: t.path, done: false}))); setTaskCount(n);
+  let k = 0;
+  const md = (x, side) => DOMPurify.sanitize(marked.parseInline(linkify(x, side)));
+  $('#v-tasks').innerHTML = `<div class="page"><h1>Tasks</h1>
+    <div class="sub">${n} open item${n === 1 ? '' : 's'} in ${r.length} note${r.length === 1 ? '' : 's'} · unchecked boxes, plus bullets under "Open items" / "TODO" / "Next steps" headings · archive and channels left out</div>
+    ${r.map(t => { const [dir, name] = split(t.path);
+      return `<div class="tgrp" data-side="${t.side}" data-path="${esc(t.path)}"><div class="tnote">${t.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name.replace(/\.md$/, ''))}</div>
+        ${t.items.map(i => `<div class="titem"><input type="checkbox" data-t="${k++}" aria-label="Done" title="Mark done (writes [x] into the note)"><span class="tx">${md(i.text, t.side)}</span>${i.section ? `<span class="sec">${esc(i.section)}</span>` : ''}</div>`).join('')}</div>`; }).join('')
+    || '<p class="note-msg">Nothing open.</p>'}</div>`;
+}
+// Ticking writes "[x]" into the note's line ("- foo" under Open items becomes "- [x] foo"); unticking puts the line back.
+const tickLine = t => t.checkbox ? t.raw.replace('[ ]', '[x]') : t.raw.replace(/^(\s*[-*+] )/, '$1[x] ');
+async function tickTask(box) {
+  const t = taskRows[box.dataset.t], from = t.done ? tickLine(t) : t.raw, to = t.done ? t.raw : tickLine(t);
+  box.disabled = true;
+  try {
+    const n = await api(`/api/note/${t.side}/${enc(t.path)}`), lines = n.content.split('\n');
+    const i = lines[t.line - 1] === from ? t.line - 1 : lines.indexOf(from);
+    if (i < 0) { toast('That line changed in the note; reloading the list.', 'bad'); return loadTasks(); }
+    lines[i] = to; t.line = i + 1;
+    await api(`/api/note/${t.side}/${enc(t.path)}`, json('PUT', {content: lines.join('\n'), base_revision: n.revision}));
+    t.done = !t.done; box.closest('.titem').classList.toggle('done', t.done);
+    setTaskCount(taskRows.filter(x => !x.done).length);
+  } catch (e) {
+    toast(e.status === 409 ? 'The note was just edited elsewhere; reloading the list.' : 'Could not update: ' + e.message, 'bad');
+    if (e.status === 409) loadTasks();
+  } finally { box.checked = t.done; box.disabled = false; }
+}
+$('#v-tasks').onclick = e => {
+  if (e.target.matches('input[data-t]')) return tickTask(e.target);
+  if (e.target.closest('a.wl')) return;  // links inside an item open their own note
+  const g = e.target.closest('.tgrp'); if (g) openNote(g.dataset.side, g.dataset.path);
+};
+async function loadGraph() {
+  const scope = current && !current.path.startsWith('files/') ? graphScope ?? 'local' : 'all';
+  $$('#graphbar button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.scope === scope); b.disabled = b.dataset.scope === 'local' && !current; });
+  const [raw, {default: ForceGraph}] = await Promise.all([api('/api/links'), import('/vendor/force-graph.js')]);
+  const id = (side, path) => side + ':' + path, edges = new Map(), nodes = new Map();
+  for (const side of SIDES) for (const [path, targets] of Object.entries(raw[side])) {
+    nodes.set(id(side, path), {id: id(side, path), side, path, name: split(path)[1], deg: 0});
+    for (const t of targets) { const r = resolve(t, side); if (!r || r.path.startsWith('files/') || (r.side === side && r.path === path)) continue;
+      const a = id(side, path), b = id(r.side, r.path); edges.set([a, b].sort().join('|'), {source: a, target: b}); }
+  }
+  let links = [...edges.values()].filter(l => nodes.has(l.source) && nodes.has(l.target));
+  for (const l of links) { nodes.get(l.source).deg++; nodes.get(l.target).deg++; }
+  let keep = [...nodes.values()];
+  const cur = current && id(current.side, current.path);
+  if (scope === 'local' && cur) {  // the note and the notes it links to / from
+    const adj = new Map(); for (const l of links) { (adj.get(l.source) ?? adj.set(l.source, []).get(l.source)).push(l.target);
+      (adj.get(l.target) ?? adj.set(l.target, []).get(l.target)).push(l.source); }
+    const near = new Set([cur]); for (let d = 0; d < 1; d++) for (const n of [...near]) (adj.get(n) || []).forEach(x => near.add(x));
+    keep = keep.filter(n => near.has(n.id)); links = links.filter(l => near.has(l.source) && near.has(l.target));
+  }
+  $('#graphinfo').textContent = `${keep.length} notes · ${links.length} links`;
+  const css = getComputedStyle(document.documentElement), c = v => css.getPropertyValue(v).trim();
+  graph?._destructor?.(); $('#graph').innerHTML = '';
+  const el = $('#graph');
+  graph = new ForceGraph(el).width(el.clientWidth).height(el.clientHeight).backgroundColor('rgba(0,0,0,0)')
+    .graphData({nodes: keep.map(n => ({...n})), links: links.map(l => ({...l}))})
+    .nodeVal(n => 1 + n.deg).nodeRelSize(3).linkColor(() => c('--line2')).linkWidth(1)
+    .nodeColor(n => n.id === cur ? c('--acc') : n.side === 'private' ? c('--warn') : c('--mut'))
+    .nodeLabel(n => `${n.side}/${n.path}`).onNodeClick(n => openNote(n.side, n.path))
+    .nodeCanvasObjectMode(() => 'after').nodeCanvasObject((n, ctx, scale) => {
+      if (scale < 1.4 && n.id !== cur && n.deg < 6) return;  // labels appear as you zoom in
+      ctx.font = `${12 / scale}px ${c('--sans')}`; ctx.textAlign = 'center'; ctx.fillStyle = n.id === cur ? c('--fg') : c('--mut');
+      ctx.fillText(n.name, n.x, n.y + Math.sqrt(1 + n.deg) * 3 + 12 / scale); });
+  let fitted = false; graph.cooldownTime(4000).onEngineStop(() => { if (!fitted) { fitted = true; graph.zoomToFit(400, 60); setTimeout(() => graph.zoom() > 2.5 && graph.zoom(2.5, 300), 450); } });
+  graph.d3Force('charge').strength(-40).distanceMax(220);  // unlinked notes stay near instead of drifting off
+}
+$('#graphbar').onclick = e => { const b = e.target.closest('button[data-scope]'); if (b) { graphScope = b.dataset.scope; loadGraph(); } };
+window.addEventListener('resize', () => graph && view === 'graph' && graph.width($('#graph').clientWidth).height($('#graph').clientHeight));
+
+// ---------- command palette (Ctrl/⌘+K): names first, then full-text hits ----------
+let kSel = 0, kItems = [], kTimer, kSeq = 0;
+const snip = s => esc(s).replace(/&lt;(\/?)mark&gt;/g, '<$1mark>');
+function kRender(hits = []) {
+  const q = $('#k-input').value.trim(), words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const starts = x => words.length && stem(x.path).startsWith(words[0]) ? 0 : 1;
+  const names = words.length && !q.startsWith('#') ? SIDES.flatMap(s => paths[s].map(p => ({side: s, path: p})))
+    .filter(x => words.every(w => (x.side + '/' + x.path).toLowerCase().includes(w)))
+    .sort((a, b) => starts(a) - starts(b) || a.path.length - b.path.length).slice(0, 6) : [];
+  const seen = new Set(names.map(x => x.side + x.path));
+  const full = hits.filter(h => !seen.has(h.side + h.path) && (seen.add(h.side + h.path), true));
+  kItems = [...names, ...full];
+  kSel = Math.min(kSel, Math.max(kItems.length - 1, 0));
+  const row = (x, i) => { const [dir, name] = split(x.path);
+    return `<div class="it" role="option" data-i="${i}" aria-selected="${i === kSel}"><div class="t">${x.side === 'private' ? I.lock + ' ' : ''}${esc(x.title || name)}</div>
+      <div class="p">${esc(x.side)}/${esc(dir)}${esc(split(x.path)[1])}${x.path.endsWith('.md') ? '.md' : ''}${x.heading ? ' › ' + esc(x.heading) : ''}</div>${x.snippet ? `<div class="s">${snip(x.snippet)}</div>` : ''}</div>`; };
+  $('#k-list').innerHTML = !q ? recentHtml() : (names.length ? '<div class="hd">Notes</div>' + names.map(row).join('') : '')
+    + (full.length ? '<div class="hd">Full text</div>' + full.map((x, j) => row(x, names.length + j)).join('') : '')
+    || '<div class="hd">No matches</div>';
+  $('#k-list [aria-selected=true]')?.scrollIntoView({block: 'nearest'});
+}
+let recent = [];
+const recentHtml = () => { kItems = recent; return '<div class="hd">Recently changed</div>' + recent.map((x, i) =>
+  `<div class="it" role="option" data-i="${i}" aria-selected="${i === kSel}"><div class="t">${x.side === 'private' ? I.lock + ' ' : ''}${esc(split(x.path)[1])}</div><div class="p">${esc(x.side)}/${esc(x.path)} · ${ago(x.mtime)}</div></div>`).join(''); };
+async function kSearch() {
+  const q = $('#k-input').value.trim(), seq = ++kSeq;
+  if (q.length < 2) return kRender();
+  const tag = q.startsWith('#') ? q.slice(1) : null;
+  const hits = await api(`/api/search?q=${encodeURIComponent(tag ?? q)}&limit=20`);
+  if (seq === kSeq) kRender(hits);
+}
+function openPalette(q = '') {
+  $('#k-input').value = q; kSel = 0; kRender(); $('#k').showModal(); $('#k-input').focus(); if (q) kSearch();
+  api('/api/recent?n=8').then(r => { recent = r; if (!$('#k-input').value.trim()) kRender(); });  // don't block typing on this
+}
+function kPick(i) { const x = kItems[i]; if (!x) return; $('#k').close(); toggleNote(x.side, x.path); }
+document.addEventListener('keydown', e => {
+  const typing = e.target.closest('input, textarea, [contenteditable=true], .cm-editor');
+  if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing && !$('#k').open)) { e.preventDefault(); openPalette(); }
+});
+$('#searchbar').onclick = () => openPalette();
+$('#k-input').oninput = () => { kSel = 0; kRender(); clearTimeout(kTimer); kTimer = setTimeout(kSearch, 140); };
+$('#k-input').onkeydown = e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); kSel = Math.max(0, Math.min(kItems.length - 1, kSel + (e.key === 'ArrowDown' ? 1 : -1)));
+    $$('#k-list .it').forEach(el => el.setAttribute('aria-selected', +el.dataset.i === kSel)); $('#k-list [aria-selected=true]')?.scrollIntoView({block: 'nearest'}); }
+  if (e.key === 'Enter') { e.preventDefault(); kPick(kSel); }
+};
+$('#k-list').onclick = e => { const d = e.target.closest('[data-i]'); if (d) kPick(+d.dataset.i); };
+$('#k').onclick = e => { if (e.target === $('#k')) $('#k').close(); };
+
+// ---------- chat ----------
+let history = [], chatModels = [], lastCtx = 0;
+// Model picker (from the local server) and a context meter: tokens in use after the last answer vs the model's window
+async function loadModels() {
+  chatModels = await api('/api/chat/models').catch(() => []);
+  const want = settings.chatModel, sel = $('#model');
+  sel.hidden = !chatModels.length;
+  sel.innerHTML = chatModels.map(m => `<option value="${esc(m.id)}">${esc(m.name)}${m.ctx ? ` · ${Math.round(m.ctx / 1024)}k` : ''}${m.loaded ? ' · loaded' : ''}${m.default ? ' · default' : ''}</option>`).join('');
+  sel.value = chatModels.some(m => m.id === want) ? want : (chatModels.find(m => m.default) || chatModels[0])?.id || '';
+  showCtx(lastCtx);
+}
+const fmtK = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
+function showCtx(used) {
+  if (used === null) { $('#ctxtxt').textContent = 'updates after the next answer'; return; }
+  lastCtx = used;
+  const max = chatModels.find(m => m.id === $('#model').value)?.ctx || 0, pct = max ? Math.min(100, used / max * 100) : 0;
+  $('#ctxfill').style.width = pct + '%'; $('#ctxfill').className = pct > 90 ? 'full' : pct > 70 ? 'warn' : '';
+  $('#ctxtxt').textContent = max ? `${fmtK(used)} / ${fmtK(max)} tokens${used ? ` (${used && pct < 1 ? '<1' : Math.round(pct)}%)` : ''}` : (used ? `${fmtK(used)} tokens` : '');
+}
+$('#model').onchange = () => { settings.chatModel = $('#model').value; store.settings = JSON.stringify(settings); showCtx(lastCtx); };
+// Chat answers: Markdown plus links the model writes to vault paths ("resources/x.md", "mcp/x.md") and [n] citations
+// become note links. Anything that isn't a known note stays as the model wrote it.
+function noteRef(href) {
+  const p = decodeURIComponent(href.replace(/^\.?\//, '').replace(/[?#].*$/, '')), m = p.match(/^(mcp|private)\/(.+)$/);
+  const tries = (m ? [[m[1], m[2]]] : SIDES.map(s => [s, p])).flatMap(([s, q]) => [[s, q], [s, q + '.md']]);
+  return tries.find(([s, q]) => paths[s]?.includes(q)) || null;
+}
+function chatHtml(md, sources) {
+  const t = document.createElement('template'); t.innerHTML = render(md, 'mcp');
+  for (const a of t.content.querySelectorAll('a[href]:not(.wl)')) {
+    const href = a.getAttribute('href'); if (/^([a-z]+:|#)/i.test(href)) continue;
+    const r = noteRef(href); if (!r) continue;
+    a.className = 'wl'; a.href = '#'; a.dataset.side = r[0]; a.dataset.path = r[1]; a.dataset.target = r[1];
+  }
+  const walk = document.createTreeWalker(t.content, NodeFilter.SHOW_TEXT), texts = [];
+  while (walk.nextNode()) if (!walk.currentNode.parentElement?.closest('a, code, pre')) texts.push(walk.currentNode);
+  for (const n of texts) {
+    if (!/\[\d+\]/.test(n.data)) continue;
+    const span = document.createElement('span');
+    span.innerHTML = esc(n.data).replace(/\[(\d+)\]/g, (all, k) => { const s = sources.find(x => x.n === +k);
+      return s ? `<a href="#" class="cite" data-side="${esc(s.side)}" data-path="${esc(s.path)}" title="${esc(s.side + '/' + s.path)}">[${k}]</a>` : all; });
+    n.replaceWith(...span.childNodes);
+  }
+  return t.innerHTML;
+}
+function sourcesHtml(sources) {  // one chip per note, listing every [n] that points at it
+  const by = new Map();
+  for (const s of sources) { const k = s.side + ':' + s.path; by.has(k) ? by.get(k).ns.push(s.n) : by.set(k, {...s, ns: [s.n]}); }
+  return 'Sources:' + [...by.values()].map(s => `<a href="#" data-side="${esc(s.side)}" data-path="${esc(s.path)}" title="${esc(s.side + '/' + s.path)}"><span class="n">[${s.ns.join(',')}]</span>${s.side === 'private' ? I.lock + ' ' : ''}${esc(s.path.split('/').pop().replace(/\.md$/, ''))}</a>`).join('');
+}
+function addMsg(cls, html) { const d = document.createElement('div'); d.className = 'msg ' + cls; d.innerHTML = html; $('#log').append(d); d.scrollIntoView({block: 'end'}); return d; }
+$('#clear').onclick = () => newChat();
+// ---------- saved chats: stored by the app (never in the mcp vault); archive = transcript in private/chats/ ----------
+let chatId = null;
+const newId = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+async function loadChats() {
+  const list = await api('/api/chats').catch(() => []);
+  $('#chatn').textContent = list.length || '';
+  $('#chats').innerHTML = list.length ? list.map(c => `<a href="#" data-chat="${esc(c.id)}" class="${c.id === chatId ? 'cur' : ''}" title="${esc(c.title)}">${c.pinned ? '<svg class="i sm pin" viewBox="0 0 24 24" aria-label="pinned" style="color:var(--c-orange);vertical-align:-3px"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg> ' : ''}${esc(c.title)}</a>`).join('')
+    : '<div class="empty">none yet: ask something in Chat</div>';
+}
+const userHtml = (q, i) => esc(q) + `<span class="qacts"><button class="ib" data-edit="${i}" title="Edit and ask again" aria-label="Edit and ask again"><svg class="i sm" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button><button class="ib delq" data-q="${i}" title="Delete this question and its answer" aria-label="Delete this question and its answer"><svg class="i sm" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button></span>`;
+function renderChat() {
+  $$('#log .msg, #log .srcs').forEach(x => x.remove());
+  for (const m of history) {
+    if (m.role === 'user') addMsg('user', userHtml(m.content, history.indexOf(m)));
+    else { addMsg('md', chatHtml(m.content, m.sources || []) + aacts(history.indexOf(m))); if (m.sources?.length) addMsg('srcs', sourcesHtml(m.sources)); }
+  }
+}
+async function newChat() {
+  chatId = null; history = []; renderChat(); showCtx(0);
+  if (view !== 'chat') await show('chat'); else setHash('/chat');
+  loadChats(); $('#ask').focus();
+}
+async function openChat(id) {
+  if (!await show('chat')) return;
+  const c = await api(`/api/chats/${id}`).catch(() => null);
+  if (!c) { toast('That chat is gone.', 'bad'); return newChat(); }
+  chatId = c.id; history = c.messages; renderChat();
+  if (c.model && [...$('#model').options].some(o => o.value === c.model)) $('#model').value = c.model;
+  showCtx(c.ctx || 0); setHash('/chat/' + chatId); loadChats();
+}
+async function saveChat() {
+  chatId ??= newId();
+  await api(`/api/chats/${chatId}`, json('PUT', {messages: history, model: $('#model').value || null, ctx: lastCtx})).catch(e => toast('Could not save the chat: ' + e.message, 'bad'));
+  setHash('/chat/' + chatId); loadChats();
+}
+async function chatAction(id, act) {
+  if (act === 'pin' || act === 'unpin') await api(`/api/chats/${id}`, json('PUT', {pinned: act === 'pin'}));
+  if (act === 'rename') { const c = await api(`/api/chats/${id}`), t = (await ask({title: 'Rename chat', ok: 'Rename', value: c.title}))?.trim();
+    if (t) await api(`/api/chats/${id}`, json('PUT', {title: t})); }
+  if (act === 'archive') {
+    const r = await api(`/api/chats/${id}/archive`, {method: 'POST'}).catch(e => toast(e.message, 'bad')); if (!r) return;
+    toast(`Archived to private/${r.path}`); await loadTree(); if (id === chatId) newChat();
+  }
+  if (act === 'delete-now') { await api(`/api/chats/${id}`, {method: 'DELETE'}); return newChat(); }
+  if (act === 'delete') {
+    if (!await ask({title: 'Delete this chat?', body: "It's removed for good. Archive keeps it as a note in your private vault instead.", ok: 'Delete', danger: true})) return;
+    await api(`/api/chats/${id}`, {method: 'DELETE'}); if (id === chatId) return newChat();
+  }
+  loadChats();
+}
+$('#newchat').onclick = () => newChat();
+// Save an answer as a note: straight into private/inbox/, or as a proposal for mcp/inbox/ (reviewed like the chat's own)
+const aacts = i => `<div class="aacts"><button class="lnk" data-save="${i}">Save as note…</button></div>`;
+function answerNote(i, side) {
+  const a = history[i], q = history.slice(0, i).reverse().find(m => m.role === 'user')?.content || 'Chat answer';
+  const title = q.replace(/\s+/g, ' ').replace(/@(\S+)/g, '$1').trim().slice(0, 80);
+  const slug = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'chat-answer';
+  const refs = [...new Set((a.sources || []).filter(x => side === 'private' || x.side === 'mcp').map(x => `[[${x.path.replace(/\.md$/, '')}]]`))];
+  return {path: `inbox/${today()}-${slug}.md`, content: newNoteText(title, '[chat]') + a.content.trim() + '\n' + (refs.length ? `\nSources: ${refs.join(', ')}\n` : '')};
+}
+$('#log').addEventListener('click', e => {
+  const b = e.target.closest('[data-save]'); if (!b) return;
+  const i = +b.dataset.save;
+  menu(e, 'Save this answer', [
+    {label: 'Save to private/inbox', run: async () => {
+      const n = answerNote(i, 'private');
+      for (let k = 1; k < 20; k++) {
+        const path = k === 1 ? n.path : n.path.replace(/\.md$/, `-${k}.md`);
+        try { await api(`/api/note/private/${enc(path)}`, json('PUT', {content: n.content, base_revision: ''})); await loadTree(); return toast(`Saved to private/${path}`); }
+        catch (err) { if (!/changed since|exists/.test(err.message)) return toast(err.message, 'bad'); }
+      }
+    }},
+    {label: 'Propose to mcp/inbox…', run: async () => {
+      if (!await ask({title: 'Propose this answer to mcp?', body: 'It goes to Proposals first: nothing reaches the mcp vault (or GitHub) until you approve it there. Links to private notes are left out.', ok: 'Create proposal'})) return;
+      const n = answerNote(i, 'mcp');
+      try { await api('/api/proposals', json('POST', {path: n.path, content: n.content, reason: 'Saved from chat'})); toast('Proposal created: review it in Proposals.'); refreshCounts(); }
+      catch (err) { toast(err.message, 'bad'); }
+    }}]);
+});
+// @note: pick a note while typing; it's sent with the question in full (both vaults; the model is local)
+let mentionItems = [], mentionSel = 0;
+const mentioned = new Map();  // lower-case name → {side, path}
+const noteName = p => p.split('/').pop().replace(/\.md$/, '');
+function mentionQuery() { const el = $('#ask'), m = el.value.slice(0, el.selectionStart).match(/(?:^|\s)@([^\s@]*)$/); return m ? m[1] : null; }
+function updateMention() {
+  const q = mentionQuery()?.toLowerCase(), box = $('#mention');
+  if (q === undefined) { box.hidden = true; return; }
+  mentionItems = SIDES.flatMap(s => paths[s].filter(p => !p.startsWith('files/') && !p.startsWith('archive/') && p.toLowerCase().includes(q)).map(p => ({side: s, path: p})))
+    .sort((a, b) => (noteName(b.path).toLowerCase().startsWith(q) - noteName(a.path).toLowerCase().startsWith(q)) || a.path.length - b.path.length).slice(0, 8);
+  mentionSel = 0; box.hidden = !mentionItems.length;
+  box.innerHTML = mentionItems.map((m, i) => `<button type="button" role="option" data-m="${i}" aria-selected="${i === 0}">${m.side === 'private' ? I.lock + ' ' : ''}${esc(noteName(m.path))} <span class="dir">${esc(split(m.path)[0])}</span></button>`).join('');
+}
+function pickMention(i) {
+  const it = mentionItems[i], el = $('#ask'), caret = el.selectionStart, name = noteName(it.path);
+  const pre = el.value.slice(0, caret).replace(/@[^\s@]*$/, '@' + name + ' ');
+  el.value = pre + el.value.slice(caret); el.setSelectionRange(pre.length, pre.length);
+  mentioned.set(name.toLowerCase(), {side: it.side, path: it.path}); $('#mention').hidden = true; el.focus();
+}
+function mentionsIn(q) {
+  const out = new Map();
+  for (const [, n] of q.matchAll(/(?:^|\s)@([^\s@]+)/g)) { const hit = mentioned.get(n.toLowerCase()) || resolve(n, 'mcp'); if (hit) out.set(hit.side + ':' + hit.path, hit); }
+  mentioned.clear(); return [...out.values()].slice(0, 5);
+}
+$('#ask').addEventListener('input', updateMention);
+$('#ask').addEventListener('blur', () => setTimeout(() => $('#mention').hidden = true, 150));
+$('#ask').addEventListener('keydown', e => {
+  if ($('#mention').hidden) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mentionSel = (mentionSel + (e.key === 'ArrowDown' ? 1 : -1) + mentionItems.length) % mentionItems.length;
+    $$('#mention button').forEach((b, i) => b.setAttribute('aria-selected', i === mentionSel)); }
+  else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickMention(mentionSel); }
+  else if (e.key === 'Escape') { e.preventDefault(); $('#mention').hidden = true; }
+});
+$('#mention').addEventListener('mousedown', e => { const b = e.target.closest('[data-m]'); if (b) { e.preventDefault(); pickMention(+b.dataset.m); } });
+// Delete one question and the answer that follows it. The context counter is stale until the next answer.
+let chatBusy = false;
+// Edit a question: everything from it on is dropped (later answers built on it), then it's asked again
+$('#log').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-edit]'); if (!b) return;
+  if (chatBusy) return toast('Wait for the answer to finish first.');
+  const i = +b.dataset.edit, later = history.slice(i + 1).filter(m => m.role === 'user').length;
+  const q = (await ask({title: 'Edit question', ok: 'Ask again', value: history[i].content,
+    body: later ? `The answer and the ${later} later question${later > 1 ? 's' : ''} after it are replaced.` : 'Its answer is replaced.'}))?.trim();
+  if (!q) return;
+  history = history.slice(0, i); renderChat(); showCtx(null);
+  $('#ask').value = q; $('#chatform').requestSubmit();
+});
+$('#log').addEventListener('click', e => {
+  const b = e.target.closest('button[data-q]'); if (!b) return;
+  if (chatBusy) return toast('Wait for the answer to finish first.');
+  const i = +b.dataset.q; history.splice(i, history[i + 1]?.role === 'assistant' ? 2 : 1);
+  renderChat(); showCtx(null); if (chatId) history.length ? saveChat() : chatAction(chatId, 'delete-now');
+});
+async function reopenChat(path) {  // archived transcript -> saved chat again (the note is removed so there's one copy)
+  const r = await api('/api/chats/restore', json('POST', {path})).catch(e => toast(e.message, 'bad')); if (!r) return;
+  if (current?.side === 'private' && current.path === path) { dirty = false; current = null; }
+  await loadTree(); openChat(r.id); toast('Back in Chats.');
+}
+$('#chats').onclick = e => { const a = e.target.closest('a[data-chat]'); if (!a) return; e.preventDefault();
+  a.dataset.chat === chatId && view === 'chat' ? goHome() : openChat(a.dataset.chat); };
+$('#chats').oncontextmenu = e => { const a = e.target.closest('a[data-chat]'); if (!a) return; const id = a.dataset.chat, pinned = !!a.querySelector('.pin');
+  menu(e, a.title, [{label: 'Open', run: () => openChat(id)}, {label: pinned ? 'Unpin' : 'Pin to top', run: () => chatAction(id, pinned ? 'unpin' : 'pin')},
+    {label: 'Rename…', run: () => chatAction(id, 'rename')}, '-',
+    {label: 'Archive to private vault', run: () => chatAction(id, 'archive')}, {label: 'Delete…', danger: true, run: () => chatAction(id, 'delete')}]); };
+$('#chatform').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('#ask').value.trim(); if (!q) return;
+  $('#ask').value = '';
+  history.push({role: 'user', content: q}); chatBusy = true;
+  addMsg('user', userHtml(q, history.length - 1));
+  const out = addMsg('md', '<span class="mut">thinking…</span>'), srcs = addMsg('srcs', '');
+  let answer = '', sources = [];
+  try {
+    const r = await fetch('/api/chat', {method: 'POST', headers: {...H, 'Content-Type': 'application/json'}, body: JSON.stringify({messages: history, model: $('#model').value || undefined, attach: mentionsIn(q)})});
+    if (!r.ok) throw new Error(await r.text());
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const {value, done} = await rd.read(); if (done) break;
+      buf += dec.decode(value, {stream: true});
+      let i; while ((i = buf.indexOf('\n\n')) >= 0) {
+        const ev = JSON.parse(buf.slice(6, i)); buf = buf.slice(i + 2);
+        if (ev.type === 'token') { answer += ev.text; out.innerHTML = chatHtml(answer, sources); }
+        else if (ev.type === 'tool') out.insertAdjacentHTML('beforebegin', `<div class="msg tool">⚙ ${esc(ev.name)} ${esc(JSON.stringify(ev.args).slice(0, 160))}</div>`);
+        else if (ev.type === 'sources') { sources.push(...ev.items); srcs.innerHTML = sourcesHtml(sources); if (answer) out.innerHTML = chatHtml(answer, sources); }
+        else if (ev.type === 'usage') showCtx(ev.prompt + ev.completion);
+        else if (ev.type === 'error') out.innerHTML += `<p class="mut">⚠ ${esc(ev.message)}</p>`;
+      }
+    }
+  } catch (e) { out.innerHTML = `<p class="mut">⚠ ${esc(e.message)}</p>`; }
+  history.push({role: 'assistant', content: answer, sources});
+  if (answer) out.insertAdjacentHTML('beforeend', aacts(history.length - 1));
+  chatBusy = false; saveChat(); refreshCounts();
+};
+$('#log').onclick = e => { const a = e.target.closest('a[data-path]:not(.wl)'); if (!a) return; e.preventDefault(); openNote(a.dataset.side, a.dataset.path); };
+
+// ---------- proposals ----------
+async function loadProposals() {
+  const ps = await api('/api/proposals');
+  $('#pcount').textContent = ps.length || '';
+  $('#v-proposals').innerHTML = `<div class="page"><h1>Proposals</h1><div class="sub">The local chat can't write to the mcp vault. It proposes; you approve.</div>
+    ${ps.length ? ps.map(p => `<div class="grp"><div class="day">→ mcp/${esc(p.target)}</div></div><p class="note-msg">${esc(p.reason)} · ${esc(p.created)}</p>
+      <pre class="diff">${diffHtml(p.diff)}</pre><div style="display:flex;gap:8px;margin-bottom:24px"><button class="btn p" data-a="approve" data-id="${esc(p.id)}">Approve: write to mcp</button>
+      <button class="btn" data-a="reject" data-id="${esc(p.id)}">Reject</button></div>`).join('') : '<p class="note-msg">No pending proposals.</p>'}</div>`;
+  $('#v-proposals').onclick = async e => { const b = e.target.closest('button[data-a]'); if (!b) return;
+    await api(`/api/proposals/${b.dataset.id}/${b.dataset.a}`, {method: 'POST'}); loadProposals(); loadTree(); };
+}
+
+// ---------- status ----------
+async function refreshCounts() {
+  const [ps, ts] = await Promise.all([api('/api/proposals'), api('/api/tasks'), fetchChanges()]);
+  $('#pcount').textContent = ps.length || '';
+  setTaskCount(ts.reduce((a, t) => a + t.items.length, 0));
+}
+async function status() {
+  const s = await api('/api/status');
+  const errs = SIDES.filter(k => s[k]?.git_error).map(k => `${k}: git sync failing`);
+  if (errs.length) setSaved(errs.join(' · '), 'bad');
+}
+(async () => {
+  await refreshCounts().catch(() => {});
+  await loadTree(); loadTags(); status(); pollIndex(); loadChats();
+  setInterval(() => { status(); refreshCounts(); }, 60000);
+  route(true);
+  window.addEventListener('popstate', () => route(false));
+})();
+// ---------- inbox triage ----------
+let inboxRows = [];
+async function loadInbox() {
+  inboxRows = await api('/api/inbox');
+  $('#icount').textContent = inboxRows.length || '';
+  $('#v-inbox').innerHTML = `<div class="page"><h1>Inbox</h1>
+    <div class="sub">${inboxRows.length} note${inboxRows.length === 1 ? '' : 's'} waiting in inbox/. The suggested folders are where the most similar notes live.
+      <button class="btn" data-act="clip" style="margin-left:8px;padding:4px 10px;font-size:13px">Clip a web page…</button></div>
+    ${inboxRows.map((n, i) => `<div class="icard" data-i="${i}"><div class="t" data-open>${n.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(n.side)}/${esc(split(n.path)[0])}</span>${esc(split(n.path)[1])}</div>
+      <div class="pv">${esc(n.preview.replace(/^# .*\n+/, ''))}</div>
+      <div class="acts">${n.suggest.map(d => `<button class="btn" data-to="${esc(d)}" title="Move to ${esc(n.side + '/' + d)}">→ ${esc(d)}</button>`).join('')}
+        <button class="btn" data-act="move">Move to…</button><button class="btn" data-act="archive">Archive</button></div></div>`).join('')
+      || '<p class="note-msg">Inbox is empty.</p>'}</div>`;
+}
+$('#v-inbox').onclick = e => {
+  if (e.target.closest('[data-act="clip"]')) return openClip();
+  const card = e.target.closest('.icard'); if (!card) return;
+  const n = inboxRows[+card.dataset.i], b = e.target.closest('button');
+  if (e.target.closest('[data-open]')) return openNote(n.side, n.path);
+  if (!b) return;
+  if (b.dataset.to) return doMove({side: n.side, path: n.path, new_side: n.side, new_path: b.dataset.to + n.path.split('/').pop()});
+  if (b.dataset.act === 'move') return openMove(n.side, n.path, 'move');
+  if (b.dataset.act === 'archive') return archiveNote(n.side, n.path);
+};
+// ---------- brain health ----------
+async function loadHealth() {
+  $('#v-health').innerHTML = '<div class="page"><h1>Brain health</h1><p class="note-msg">Checking…</p></div>';
+  const r = await api('/api/health'), all = k => SIDES.flatMap(s => (r[s]?.[k] || []).map(x => [s, x]));
+  const row = (side, path, extra = '') => { const [dir, name] = split(path);
+    return `<div class="hrow" data-side="${side}" data-path="${esc(path)}">${side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name)}${extra ? `<span class="x">${extra}</span>` : ''}</div>`; };
+  const sec = (title, hint, rows) => `<div class="hsec"><h2>${title} <span class="n">${rows.length || ''}</span></h2><div class="hint">${hint}</div>${rows.join('') || '<p class="note-msg">None.</p>'}</div>`;
+  $('#v-health').innerHTML = `<div class="page"><h1>Brain health</h1><div class="sub">Things that make the brain harder for you and the AIs to use. Click a note to fix it.</div>
+    ${sec('Broken links', "[[Links]] to notes that don't exist in either vault (archive left out).", all('broken').map(([s, x]) => row(s, x.path, '→ [[' + esc(x.target) + ']]')))}
+    ${sec('Orphans', 'Notes nothing links to. Link them from their topic MOC so search and agents find them (inbox, journal, archive and MOCs left out).', all('orphans').map(([s, p]) => row(s, p)))}
+    ${sec('Projects without status', 'projects/ notes with no <code>status:</code> in their frontmatter.', all('no_status').map(([s, p]) => row(s, p)))}
+    ${sec('Untouched for 6+ months', 'Last changed more than 180 days ago. Still true? Refresh or archive.', all('stale').map(([s, x]) => row(s, x.path, 'changed ' + ago(x.date))))}</div>`;
+}
+$('#v-health').onclick = e => { const h = e.target.closest('.hrow'); if (h) openNote(h.dataset.side, h.dataset.path); };
+// ---------- table view: a folder's notes with their frontmatter as columns ----------
+let tableState = null;
+async function openTable(side, folder) {
+  if (!await show('table')) return;
+  setHash(`/table/${side}/${enc(folder)}`); setCrumb(null, `${side}/${folder}/ · table`);
+  $('#v-table').innerHTML = '<div class="page"><p class="note-msg">Loading…</p></div>';
+  tableState = {side, folder, rows: await api(`/api/props/${side}/${enc(folder)}`), sort: 'name', dir: 1};
+  renderTable();
+}
+function renderTable() {
+  const {side, folder, rows, sort, dir} = tableState;
+  const cols = [...new Set(rows.flatMap(r => Object.keys(r.props)))];
+  const val = (r, c) => c === 'name' ? r.path.slice(folder.length + 1).replace(/\.md$/, '') : r.props[c];
+  const txt = v => v == null ? '' : Array.isArray(v) ? v.join(', ') : String(v);
+  const sorted = [...rows].sort((a, b) => { const x = txt(val(a, sort)), y = txt(val(b, sort));
+    return !x !== !y ? (x ? -1 : 1) : dir * x.localeCompare(y, undefined, {numeric: true, sensitivity: 'base'}); });  // blanks last
+  const cell = v => Array.isArray(v) ? v.map(x => `<span class="chip">${esc(String(x))}</span>`).join('') : esc(txt(v));
+  const th = c => `<th data-col="${esc(c)}"${c === sort ? ` aria-sort="${dir > 0 ? 'ascending' : 'descending'}"` : ''}>${esc(c)}${c === sort ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+  $('#v-table').innerHTML = `<div class="page"><h1>${esc(folder)}/</h1><div class="sub">${rows.length} note${rows.length === 1 ? '' : 's'} in ${esc(side)}/${esc(folder)}/ with their properties. Click a column to sort.</div>
+    <table class="ptable"><thead><tr>${['name', ...cols].map(th).join('')}</tr></thead>
+    <tbody>${sorted.map(r => `<tr data-path="${esc(r.path)}"><td>${esc(val(r, 'name'))}</td>${cols.map(c => `<td>${cell(r.props[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+$('#v-table').onclick = e => {
+  const h = e.target.closest('th[data-col]');
+  if (h) { tableState.dir = tableState.sort === h.dataset.col ? -tableState.dir : 1; tableState.sort = h.dataset.col; return renderTable(); }
+  const tr = e.target.closest('tr[data-path]'); if (tr) openNote(tableState.side, tr.dataset.path);
+};
+// ---------- web clipper: a bookmarklet opens #/clip?url=…; the server fetches the page and files it in inbox/ ----------
+async function openClip(url = '') {
+  if (!await show('clip')) return;
+  const bm = `javascript:void(window.open(${JSON.stringify(location.origin + '/#/clip?url=')}+encodeURIComponent(location.href)))`;
+  $('#v-clip').innerHTML = `<div class="page"><h1>Clip a web page</h1>
+    <div class="sub">hjernefnutt fetches the page, turns it into Markdown and files it in inbox/ with a link to the source. Pages behind a login can't be clipped.</div>
+    <form id="clipform" style="display:grid;gap:10px;max-width:640px;margin-top:16px">
+      <input class="txt" id="clip-url" type="url" required placeholder="https://…" aria-label="Page URL" autocomplete="off" value="${esc(url)}">
+      <div style="display:flex;gap:8px;align-items:center"><select class="txt" id="clip-side" aria-label="Vault" style="flex:none;width:auto">
+        <option value="private">private/inbox/</option><option value="mcp">mcp/inbox/ (goes to GitHub)</option></select>
+        <button class="btn p">Clip</button><span class="mut" id="clip-msg" role="status"></span></div></form>
+    <p class="mut" style="margin-top:28px">Bookmarklet: drag <a class="btn" id="clip-bm" href="${esc(bm)}">Clip to brain</a> to your bookmarks bar.
+      Click it on any page to open this form with that page filled in.</p></div>`;
+  $('#clip-bm').onclick = e => e.preventDefault();
+  $('#clipform').onsubmit = async e => {
+    e.preventDefault();
+    const side = $('#clip-side').value, btn = e.target.querySelector('button');
+    btn.disabled = true; $('#clip-msg').textContent = 'Fetching…';
+    try {
+      const r = await api('/api/clip', json('POST', {url: $('#clip-url').value, side}));
+      refreshCounts(); await loadTree(); openNote(side, r.path);
+    } catch (err) { $('#clip-msg').textContent = err.message; btn.disabled = false; }
+  };
+  if (!url) $('#clip-url').focus();
+}
+function route(start) {  // URL hash → view; on startup an empty hash means the start view, on Back it means the brain view
+  const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
+  if (c) return openChat(c[1]);
+  const cl = location.hash.match(/^#\/clip(?:\?url=(.*))?$/);
+  if (cl) return openClip(cl[1] ? decodeURIComponent(cl[1]) : '');
+  if (tb) return openTable(tb[1], decodeURIComponent(tb[2]));
+  const fallback = () => start ? goStart() : goHome();
+  if (h) return openNote(h[1], decodeURIComponent(h[2])).catch(fallback);  // note gone (moved/deleted)
+  if (v) return show(v[1]);
+  return fallback();
+}
+</script>
+</body>
+</html>
