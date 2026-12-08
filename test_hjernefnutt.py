@@ -458,3 +458,9 @@ def test_clip_saves_images_locally(tmp_path, monkeypatch):
                            "https://ex.test/page", v)
     assert got == ["https://ex.test/img/cat.png", "https://cdn.test/dog.png", "https://bad.test/x.png"]  # resolved, fetched once each
     assert out.count("](attachments/") == 3 and "](https://bad.test/x.png)" in out
+
+
+def test_link_key_keeps_dots_in_names():
+    from hjernefnutt.vault import link_key
+    assert link_key("glm-5.3-hardware") == link_key("resources/ai/glm-5.3-hardware.md") == "glm-5.3-hardware"
+    assert link_key(" Notes/Plan.MD ") == "plan"

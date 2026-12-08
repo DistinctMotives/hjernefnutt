@@ -53,7 +53,7 @@ LINK_PARTS = re.compile(r"(!?\[\[)([^\[\]|#\n]+)((?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\
 
 def link_key(target: str) -> str:
     """Obsidian resolves [[links]] by note name, case-insensitively."""
-    return Path(target.strip()).stem.lower()
+    return Path(target.strip()).name.lower().removesuffix(".md")  # not .stem: "glm-5.3-notes" has no extension
 
 
 def _commit(c: str) -> str:
