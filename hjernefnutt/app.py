@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import contextlib
+import functools
 import hmac
 import json
 import logging
@@ -53,7 +54,8 @@ keys = ApiKeys(Path(env.get("KEYS_FILE", files / "api-keys.json")), MCP_TOKEN)
 COOKIE = "hf_session"
 PUBLIC = {"/login", "/favicon.ico"}
 
-mcp = mcp_server.build(shared)  # the mcp vault only, by construction
+rerank = functools.partial(chat.rerank, CHAT_BASE_URL, RERANK_MODEL) if CHAT_BASE_URL and RERANK_MODEL else None
+mcp = mcp_server.build(shared, rerank)  # the mcp vault only, by construction
 mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp", host="0.0.0.0")
 
 

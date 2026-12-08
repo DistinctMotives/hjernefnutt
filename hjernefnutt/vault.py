@@ -285,8 +285,8 @@ class Vault:
                 except Exception:
                     log.exception("%s: reindex of %s failed", self.name, p)
 
-    def _query(self, q: str, semantic_ratio: float, body: bool = False) -> dict:
-        params = {
+    def _query(self, q: str, semantic_ratio: float, body: bool = False, per_note: bool = False) -> dict:
+        params = {**({"distinct": "path"} if per_note else {}),
             "indexUid": self.name, "q": q,
             "attributesToRetrieve": ["path", "title", "heading", "source"] + (["body"] if body else []),
             "attributesToCrop": ["body"], "cropLength": 40,
@@ -892,15 +892,18 @@ RERANK_POOL = 30  # candidates the reranker sees
 RRF_K = 10  # blend: on 22 real questions, reranker alone 18/22 top-1 but 3 regressions; blended 21/22 in top 3, 2 minor
 
 
-def search_all(vaults: list["Vault"], q: str, limit: int = 10, semantic_ratio: float = 0.5, rerank=None) -> list[dict]:
+def search_all(vaults: list["Vault"], q: str, limit: int = 10, semantic_ratio: float = 0.5, rerank=None,
+               per_note: bool = False) -> list[dict]:
     """Federated search: hits from several vaults ranked together by Meilisearch. With `rerank(q, texts) -> scores | None`
-    a larger pool is fetched and the reranker's order is blended with Meilisearch's (reciprocal rank fusion)."""
+    a larger pool is fetched and the reranker's order is blended with Meilisearch's (reciprocal rank fusion).
+    per_note: only the best chunk of each note, so one long note can't fill every slot (chat, 22 test questions:
+    8 different notes per answer instead of 4.8, same hit rate)."""
     by_name = {v.name: v for v in vaults}
     n = max(limit, RERANK_POOL) if rerank else limit
     try:
-        res = vaults[0].meili.multi_search([v._query(q, semantic_ratio, bool(rerank)) for v in vaults], federation={"limit": n})
+        res = vaults[0].meili.multi_search([v._query(q, semantic_ratio, bool(rerank), per_note) for v in vaults], federation={"limit": n})
     except MeilisearchApiError:  # e.g. embedder still being configured: keyword-only
-        res = vaults[0].meili.multi_search([v._query(q, 0, bool(rerank)) for v in vaults], federation={"limit": n})
+        res = vaults[0].meili.multi_search([v._query(q, 0, bool(rerank), per_note) for v in vaults], federation={"limit": n})
     hits = res["hits"]
     if rerank and len(hits) > 1:
         scores = rerank(q, [f"{h['title']} — {h['heading']}\n{h.get('body', '')}"[:2000] for h in hits])

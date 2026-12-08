@@ -7,7 +7,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from .vault import CHANNELS, CONTROL, ConflictError, Vault
+from .vault import CHANNELS, CONTROL, ConflictError, Vault, search_all
 
 RULES = """This is the user's shared second brain: plain Markdown with Obsidian [[wikilinks]].
 Conventions:
@@ -75,16 +75,18 @@ def _expose(fn):
     return run
 
 
-def build(shared: Vault) -> MCPServer:
+def build(shared: Vault, rerank=None) -> MCPServer:
+    """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank)."""
     mcp = MCPServer("hjernefnutt", instructions=RULES)
     ro = ToolAnnotations(readOnlyHint=True)
     tool = lambda **kw: lambda fn: mcp.tool(**kw)(_expose(fn))  # noqa: E731
 
     @tool(annotations=ro)
     def search(query: str, limit: int = 10) -> list[dict]:
-        """Hybrid (keyword + semantic) search of the shared brain. Returns path, title, heading and a snippet.
-        Use read_note on a path to get the full text."""
-        return shared.search(query, min(limit, 50))
+        """Hybrid (keyword + semantic) search of the shared brain. One result per note, its best-matching section:
+        path, title, heading and a snippet. Use read_note on a path to get the full text."""
+        # best chunk per note, reranked when a reranker is configured: more different notes per search
+        return search_all([shared], query, max(1, min(limit, 50)), 0.5, rerank, per_note=True)
 
     @tool(annotations=ro)
     def read_note(path: str) -> dict:

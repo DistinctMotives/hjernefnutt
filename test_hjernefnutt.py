@@ -519,8 +519,16 @@ def test_rerank_blends_and_falls_back(vaults):
     assert [h["path"] for h in search_all([shared], "zebra", 3, 0.0, lambda q, d: None)] == [h["path"] for h in search_all([shared], "zebra", 3, 0.0)]
 
 
-def test_per_note_keeps_best_chunk_of_each_note():
-    from hjernefnutt.chat import per_note
-    h = lambda side, path, heading: {"side": side, "path": path, "heading": heading}
-    hits = [h("mcp", "a.md", "1"), h("mcp", "a.md", "2"), h("private", "a.md", "1"), h("mcp", "b.md", "1"), h("mcp", "c.md", "1")]
-    assert [(x["side"], x["path"], x["heading"]) for x in per_note(hits, 3)] == [("mcp", "a.md", "1"), ("private", "a.md", "1"), ("mcp", "b.md", "1")]
+@needs_meili
+def test_mcp_search_one_per_note_and_reranked(vaults):
+    shared, _ = vaults
+    shared.write("long.md", "# Long\n\n## A\n\nquokka one\n\n## B\n\nquokka two\n\n## C\n\nquokka three", "o")
+    shared.write("short.md", "# Short\n\nquokka here", "o")
+    shared.flush()
+    seen = []
+    def rr(q, docs):
+        seen.append(len(docs))
+        return [5.0 if "here" in d else 0.0 for d in docs]
+    res = asyncio.run(mcp_server.build(shared, rr).call_tool("search", {"query": "quokka", "limit": 5}))
+    paths = [h["path"] for h in res.structured_content["result"]]
+    assert sorted(paths) == ["long.md", "short.md"] and seen == [2]  # one result per note, and the reranker got one text per note
