@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import threading
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -20,7 +21,7 @@ from pydantic import BaseModel
 from . import chat, clip, digest, mcp_server
 from .chats import Chats
 from .auth import ApiKeys, Sessions
-from .vault import IMAGE_TYPES, WIKILINK, ConflictError, PathError, Vault, link_key, search_all
+from .vault import IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, link_key, search_all
 from .vault import _frontmatter as vault_frontmatter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -636,6 +637,85 @@ def _known_links() -> set[str]:
 def health():
     known = _known_links()
     return {side: v.health(known) for side, v in vaults.items()}
+
+
+STATUSES = ("idea", "active", "paused", "done")
+
+
+def _fix_options(v: Vault, kind: str, path: str, target: str) -> list[str]:
+    """What a health fix may choose from: always things that exist (or a fixed set), never what the model makes up."""
+    if kind == "orphan":
+        return sorted(v.rel(p) for p in v.notes() if p.name.endswith("-moc.md"))
+    if kind == "broken":
+        import difflib
+        names = sorted({p.stem for p in v.notes()} - {Path(path).stem})
+        hits = [Path(h["path"]).stem for h in v.search(target, 6) if not h["path"].startswith("files/")]
+        return list(dict.fromkeys(difflib.get_close_matches(link_key(target), names, 8, 0.4) + [h for h in hits if h in names]))[:10]
+    if kind == "status":
+        seen = {str(vault_frontmatter(p.read_text(errors="replace"))[0].get("status") or "") for p in v.notes() if v.rel(p).startswith("projects/")}
+        return sorted((set(STATUSES) | seen) - {""})
+    if kind == "stale":
+        return ["keep", "archive"]
+    raise HTTPException(400, f"unknown fix: {kind}")
+
+
+class FixIn(NoteRef):
+    kind: str  # orphan | broken | status | stale
+    target: str = ""  # broken: the missing link target
+    choice: str = ""  # apply only
+
+
+@app.post("/api/health/suggest")
+async def health_suggest(body: FixIn):
+    if not CHAT_BASE_URL:
+        raise HTTPException(503, "CHAT_BASE_URL not configured")
+    v = vault(body.side)
+    options = await asyncio.to_thread(_fix_options, v, body.kind, body.path, body.target)
+    if not options:
+        return {"options": [], "choice": None, "reason": "Nothing to choose from in this vault."}
+    try:
+        d = await chat.fix(body.kind, body.path, v.read(body.path), options, body.target, CHAT_BASE_URL, CHAT_MODEL)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"chat model unavailable: {e}")
+    choice = str(d.get("choice") or "")
+    return {"options": options, "choice": choice if choice in options else None, "reason": str(d.get("reason") or "")[:300]}
+
+
+@app.post("/api/health/apply")
+def health_apply(body: FixIn):
+    """Carry out a health fix. The choice is checked again here: the page could send anything."""
+    v, c = vault(body.side), body.choice.strip()
+    stem = Path(body.path).stem
+    if body.kind == "orphan":
+        moc = v.canon(c)
+        if not moc.endswith("-moc.md") or not v.safe_path(moc).exists():
+            raise HTTPException(400, "pick an existing -moc note")
+        v.append(moc, f"- [[{stem}]]", OWNER)
+        return {"done": f"linked from {moc}"}
+    if body.kind == "broken":
+        if c not in {p.stem for p in v.notes()}:
+            raise HTTPException(400, f"{c} is not a note in this vault")
+        with v.lock:
+            text = v.read(body.path)
+            new = LINK_PARTS.sub(lambda m: m.group(1) + c + m.group(3) if link_key(m.group(2)) == link_key(body.target) else m.group(0), text)
+            v.write(body.path, new, OWNER, base_revision=v.revision(text))
+        return {"done": f"[[{body.target}]] → [[{c}]]"}
+    if body.kind == "status":
+        if not re.fullmatch(r"[\w-]{1,20}", c):
+            raise HTTPException(400, "invalid status")
+        v.update_properties(body.path, {"status": c}, [], OWNER)
+        return {"done": f"status: {c}"}
+    if body.kind == "stale":
+        if c == "keep":
+            v.update_properties(body.path, {"reviewed": date.today().isoformat()}, [], OWNER)
+            return {"done": "marked as reviewed"}
+        if c == "archive":
+            dest, i = "archive/" + v.canon(body.path), 2
+            while v.safe_path(dest).exists():
+                dest, i = f"archive/{v.canon(body.path)[:-3]}-{i}.md", i + 1
+            v.move(body.path, dest, OWNER)
+            return {"done": f"archived as {dest}"}
+    raise HTTPException(400, "unknown fix or choice")
 
 
 @app.get("/api/props/{side}/{folder:path}")

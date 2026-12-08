@@ -183,7 +183,11 @@
   .icard .t { font-weight:600; cursor:pointer; } .icard .t .dir, .hrow .dir { color:var(--mut); font-weight:400; }
   .icard .pv { color:var(--mut); font-size:13px; margin:6px 0 10px; white-space:pre-wrap; max-height:4.6em; overflow:hidden; }
   .icard .acts { display:flex; flex-wrap:wrap; gap:6px; } .icard .acts .btn { padding:4px 10px; font-size:13px; }
-  .icard .sug { margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--hover); display:grid; gap:8px; font-size:13px; }
+  .hrow .hs { float:right; padding:1px 8px; font-size:12px; margin:-1px 0 0 8px; opacity:0; } .hrow:hover .hs, .hrow .hs:focus { opacity:1; }
+  @media (hover:none) { .hrow .hs { opacity:1; } }
+  .hsec > .sug { margin:4px 0 10px 8px; } .sug .acts { display:flex; gap:6px; } .sug .acts .btn { padding:4px 10px; font-size:13px; }
+  .sug select { font:13px inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); max-width:100%; }
+  .icard .sug, .hsec > .sug { margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--hover); display:grid; gap:8px; font-size:13px; }
   .icard .sug input { margin-left:6px; width:min(420px, 70%); font:13px var(--mono); padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
   .icard .sug .chip { margin-left:4px; }
   .hsec h2 { font:500 17px var(--sans); margin:24px 0 4px; } .hsec .hint { color:var(--mut); font-size:13px; margin-bottom:6px; }
@@ -1940,17 +1944,49 @@ async function acceptSuggestion(card, n, b) {
 // ---------- brain health ----------
 async function loadHealth() {
   $('#v-health').innerHTML = '<div class="page"><h1>Brain health</h1><p class="note-msg">Checking…</p></div>';
+  if (chatOn === null) await status().catch(() => {});
   const r = await api('/api/health'), all = k => SIDES.flatMap(s => (r[s]?.[k] || []).map(x => [s, x]));
-  const row = (side, path, extra = '') => { const [dir, name] = split(path);
-    return `<div class="hrow" data-side="${side}" data-path="${esc(path)}">${side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name)}${extra ? `<span class="x">${extra}</span>` : ''}</div>`; };
+  const row = (side, path, extra = '', kind = '', target = '') => { const [dir, name] = split(path);
+    return `<div class="hrow" data-side="${side}" data-path="${esc(path)}" data-kind="${kind}" data-target="${esc(target)}">${side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name)}${extra ? `<span class="x">${extra}</span>` : ''}${chatOn && kind ? '<button class="btn hs" data-act="suggest">Suggest</button>' : ''}</div>`; };
   const sec = (title, hint, rows) => `<div class="hsec"><h2>${title} <span class="n">${rows.length || ''}</span></h2><div class="hint">${hint}</div>${rows.join('') || '<p class="note-msg">None.</p>'}</div>`;
-  $('#v-health').innerHTML = `<div class="page"><h1>Brain health</h1><div class="sub">Things that make the brain harder for you and the AIs to use. Click a note to fix it.</div>
-    ${sec('Broken links', "[[Links]] to notes that don't exist in either vault (archive left out).", all('broken').map(([s, x]) => row(s, x.path, '→ [[' + esc(x.target) + ']]')))}
-    ${sec('Orphans', 'Notes nothing links to. Link them from their topic MOC so search and agents find them (inbox, journal, archive and MOCs left out).', all('orphans').map(([s, p]) => row(s, p)))}
-    ${sec('Projects without status', 'projects/ notes with no <code>status:</code> in their frontmatter.', all('no_status').map(([s, p]) => row(s, p)))}
-    ${sec('Untouched for 6+ months', 'Last changed more than 180 days ago. Still true? Refresh or archive.', all('stale').map(([s, x]) => row(s, x.path, 'changed ' + ago(x.date))))}</div>`;
+  $('#v-health').innerHTML = `<div class="page"><h1>Brain health</h1><div class="sub">Things that make the brain harder for you and the AIs to use. Click a note to fix it${chatOn ? ', or hover it and press Suggest to let the local model propose a fix you can apply' : ''}.</div>
+    ${sec('Broken links', "[[Links]] to notes that don't exist in either vault (archive left out).", all('broken').map(([s, x]) => row(s, x.path, '→ [[' + esc(x.target) + ']]', 'broken', x.target)))}
+    ${sec('Orphans', 'Notes nothing links to. Link them from their topic MOC so search and agents find them (inbox, journal, archive and MOCs left out).', all('orphans').map(([s, p]) => row(s, p, '', 'orphan')))}
+    ${sec('Projects without status', 'projects/ notes with no <code>status:</code> in their frontmatter.', all('no_status').map(([s, p]) => row(s, p, '', 'status')))}
+    ${sec('Untouched for 6+ months', 'Last changed more than 180 days ago. Still true? Refresh or archive.', all('stale').map(([s, x]) => row(s, x.path, 'changed ' + ago(x.date), 'stale')))}</div>`;
 }
-$('#v-health').onclick = e => { const h = e.target.closest('.hrow'); if (h) openNote(h.dataset.side, h.dataset.path); };
+// Suggest on a health row: the local model picks from options the server lists (MOCs, existing notes, statuses, keep/archive)
+const FIXLABEL = {orphan: o => `Link it from ${o}`, broken: o => `Point the link at [[${o}]]`, status: o => `status: ${o}`,
+  stale: o => o === 'keep' ? 'Keep (mark as reviewed)' : 'Move to archive/'};
+$('#v-health').onclick = async e => {
+  const b = e.target.closest('button[data-act]'), sug = e.target.closest('.sug');
+  if (sug && b) {
+    const h = sug.previousElementSibling, {side, path, kind, target} = h.dataset;
+    if (b.dataset.act === 'dismiss') return sug.remove();
+    b.disabled = true;
+    try {
+      const r = await api('/api/health/apply', json('POST', {side, path, kind, target, choice: sug.querySelector('select').value}));
+      toast(`${path.split('/').pop().replace(/\.md$/, '')}: ${r.done}`); sug.remove(); h.remove(); loadTree();
+    } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
+    return;
+  }
+  if (sug) return;
+  const h = e.target.closest('.hrow'); if (!h) return;
+  if (!b) return openNote(h.dataset.side, h.dataset.path);
+  if (h.nextElementSibling?.classList.contains('sug')) return;
+  b.disabled = true; b.textContent = 'Thinking…';
+  try {
+    const {side, path, kind, target} = h.dataset;
+    const r = await api('/api/health/suggest', json('POST', {side, path, kind, target}));
+    const box = document.createElement('div'); box.className = 'sug';
+    box.innerHTML = r.options.length ? `<div>${r.choice ? '' : '<b>No clear fit.</b> '}${esc(r.reason)}</div>
+      <label><select>${r.options.map(o => `<option value="${esc(o)}"${o === r.choice ? ' selected' : ''}>${esc(FIXLABEL[kind](o))}</option>`).join('')}</select></label>
+      <div class="acts"><button class="btn p" data-act="accept">Apply</button><button class="btn" data-act="dismiss">Dismiss</button></div>`
+      : `<div>${esc(r.reason)}</div><div class="acts"><button class="btn" data-act="dismiss">Dismiss</button></div>`;
+    h.after(box);
+  } catch (err) { toast(err.message, 'bad'); }
+  b.disabled = false; b.textContent = 'Suggest';
+};
 // ---------- table view: a folder's notes with their frontmatter as columns ----------
 let tableState = null;
 async function openTable(side, folder) {
