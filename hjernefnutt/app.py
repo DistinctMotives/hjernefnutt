@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import threading
+import time
 from datetime import date
 from pathlib import Path
 
@@ -633,10 +634,41 @@ def _known_links() -> set[str]:
     return known
 
 
+combined: dict = {"scanned": None, "pairs": []}  # last "could be combined" scan; kept in memory (it costs a model call per pair)
+
+
 @app.get("/api/health")
 def health():
     known = _known_links()
-    return {side: v.health(known) for side, v in vaults.items()}
+    out = {side: v.health(known) for side, v in vaults.items()}
+    live = [x for x in combined["pairs"] if all(vault(x["side"]).safe_path(p).exists() for p in (x["path"], x["other"]))]
+    return out | {"combine": {"scanned": combined["scanned"], "pairs": live}}
+
+
+@app.post("/api/health/combine-scan")
+async def combine_scan():
+    """Ask the local model about every pair of similar notes in the same folder. Streams NDJSON: progress, then pairs."""
+    if not CHAT_BASE_URL:
+        raise HTTPException(503, "CHAT_BASE_URL not configured")
+
+    async def run():
+        todo = [(side, a, b) for side, v in vaults.items() for a, b in await asyncio.to_thread(v.combine_candidates)]
+        found = []
+        for i, (side, a, b) in enumerate(todo):
+            yield json.dumps({"checked": i, "total": len(todo)}) + "\n"
+            v = vault(side)
+            try:
+                d = await chat.combine(a, v.read(a), b, v.read(b), CHAT_BASE_URL, CHAT_MODEL)
+            except (httpx.HTTPError, ValueError, FileNotFoundError):
+                continue
+            if d.get("merge") is True:
+                small, big = (a, b) if str(d.get("into")).upper() == "B" else (b, a)  # row = the note that goes away
+                x = {"side": side, "path": small, "other": big, "reason": str(d.get("reason") or "")[:300]}
+                found.append(x)
+                yield json.dumps({"pair": x}) + "\n"
+        combined.update(scanned=int(time.time()), pairs=found)
+        yield json.dumps({"checked": len(todo), "total": len(todo), "done": True}) + "\n"
+    return StreamingResponse(run(), media_type="application/x-ndjson")
 
 
 STATUSES = ("idea", "active", "paused", "done")

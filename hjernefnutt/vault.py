@@ -630,6 +630,16 @@ class Vault:
         return {"broken": broken, "orphans": sorted(orphans), "no_status": sorted(no_status), "stale": stale, "thin": thin,
                 "duplicates": self.duplicates({r: w for r, w in words.items() if len(w) >= THIN_WORDS})}
 
+    def combine_candidates(self) -> list[tuple[str, str]]:
+        """Pairs of semantic neighbours in the same folder: what the "could be combined" scan asks the model about.
+        MOCs, top-level notes and notes marked reviewed: are left out."""
+        skip = ("archive/", "channels/", "journal/", "templates/", "inbox/")
+        live = {self.rel(p) for p in self.notes()}
+        live = {r for r in live if "/" in r and not r.startswith(skip) and not r.endswith("-moc.md")
+                and "reviewed" not in _frontmatter(self.read(r))[0]}
+        return sorted({tuple(sorted((r, o["path"]))) for r in live for o in self.related(r, 4)
+                       if o["path"] in live and o["path"].rsplit("/", 1)[0] == r.rsplit("/", 1)[0]})
+
     def duplicates(self, words: dict[str, list[str]], min_overlap: float = 0.5) -> list[dict]:
         """Pairs where most of the smaller note's text is in the other. Candidates come from semantic neighbours (cheap);
         the overlap of 5-word runs decides (same topic isn't duplication: a MOC and its notes score high semantically)."""

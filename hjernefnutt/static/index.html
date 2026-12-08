@@ -1955,9 +1955,42 @@ async function loadHealth() {
     ${sec('Projects without status', 'projects/ notes with no <code>status:</code> in their frontmatter.', all('no_status').map(([s, p]) => row(s, p, '', 'status')))}
     ${sec('Untouched for 6+ months', 'Last changed more than 180 days ago. Still true? Refresh or archive.', all('stale').map(([s, x]) => row(s, x.path, 'changed ' + ago(x.date), 'stale')))}
     ${sec('Possible duplicates', 'Notes where most of the text also appears in another note. Merging keeps all the text in one note and archives the other.', all('duplicates').map(([s, x]) => row(s, x.path, `≈ ${esc(x.other)} · ${Math.round(x.overlap * 100)}% shared`, 'duplicate', x.other)))}
+    ${sec('Could be combined', `Similar notes in the same folder that the local model thinks would read better as one note.
+      ${chatOn ? `<button class="btn hs-scan" data-act="combine-scan">${r.combine.scanned ? 'Scan again' : 'Scan with the local model'}</button> <span class="mut" id="cscan-msg">${r.combine.scanned ? 'Last scan ' + ago(new Date(r.combine.scanned * 1000).toISOString()) : 'About a second per pair of notes.'}</span>` : 'Needs the chat model (CHAT_BASE_URL).'}`,
+      r.combine.pairs.map(x => row(x.side, x.path, `+ ${esc(x.other)}`, 'duplicate', x.other)))}
     ${sec('Thin notes', 'Fewer than 40 words (MOCs, inbox and journal left out): stubs and placeholders. Fill them in, merge them into a related note, or archive them.', all('thin').map(([s, x]) => row(s, x.path, `${x.words} word${x.words === 1 ? '' : 's'}`, 'thin')))}</div>`;
+  // the scan already decided: show its verdict ready to apply (merge the smaller note into the other one)
+  const csec = [...$('#v-health').querySelectorAll('.hsec')].find(x => x.querySelector('h2')?.textContent.startsWith('Could be combined'));
+  r.combine.pairs.forEach((x, i) => csec?.querySelectorAll('.hrow')[i]?.after(fixBox('duplicate',
+    {options: [`merge:${x.other}`, `absorb:${x.other}`, 'keep'], choice: `merge:${x.other}`, reason: x.reason})));
 }
 // Suggest on a health row: the local model picks from options the server lists (MOCs, existing notes, statuses, keep/archive)
+function fixBox(kind, r) {
+  const box = document.createElement('div'); box.className = 'sug';
+  box.innerHTML = r.options.length ? `<div>${r.choice ? '' : '<b>No clear fit.</b> '}${esc(r.reason)}</div>
+    <label><select>${r.options.map(o => `<option value="${esc(o)}"${o === r.choice ? ' selected' : ''}>${esc(FIXLABEL[kind](o))}</option>`).join('')}</select></label>
+    <div class="acts"><button class="btn p" data-act="accept">Apply</button><button class="btn" data-act="dismiss">Dismiss</button></div>`
+    : `<div>${esc(r.reason)}</div><div class="acts"><button class="btn" data-act="dismiss">Dismiss</button></div>`;
+  return box;
+}
+async function combineScan(b) {
+  b.disabled = true; const msg = $('#cscan-msg');
+  try {
+    const res = await fetch('/api/health/combine-scan', {method: 'POST', headers: {'X-Hjernefnutt': '1'}});
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.status);
+    const rd = res.body.getReader(), dec = new TextDecoder(); let buf = '', found = 0;
+    for (;;) {
+      const {value, done} = await rd.read(); if (done) break;
+      buf += dec.decode(value, {stream: true});
+      for (let i; (i = buf.indexOf('\n')) >= 0; buf = buf.slice(i + 1)) {
+        const ev = JSON.parse(buf.slice(0, i));
+        if (ev.pair) found++;
+        if (ev.total !== undefined) msg.textContent = `Checked ${ev.checked} of ${ev.total} pairs · ${found} to combine`;
+      }
+    }
+    loadHealth();
+  } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
+}
 const FIXLABEL = {orphan: o => `Link it from ${o}`, broken: o => `Point the link at [[${o}]]`, status: o => `status: ${o}`,
   stale: o => o === 'keep' ? 'Keep (mark as reviewed)' : 'Move to archive/',
   thin: o => o === 'keep' ? 'Keep (mark as reviewed)' : o === 'archive' ? 'Move to archive/' : `Merge into ${o.slice(6)}`,
@@ -1976,6 +2009,7 @@ $('#v-health').onclick = async e => {
     return;
   }
   if (sug) return;
+  if (b?.dataset.act === 'combine-scan') return combineScan(b);
   const h = e.target.closest('.hrow'); if (!h) return;
   if (!b) return openNote(h.dataset.side, h.dataset.path);
   if (h.nextElementSibling?.classList.contains('sug')) return;
@@ -1983,12 +2017,7 @@ $('#v-health').onclick = async e => {
   try {
     const {side, path, kind, target} = h.dataset;
     const r = await api('/api/health/suggest', json('POST', {side, path, kind, target}));
-    const box = document.createElement('div'); box.className = 'sug';
-    box.innerHTML = r.options.length ? `<div>${r.choice ? '' : '<b>No clear fit.</b> '}${esc(r.reason)}</div>
-      <label><select>${r.options.map(o => `<option value="${esc(o)}"${o === r.choice ? ' selected' : ''}>${esc(FIXLABEL[kind](o))}</option>`).join('')}</select></label>
-      <div class="acts"><button class="btn p" data-act="accept">Apply</button><button class="btn" data-act="dismiss">Dismiss</button></div>`
-      : `<div>${esc(r.reason)}</div><div class="acts"><button class="btn" data-act="dismiss">Dismiss</button></div>`;
-    h.after(box);
+    h.after(fixBox(kind, r));
   } catch (err) { toast(err.message, 'bad'); }
   b.disabled = false; b.textContent = 'Suggest';
 };

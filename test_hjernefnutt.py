@@ -487,3 +487,11 @@ def test_thin_duplicates_and_merge(tmp_path):
     v.write("res/c.md", f"# C\n\n{long} extra a\n\n```\ncode\n\nblock\n```\n\nnew line", "o")
     v.merge("res/c.md", "res/a.md", "o")
     assert v.read("res/a.md").endswith("## Merged from c\n\n```\ncode\n\nblock\n```\n\nnew line\n")  # only what a lacked
+
+
+def test_combine_candidates(tmp_path):
+    v = _plain_vault(tmp_path)
+    for r in ("res/a.md", "res/b.md", "res/topic-moc.md", "other/c.md", "res/seen.md"):
+        v.write(r, "---\nreviewed: 2026-01-01\n---\nx" if "seen" in r else "x", "o")
+    v.related = lambda rel, n=8: [{"path": p} for p in ("res/a.md", "res/b.md", "res/topic-moc.md", "other/c.md", "res/seen.md") if p != rel]
+    assert v.combine_candidates() == [("res/a.md", "res/b.md")]  # same folder only; MOCs and reviewed notes left out
