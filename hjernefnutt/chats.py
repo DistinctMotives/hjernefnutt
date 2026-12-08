@@ -38,7 +38,10 @@ class Chats:
         p = self._p(cid)
         with self.lock:
             old = json.loads(p.read_text()) if p.exists() else {"id": cid, "created": int(time.time()), "pinned": False}
-            msgs = [{"role": m["role"], "content": str(m.get("content", "")), "sources": m.get("sources") or []}
+            msgs = [{"role": m["role"], "content": str(m.get("content", "")), "sources": m.get("sources") or [],
+                     "proposals": [{"id": str(x.get("id", ""))[:40], "target": str(x.get("target", ""))[:300],
+                                    "status": str(x.get("status") or "")[:20]}
+                                   for x in (m.get("proposals") or []) if isinstance(x, dict)][:20]}
                     for m in data.get("messages", old.get("messages", [])) if m.get("role") in ("user", "assistant")]
             first = next((m["content"] for m in msgs if m["role"] == "user"), "New chat")
             c = {**old, "messages": msgs, "updated": int(time.time()),

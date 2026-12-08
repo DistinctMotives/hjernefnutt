@@ -522,6 +522,14 @@ def proposals():
     return chat.list_proposals(private, shared)
 
 
+@app.get("/api/proposals/{pid}")
+def proposal(pid: str):
+    """For the approval card in the chat: 404 once it was approved or rejected (e.g. in Proposals)."""
+    if not re.fullmatch(r"[\w-]{1,40}", pid):
+        raise HTTPException(400, "invalid proposal id")
+    return chat.get_proposal(private, shared, pid)
+
+
 @app.post("/api/proposals/{pid}/approve")
 def approve(pid: str):
     chat.approve(private, shared, pid)

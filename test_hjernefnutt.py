@@ -495,3 +495,11 @@ def test_combine_candidates(tmp_path):
         v.write(r, "---\nreviewed: 2026-01-01\n---\nx" if "seen" in r else "x", "o")
     v.related = lambda rel, n=8: [{"path": p} for p in ("res/a.md", "res/b.md", "res/topic-moc.md", "other/c.md", "res/seen.md") if p != rel]
     assert v.combine_candidates() == [("res/a.md", "res/b.md")]  # same folder only; MOCs and reviewed notes left out
+
+
+def test_chat_keeps_proposal_cards(tmp_path):
+    from hjernefnutt.chats import Chats
+    c = Chats(tmp_path / "chats")
+    c.save("abcdefgh-1", {"messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a",
+           "proposals": [{"id": "20261208-1-x", "target": "inbox/x.md", "status": "approved", "junk": 1}, "bad"]}]})
+    assert c.get("abcdefgh-1")["messages"][1]["proposals"] == [{"id": "20261208-1-x", "target": "inbox/x.md", "status": "approved"}]

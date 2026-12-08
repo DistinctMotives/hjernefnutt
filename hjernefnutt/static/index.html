@@ -228,6 +228,10 @@
   .msg.user:hover .qacts, .msg.user .qacts:focus-within { opacity:1; }
   @media (hover: none) { .msg.user .qacts { opacity:.6; } }
   .msg.tool { color:var(--mut); font:12.5px var(--mono); margin:4px 0; }
+  .pcard { margin:8px 0; padding:10px 14px; border:1px solid var(--line); border-left:3px solid var(--acc); border-radius:8px; font-size:13.5px; }
+  .pcard .ph { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; } .pcard .pst { margin-left:auto; }
+  .pcard .pbody:not(:empty) { margin-top:8px; display:grid; gap:8px; } .pcard pre.diff { max-height:360px; overflow:auto; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .pcard .acts { display:flex; gap:6px; } .pcard .acts .btn { padding:4px 10px; font-size:13px; }
   .srcs { color:var(--mut); font-size:13px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .srcs a { color:var(--acc); text-decoration:none; padding:2px 8px; border-radius:6px; background:var(--panel); border:1px solid var(--line); }
   .srcs a:hover { border-color:var(--acc); } .srcs a .n { color:var(--mut); margin-right:4px; }
@@ -1678,6 +1682,34 @@ function sourcesHtml(sources) {  // one chip per note, listing every [n] that po
   for (const s of sources) { const k = s.side + ':' + s.path; by.has(k) ? by.get(k).ns.push(s.n) : by.set(k, {...s, ns: [s.n]}); }
   return 'Sources:' + [...by.values()].map(s => `<a href="#" data-side="${esc(s.side)}" data-path="${esc(s.path)}" title="${esc(s.side + '/' + s.path)}"><span class="n">[${s.ns.join(',')}]</span>${s.side === 'private' ? I.lock + ' ' : ''}${esc(s.path.split('/').pop().replace(/\.md$/, ''))}</a>`).join('');
 }
+// a proposal the chat made, approved right here: the full text that would go to mcp is shown, because a prompt-injected
+// note could have steered the model into copying private text. Unanswered ones also wait in Proposals.
+const PSTATUS = {approved: '✓ Approved: written to mcp', rejected: '✗ Rejected', gone: 'No longer waiting: handled in Proposals'};
+const propHtml = x => `<div class="pcard" data-pid="${esc(x.id)}"><div class="ph">Proposal → <b>mcp/${esc(x.target)}</b>
+  <span class="pst mut">${esc(PSTATUS[x.status] || 'loading…')}</span></div><div class="pbody"></div></div>`;
+const propRef = id => history.flatMap(m => m.proposals || []).find(p => p.id === id);
+async function fillProposals(root = $('#log')) {
+  for (const c of root.querySelectorAll('.pcard:not([data-done])')) {
+    c.dataset.done = '1'; const x = propRef(c.dataset.pid) || {};
+    if (x.status) continue;
+    try {
+      const p = await api(`/api/proposals/${encodeURIComponent(c.dataset.pid)}`);
+      c.querySelector('.pst').textContent = 'waiting for you';
+      c.querySelector('.pbody').innerHTML = `${p.reason ? `<div class="mut">${esc(p.reason)}</div>` : ''}<pre class="diff">${diffHtml(p.diff)}</pre>
+        <div class="acts"><button class="btn p" data-pa="approve">Approve: write to mcp</button><button class="btn" data-pa="reject">Reject</button></div>`;
+    } catch (err) { c.querySelector('.pst').textContent = err.status === 404 ? PSTATUS.gone : err.message; }
+  }
+}
+$('#log').addEventListener('click', async e => {
+  const b = e.target.closest('.pcard [data-pa]'); if (!b) return;
+  const c = b.closest('.pcard'), act = b.dataset.pa; c.querySelectorAll('[data-pa]').forEach(x => x.disabled = true);
+  try {
+    await api(`/api/proposals/${encodeURIComponent(c.dataset.pid)}/${act}`, {method: 'POST'});
+    const x = propRef(c.dataset.pid); if (x) x.status = act === 'approve' ? 'approved' : 'rejected';
+    c.querySelector('.pst').textContent = PSTATUS[act === 'approve' ? 'approved' : 'rejected']; c.querySelector('.pbody').innerHTML = '';
+    refreshCounts(); if (act === 'approve') loadTree(); saveChat();
+  } catch (err) { toast(err.message, 'bad'); c.querySelectorAll('[data-pa]').forEach(x => x.disabled = false); }
+});
 function addMsg(cls, html) { const d = document.createElement('div'); d.className = 'msg ' + cls; d.innerHTML = html; $('#log').append(d); d.scrollIntoView({block: 'end'}); return d; }
 $('#clear').onclick = () => newChat();
 // ---------- saved chats: stored by the app (never in the mcp vault); archive = transcript in private/chats/ ----------
@@ -1694,8 +1726,11 @@ function renderChat() {
   $$('#log .msg, #log .srcs').forEach(x => x.remove());
   for (const m of history) {
     if (m.role === 'user') addMsg('user', userHtml(m.content, history.indexOf(m)));
-    else { addMsg('md', chatHtml(m.content, m.sources || []) + aacts(history.indexOf(m))); if (m.sources?.length) addMsg('srcs', sourcesHtml(m.sources)); }
+    else { addMsg('md', chatHtml(m.content, m.sources || []) + aacts(history.indexOf(m)));
+      if (m.proposals?.length) addMsg('pcards', m.proposals.map(propHtml).join(''));
+      if (m.sources?.length) addMsg('srcs', sourcesHtml(m.sources)); }
   }
+  fillProposals();
 }
 async function newChat() {
   chatId = null; history = []; renderChat(); showCtx(0);
@@ -1757,7 +1792,13 @@ $('#log').addEventListener('click', e => {
     {label: 'Propose to mcp/inbox…', run: async () => {
       if (!await ask({title: 'Propose this answer to mcp?', body: 'It goes to Proposals first: nothing reaches the mcp vault (or GitHub) until you approve it there. Links to private notes become plain text. Check the diff for anything private before you approve.', ok: 'Create proposal'})) return;
       const n = answerNote(i, 'mcp');
-      try { await api('/api/proposals', json('POST', {path: n.path, content: n.content, reason: 'Saved from chat'})); toast('Proposal created: review it in Proposals.'); refreshCounts(); }
+      try {
+        const {id} = await api('/api/proposals', json('POST', {path: n.path, content: n.content, reason: 'Saved from chat'}));
+        const x = {id, target: n.path}; (history[i].proposals ??= []).push(x);
+        const msg = b.closest('.msg'), grp = msg.nextElementSibling?.classList.contains('pcards') ? msg.nextElementSibling : null;
+        grp ? grp.insertAdjacentHTML('beforeend', propHtml(x)) : msg.insertAdjacentHTML('afterend', `<div class="msg pcards">${propHtml(x)}</div>`);
+        fillProposals(); refreshCounts(); saveChat();
+      }
       catch (err) { toast(err.message, 'bad'); }
     }}]);
 });
@@ -1832,7 +1873,7 @@ $('#chatform').onsubmit = async e => {
   history.push({role: 'user', content: q}); chatBusy = true;
   addMsg('user', userHtml(q, history.length - 1));
   const out = addMsg('md', '<span class="mut">thinking…</span>'), srcs = addMsg('srcs', '');
-  let answer = '', sources = [];
+  let answer = '', sources = [], proposals = [];
   try {
     const r = await fetch('/api/chat', {method: 'POST', headers: {...H, 'Content-Type': 'application/json'}, body: JSON.stringify({messages: history, model: $('#model').value || undefined, attach: mentionsIn(q)})});
     if (!r.ok) throw new Error(await r.text());
@@ -1844,13 +1885,14 @@ $('#chatform').onsubmit = async e => {
         const ev = JSON.parse(buf.slice(6, i)); buf = buf.slice(i + 2);
         if (ev.type === 'token') { answer += ev.text; out.innerHTML = chatHtml(answer, sources); }
         else if (ev.type === 'tool') out.insertAdjacentHTML('beforebegin', `<div class="msg tool">⚙ ${esc(ev.name)} ${esc(JSON.stringify(ev.args).slice(0, 160))}</div>`);
+        else if (ev.type === 'proposal') { proposals.push({id: ev.id, target: ev.target}); srcs.insertAdjacentHTML('beforebegin', `<div class="msg pcards">${propHtml(ev)}</div>`); refreshCounts(); }
         else if (ev.type === 'sources') { sources.push(...ev.items); srcs.innerHTML = sourcesHtml(sources); if (answer) out.innerHTML = chatHtml(answer, sources); }
         else if (ev.type === 'usage') showCtx(ev.prompt + ev.completion);
         else if (ev.type === 'error') out.innerHTML += `<p class="mut">⚠ ${esc(ev.message)}</p>`;
       }
     }
   } catch (e) { out.innerHTML = `<p class="mut">⚠ ${esc(e.message)}</p>`; }
-  history.push({role: 'assistant', content: answer, sources});
+  history.push({role: 'assistant', content: answer, sources, proposals}); fillProposals();
   if (answer) out.insertAdjacentHTML('beforeend', aacts(history.length - 1));
   chatBusy = false; saveChat(); refreshCounts();
 };

@@ -50,18 +50,20 @@ def propose(private: Vault, path: str, content: str, reason: str, shared: Vault)
     return pid
 
 
+def get_proposal(private: Vault, shared: Vault, pid: str) -> dict:
+    """One pending proposal with its diff against the mcp note. FileNotFoundError once approved or rejected."""
+    fm, body = _frontmatter(_proposal_file(private, pid).read_text())
+    try:
+        current = shared.read(fm["target"])
+    except FileNotFoundError:
+        current = ""
+    diff = "".join(difflib.unified_diff(current.splitlines(True), body.splitlines(True),
+                                        f"mcp/{fm['target']} (current)", "proposed"))
+    return {"id": pid, **fm, "diff": diff}
+
+
 def list_proposals(private: Vault, shared: Vault) -> list[dict]:
-    out = []
-    for p in sorted((private.root / "outbox").glob("*.md")):
-        fm, body = _frontmatter(p.read_text())
-        try:
-            current = shared.read(fm["target"])
-        except FileNotFoundError:
-            current = ""
-        diff = "".join(difflib.unified_diff(current.splitlines(True), body.splitlines(True),
-                                            f"mcp/{fm['target']} (current)", "proposed"))
-        out.append({"id": p.stem, **fm, "diff": diff})
-    return out
+    return [get_proposal(private, shared, p.stem) for p in sorted((private.root / "outbox").glob("*.md"))]
 
 
 def _proposal_file(private: Vault, pid: str):
@@ -215,6 +217,8 @@ async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str
             raise PathError("the chat can only write to inbox/ in the private vault")
         return rel
 
+    proposed: list[dict] = []  # proposals made in this turn: the page links each one for review
+
     def call_tool(name, args):
         if name == "search":
             new = numbered(vaults[args["side"]].search(args["query"], 8))
@@ -229,7 +233,8 @@ async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str
             return f"appended to private/{args['path']}", None
         if name == "propose_to_mcp":
             pid = propose(private, args["path"], args["content"], args.get("reason", ""), shared)
-            return f"proposal {pid} created; waiting for the user's approval in the Proposals tab", None
+            proposed.append({"id": pid, "target": shared.canon(args["path"])})
+            return f"proposal {pid} created; the user sees it right below your answer and approves or rejects it there", None
         return f"unknown tool {name}", None
 
     async with httpx.AsyncClient(base_url=base_url, timeout=httpx.Timeout(300, connect=10)) as client:
@@ -268,7 +273,10 @@ async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str
                 try:
                     args = json.loads(c["args"] or "{}")
                     yield _sse({"type": "tool", "name": c["name"], "args": args})
+                    n = len(proposed)
                     result, new_sources = await asyncio.to_thread(call_tool, c["name"], args)
+                    for x in proposed[n:]:
+                        yield _sse({"type": "proposal", **x})
                     if new_sources:
                         yield _sse({"type": "sources", "items": new_sources})
                 except Exception as e:  # tool errors go back to the model, not the user
