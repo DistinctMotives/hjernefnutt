@@ -223,8 +223,11 @@
 
   /* chat */
   .chat { max-width:860px; margin:0 auto; padding:28px 40px 120px; }
-  .msg { margin:18px 0; } .msg.user { color:var(--acc); white-space:pre-wrap; font-weight:500; position:relative; padding-right:34px; }
-  .msg.user { padding-right:64px; } .msg.user .qacts { position:absolute; right:0; top:-4px; display:flex; opacity:0; }
+  .msg { margin:18px 0; }
+  /* the question: a tinted card, so every question/answer pair reads as its own block */
+  .msg.user { white-space:pre-wrap; font:500 15.5px/1.55 var(--sans); color:var(--fg); position:relative; background:var(--sel);
+              border-left:3px solid var(--acc); border-radius:10px; padding:12px 72px 12px 16px; margin-top:40px; }
+  .msg.user .qacts { position:absolute; right:8px; top:8px; display:flex; opacity:0; }
   .msg.user:hover .qacts, .msg.user .qacts:focus-within { opacity:1; }
   @media (hover: none) { .msg.user .qacts { opacity:.6; } }
   .msg.tool { color:var(--mut); font:12.5px var(--mono); margin:4px 0; }
