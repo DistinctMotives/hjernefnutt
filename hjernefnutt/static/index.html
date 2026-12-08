@@ -113,7 +113,7 @@
   .page { max-width:1100px; margin:0 auto; padding:34px 40px 80px; }
   .page h1 { font:500 26px var(--sans); margin:0 0 4px; }
   .sub { color:var(--mut); margin-bottom:22px; }
-  .brain { font:15px/1.2 var(--mono); color:var(--acc); text-align:left; display:inline-block; margin:0 0 22px; text-shadow:0 0 12px rgb(138 180 248 / .35); }
+  .brain { font:22.5px/1.2 var(--mono); color:var(--acc); text-align:left; display:inline-block; margin:0 0 calc(22px + 1.2em); text-shadow:0 0 12px color-mix(in srgb, var(--acc) 35%, transparent); }
   .welcome { color:var(--mut); display:grid; place-items:center; height:100%; text-align:center; }
 
   /* rendered markdown */
@@ -312,15 +312,25 @@
     .mdbar { overflow-x:auto; flex-wrap:nowrap; scrollbar-width:none; }
     dialog { width:calc(100vw - 16px); margin-top:5vh; max-height:88vh; overflow:auto; }
     .setrow { flex-wrap:wrap; gap:10px; }
-    pre.brain { font-size:8.5px; }
+    pre.brain { font-size:12px; }
     .crow .r span:not(.badge) { display:none; }
   }
 
-  .pulse { color:#ff4f7b; animation:beat 2.4s ease-in-out infinite; }
-  @keyframes beat { 0%, 40%, 100% { text-shadow:0 0 4px rgb(255 79 123 / .25); opacity:.75; }
-                    10%, 28% { text-shadow:0 0 14px rgb(255 79 123 / .9), 0 0 28px rgb(255 79 123 / .5); opacity:1; }
-                    18% { text-shadow:0 0 6px rgb(255 79 123 / .4); opacity:.85; } }  /* lub-dub, then rest */
-  @media (prefers-reduced-motion: reduce) { .pulse { animation:none; opacity:1; } }
+  /* home: while the search index works a highlight sweeps across the brain */
+  pre.brain.busy { color:transparent; text-shadow:none; animation:shimmer 2.4s linear infinite; -webkit-background-clip:text; background-clip:text;
+    background-image:linear-gradient(100deg, var(--acc) 42%, var(--fg) 50%, var(--acc) 58%); background-size:300% 100%; }
+  @keyframes shimmer { from { background-position:100% 0; } to { background-position:0 0; } }
+  /* neurons firing: single characters light up at random moments (more often while indexing) */
+  /* a spark is red at its centre; rings around it light up a moment later, each fainter (r1…r4), then fade back */
+  pre.brain { --spark:#ff4f7b; } :root[data-theme=light] pre.brain { --spark:#e5345a; }
+  pre.brain span { transition:color 1.1s, text-shadow 1.1s; }
+  pre.brain span:is(.fire, .r1, .r2, .r3, .r4) { transition-duration:.12s; }
+  pre.brain span.fire { color:var(--spark); text-shadow:0 0 6px var(--spark), 0 0 14px color-mix(in srgb, var(--spark) 70%, transparent); }
+  pre.brain span.r1 { color:color-mix(in srgb, var(--spark) 75%, var(--acc)); text-shadow:0 0 5px color-mix(in srgb, var(--spark) 55%, transparent); }
+  pre.brain span.r2 { color:color-mix(in srgb, var(--spark) 50%, var(--acc)); text-shadow:0 0 4px color-mix(in srgb, var(--spark) 30%, transparent); }
+  pre.brain span.r3 { color:color-mix(in srgb, var(--spark) 30%, var(--acc)); }
+  pre.brain span.r4 { color:color-mix(in srgb, var(--spark) 15%, var(--acc)); }
+  @media (prefers-reduced-motion: reduce) { pre.brain.busy { animation:none; } }
 </style>
 <script id="prefs" type="application/json">{}</script>
 <script>  // theme before first paint: settings.theme is 'light' | 'dark' | missing (= follow the system)
@@ -379,10 +389,8 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
           `. (  ,-. | ,-.  ) .'
             `.`(   )|(   )'.'
               `.`-' | `-'.'
-                `.  |  .'<span class="pulse">     /\</span>
-  <span class="pulse">________________</span>`.|.'<span class="pulse">______/  \    ______</span>
-<span class="pulse">                                 \  /
-                                  \/</span></pre><form id="homeask" class="homeask"><input class="txt" placeholder="Ask your brain…" aria-label="Ask your brain" autocomplete="off"><button class="btn p">Ask</button></form>
+                `.  |  .'
+                  `.|.'</pre><form id="homeask" class="homeask"><input class="txt" placeholder="Ask your brain…" aria-label="Ask your brain" autocomplete="off"><button class="btn p">Ask</button></form>
       <p>Pick a note in the sidebar, or search with <b>Ctrl K</b> or <b>/</b>.</p></div></div>
       <div id="noteui" hidden style="display:contents">
         <div class="bar">
@@ -696,7 +704,12 @@ async function loadTree() {
 // folder colors, per browser like pins: {"mcp/resources/": "#3e63dd"}; a subfolder takes its nearest colored parent's color
 const FCOLORS = [['Red', '#e5484d'], ['Orange', '#f76b15'], ['Yellow', '#d6a100'], ['Green', '#30a46c'], ['Teal', '#12a594'], ['Blue', '#3e63dd'], ['Purple', '#8e4ec6'], ['Pink', '#d6409f']];
 let fcolors = JSON.parse(store.fcolors || '{}');
-const fcolor = id => { for (let k = id; k.includes('/'); k = k.replace(/[^/]*\/$/, '')) if (fcolors[k]) return fcolors[k]; };
+// no color picked on the folder or a parent → a stable "random" color from the folder's path; 'none' = deliberately uncolored
+const fcolor = id => {
+  for (let k = id; k.includes('/'); k = k.replace(/[^/]*\/$/, '')) if (fcolors[k]) return fcolors[k] === 'none' ? undefined : fcolors[k];
+  let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return FCOLORS[h % FCOLORS.length][1];
+};
 const setFcolor = (id, c) => { c ? fcolors[id] = c : delete fcolors[id]; store.fcolors = JSON.stringify(fcolors); loadTree(); };
 let pins = JSON.parse(store.pins || '[]');  // ["side:path", …]
 const pinKey = (side, path) => side + ':' + path, unpinKey = k => k.split(/:(.*)/s).slice(0, 2);
@@ -1079,8 +1092,10 @@ $('#tree').oncontextmenu = e => {
   const moveTo = np => np && np !== folder && doMove({side, path: folder, new_side: side, new_path: np, folder: true});
   menu(e, `${side}/${dir}`, [
     {label: 'New note here…', run: () => newNoteIn(side, dir)}, {label: 'Table view', run: () => openTable(side, folder)},
-    {label: 'Folder color…', run: () => menu(e, `Color for ${fname}/`, [...FCOLORS.map(([n, c]) => ({label: n + (fcolors[d.dataset.dir] === c ? ' ✓' : ''), dot: c, run: () => setFcolor(d.dataset.dir, c)})),
-      ...(fcolors[d.dataset.dir] ? ['-', {label: 'No color', run: () => setFcolor(d.dataset.dir, null)}] : [])])}, '-',
+    {label: 'Folder color…', run: () => { const id = d.dataset.dir, cur = fcolor(id);
+      menu(e, `Color for ${fname}/`, [...FCOLORS.map(([n, c]) => ({label: n + (cur === c ? ' ✓' : ''), dot: c, run: () => setFcolor(id, c)})), '-',
+        {label: 'No color' + (cur ? '' : ' ✓'), run: () => setFcolor(id, 'none')},
+        ...(fcolors[id] ? [{label: 'Default', run: () => setFcolor(id, null)}] : [])]); }}, '-',
     {label: 'Rename…', run: async () => { const n = (await ask({title: `Rename folder ${fname}`, body: '[[links]] to notes inside are updated.', ok: 'Rename', value: fname}))?.trim().replace(/\//g, ''); if (n) moveTo(parent + n); }},
     {label: 'Move to…', run: async () => { const n = await ask({title: `Move folder ${fname}`, body: 'Into which folder? Leave empty for the top of the vault.', ok: 'Move', value: parent.replace(/\/$/, '')});
       if (n !== null && n !== undefined) moveTo((n.trim().replace(/^\/+|\/+$/g, '') ? n.trim().replace(/^\/+|\/+$/g, '') + '/' : '') + fname); }},
@@ -1343,11 +1358,12 @@ async function pollIndex() {
     const r = await api('/api/index'), sides = Object.entries(r);
     const pending = sides.reduce((a, [, v]) => a + v.pending, 0), setup = sides.some(([, v]) => v.embedder === 'setting up');
     busy = pending > 0 || setup;
+    $('pre.brain').classList.toggle('busy', busy);
     $('#idx').hidden = !busy;
     $('#idx').textContent = setup ? 'Setting up semantic search…' : `Indexing ${pending} change${pending === 1 ? '' : 's'}…`;
     $('#idx-info').innerHTML = sides.map(([side, v]) => `<div>${side === 'private' ? I.lock + ' ' : ''}<b>${esc(side)}</b>
       <span class="mut">${v.notes} notes · ${v.chunks} chunks · semantic ${esc(v.embedder)} · ${v.pending ? `${v.pending} queued` : 'up to date'}</span></div>`).join('');
-  } catch { $('#idx').hidden = true; }
+  } catch { $('#idx').hidden = true; $('pre.brain').classList.remove('busy'); }
   idxTimer = setTimeout(pollIndex, busy ? 2000 : 10000);
 }
 $('#idx').onclick = () => $('#setbtn').click();
@@ -1943,6 +1959,30 @@ async function openClip(url = '') {
   };
   if (!url) $('#clip-url').focus();
 }
+// ---------- home: neurons firing in the brain ----------
+(() => {
+  const brain = $('pre.brain'), still = matchMedia('(prefers-reduced-motion: reduce)');
+  const pos = []; let row = 0, col = 0;  // one span per character, remembering its row and column
+  brain.innerHTML = [...brain.textContent].map(ch => {
+    if (ch === '\n') { row++; col = 0; return ch; }
+    col++; if (/\s/.test(ch)) return ch;
+    pos.push([row, col]); return `<span>${esc(ch)}</span>`; }).join('');
+  const cells = [...brain.querySelectorAll('span')], RING = ['fire', 'r1', 'r2', 'r3', 'r4'];
+  const flash = (el, cls) => { el.classList.add(cls); setTimeout(() => el.classList.remove(cls), 150); };
+  const fire = i => {  // ripple: ring d lights up d × 90 ms later; columns count half because characters are tall and narrow
+    const [r0, c0] = pos[i];
+    cells.forEach((el, j) => { const d = Math.round(Math.hypot(pos[j][0] - r0, (pos[j][1] - c0) * .5));
+      if (d < RING.length) setTimeout(() => flash(el, RING[d]), d * 90); });
+  };
+  (function tick() {
+    const busy = brain.classList.contains('busy');
+    if (!still.matches && !document.hidden && brain.offsetParent) {
+      fire(Math.floor(Math.random() * cells.length));
+      if (busy && Math.random() < .5) fire(Math.floor(Math.random() * cells.length));
+    }
+    setTimeout(tick, busy ? 120 + Math.random() * 380 : 400 + Math.random() * 1400);  // irregular on purpose: no beat
+  })();
+})();
 function route(start) {  // URL hash → view; on startup an empty hash means the start view, on Back it means the brain view
   const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
   if (c) return openChat(c[1]);
