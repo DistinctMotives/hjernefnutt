@@ -396,3 +396,65 @@ def test_clip_refuses_non_public_urls_and_builds_note():
     title, note = clip.to_note("https://ex.test/a", b"<html><head><title>Hi there</title></head><body><p>Body text</p></body></html>",
                                "text/html; charset=utf-8")
     assert title == "Hi there" and note.startswith("---\nsource: https://ex.test/a\n") and "# Hi there" in note and "Body text" in note
+
+
+def test_session_secret_logout_and_reserved_key_names(tmp_path):
+    from hjernefnutt.auth import ApiKeys, Sessions
+    s = Sessions("me", "correct horse battery", tmp_path / "pw.json", tmp_path / "secret.json")
+    c = s.issue()
+    assert (tmp_path / "secret.json").stat().st_mode & 0o777 == 0o600
+    assert Sessions("me", "correct horse battery", tmp_path / "pw.json", tmp_path / "secret.json").valid(c)  # survives a restart
+    s.revoke(c)
+    assert not s.valid(c) and not Sessions("me", "correct horse battery", tmp_path / "pw.json", tmp_path / "secret.json").valid(c)
+    assert not s.valid("²." + "0" * 64) and not s.valid("9" * 5000 + ".x")  # odd cookies: just invalid, no exception
+    with pytest.raises(ValueError):
+        ApiKeys(tmp_path / "keys.json", "x" * 30).create("MCP_TOKEN")
+
+
+def test_hostile_vault_content(tmp_path):
+    import time
+    from hjernefnutt.vault import _frontmatter
+    v = _plain_vault(tmp_path)
+    (tmp_path / "secret.md").write_text("outside the vault")
+    v.root.mkdir(parents=True, exist_ok=True)
+    (v.root / "leak.md").symlink_to(tmp_path / "secret.md")  # as if pulled from the shared repo
+    (v.root / "dangling.md").symlink_to(tmp_path / "nope.md")
+    v.write("a.md", "# A\n", "scout")
+    assert [v.rel(p) for p in v.notes()] == ["a.md"] and v.tags() == []
+    bomb = "---\na: &a [x,x,x,x,x,x,x,x,x]\nb: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a]\ntags: [*b]\n---\nbody"
+    assert _frontmatter(bomb)[0] == {}  # aliases refused, not expanded
+    v.write("brackets.md", "[" * 200_000 + "\n", "scout")
+    t = time.monotonic(); v.backlinks("a.md"); v.unlinked(["a"], "a", "a.md")
+    assert time.monotonic() - t < 2  # no quadratic link regex
+    with pytest.raises(PathError):
+        v.write("x\nChanged-by: a.md\towner (web UI)\nq.md", "forged trailer", "scout")
+    with pytest.raises(PathError):
+        v.write("big.md", "x" * (3 * 1024 * 1024), "scout")
+    v.write("./b/../c.md", "c", "scout")
+    assert "c.md" in v.authors and v.canon("./channels/../channels/g.md") == "channels/g.md"
+    with pytest.raises(ValueError):
+        mcp_server._author("scout\nChanged-by: x")
+
+
+def test_clip_rejects_tricky_ipv6():
+    from hjernefnutt import clip
+    for a in ("64:ff9b::a00:1", "::ffff:127.0.0.1", "::127.0.0.1", "2002:7f00:1::1"):
+        assert not clip._public(a), a
+    assert clip._public("8.8.8.8") and clip._public("2606:4700:4700::1111")
+
+
+def test_clip_saves_images_locally(tmp_path, monkeypatch):
+    from hjernefnutt import clip
+    v = _plain_vault(tmp_path)
+    v.root.mkdir(parents=True, exist_ok=True)
+    got = []
+    def fake_fetch(url, max_bytes=0):
+        got.append(url)
+        if "bad" in url:
+            raise ValueError("not public")
+        return url, b"\x89PNG", "image/png"
+    monkeypatch.setattr(clip, "fetch", fake_fetch)
+    out = clip.save_images("![a](/img/cat.png) ![b](https://cdn.test/dog.png) ![c](https://bad.test/x.png) ![a](/img/cat.png)",
+                           "https://ex.test/page", v)
+    assert got == ["https://ex.test/img/cat.png", "https://cdn.test/dog.png", "https://bad.test/x.png"]  # resolved, fetched once each
+    assert out.count("](attachments/") == 3 and "](https://bad.test/x.png)" in out

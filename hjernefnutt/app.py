@@ -41,7 +41,8 @@ shared = Vault(prefix + "shared", env.get("SHARED_VAULT", "/vault/shared"), meil
 private = Vault(prefix + "private", env.get("PRIVATE_VAULT", "/vault/private"), meili, files / "private", skip_dirs=("outbox",), side="private")
 vaults = {"mcp": shared, "private": private}
 OWNER = "owner (web UI)"
-sessions = Sessions(OWNER_USERNAME, OWNER_PASSWORD, Path(env.get("PASSWORD_FILE", files / "owner-password.json")))
+sessions = Sessions(OWNER_USERNAME, OWNER_PASSWORD, Path(env.get("PASSWORD_FILE", files / "owner-password.json")),
+                    files / "session-secret.json")
 chats_store = Chats(files / "chats")  # saved conversations; never in the mcp vault
 keys = ApiKeys(Path(env.get("KEYS_FILE", files / "api-keys.json")), MCP_TOKEN)
 COOKIE = "hf_session"
@@ -88,12 +89,14 @@ async def auth(request: Request, call_next):
     if path in PUBLIC:
         return await call_next(request)
     ok = sessions.valid(request.cookies.get(COOKIE))
-    if not ok and h.startswith("Basic "):  # scripts/curl; never challenged, so browsers don't pop up a dialog
+    if not ok and h.startswith("Basic ") and not sessions.locked():  # scripts/curl; never challenged (no browser dialog)
         try:
             u, _, pw = base64.b64decode(h.removeprefix("Basic ")).decode().partition(":")
-            ok = not sessions.locked() and sessions.check_login(u, pw)
+            ok = await asyncio.to_thread(sessions.check_login, u, pw)  # scrypt: keep it off the event loop
         except ValueError:
             pass
+        if not ok:
+            sessions.failed()  # counts toward the same lockout as the login form
     if not ok:
         if path.startswith(("/api/", "/files/")):
             return JSONResponse({"error": "login required"}, 401)
@@ -105,8 +108,16 @@ async def auth(request: Request, call_next):
 
 
 # Everything the page runs is served from here (static/vendor, built by vendor-build/). The CSP makes the browser refuse
-# any script, fetch or form post to another origin, so a compromised library or injected note can't ship notes elsewhere.
-CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
+# scripts that aren't ours (inline ones only by hash), and any fetch, form post or image to another origin, so an injected
+# note can't ship notes elsewhere. Remote images in notes therefore don't load; the clipper saves a page's images locally.
+def _script_hashes() -> str:
+    import hashlib
+    static = Path(__file__).parent / "static"
+    return " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(m.encode()).digest()).decode()}'"
+                    for f in ("index.html", "login.html") for m in re.findall(r"<script>(.*?)</script>", (static / f).read_text(), re.S))
+
+
+CSP = (f"default-src 'self'; script-src 'self' {_script_hashes()}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
 
 
@@ -147,7 +158,7 @@ def login(request: Request, username: str = Form(""), password: str = Form("")):
         return RedirectResponse("/login?e=locked", 303)
     if not sessions.check_login(username, password):
         sessions.failed()
-        log.warning("failed login for %r from %s", username[:40], request.client.host if request.client else "?")
+        log.warning("failed login from %s", request.client.host if request.client else "?")  # no username: could be a mistyped password
         return RedirectResponse("/login?e=bad", 303)
     r = RedirectResponse("/", 303)
     return _with_session(r, request)
@@ -175,7 +186,8 @@ def change_password(body: PasswordIn, request: Request):
 
 
 @app.post("/api/logout")
-def logout():
+def logout(request: Request):
+    sessions.revoke(request.cookies.get(COOKIE))
     r = JSONResponse({"ok": True})
     r.delete_cookie(COOKIE)
     return r
@@ -450,9 +462,14 @@ def recent(n: int = 30):
     return sorted(shared.recent(n) + private.recent(n), key=lambda r: r["mtime"], reverse=True)[:n]
 
 
+MAX_UPLOAD = 100 * 1024 * 1024
+
+
 @app.post("/api/upload/{side}")
 async def upload(side: str, file: UploadFile):
-    data = await file.read()
+    data = await file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, f"file is larger than {MAX_UPLOAD // 1024 // 1024} MB")
     path = await asyncio.to_thread(vault(side).add_file, file.filename or "", data)
     return {"path": path}
 
@@ -594,7 +611,8 @@ class MentionIn(BaseModel):
 
 @app.post("/api/link-mention")
 def link_mention(body: MentionIn):
-    if body.target_side == "private" and body.side != "private":
+    # the server decides, not the client: an mcp note may only link to notes that exist in the mcp vault
+    if body.side != "private" and not any(link_key(shared.rel(p)) == link_key(body.target) for p in shared.notes()):
         raise HTTPException(400, "a private note can't be linked from the mcp vault")
     vault(body.side).link_mention(body.path, body.line, body.term, Path(body.target).stem, OWNER)
     return {"ok": True}
@@ -602,7 +620,7 @@ def link_mention(body: MentionIn):
 
 @app.post("/api/attachment/{side}")
 async def upload_attachment(side: str, file: UploadFile):
-    data = await file.read()
+    data = await file.read(16 * 1024 * 1024)  # add_attachment refuses anything over 15 MB
     return {"path": vault(side).add_attachment(file.filename or "image.png", data)}
 
 

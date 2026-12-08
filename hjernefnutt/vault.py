@@ -39,16 +39,16 @@ class ConflictError(Exception):
 
 TASK = re.compile(r"^\s*[-*+] \[ \] (.+)$")
 OPEN_ITEMS = re.compile(r"open items|todo|to do|next steps", re.I)
-WIKILINK = re.compile(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]")
+WIKILINK = re.compile(r"\[\[([^\[\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]")
 
 
 CHANNELS = "channels/"  # append-only conversation notes
 # a channel message starts with a line "**author** · <ISO time>"; text that looks like one would fake a new message
-MSG_HEADER = re.compile(r"^(\s*)(\*\*[^\n]*\*\*\s*·)", re.M)
+MSG_HEADER = re.compile(r"^([ \t]*)(\*\*[^\n]*\*\*\s*·)", re.M)
 
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}  # no svg: it can run script
 
-LINK_PARTS = re.compile(r"(!?\[\[)([^\]|#\n]+)((?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\])")
+LINK_PARTS = re.compile(r"(!?\[\[)([^\[\]|#\n]+)((?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\])")
 
 
 def link_key(target: str) -> str:
@@ -62,12 +62,21 @@ def _commit(c: str) -> str:
     return c
 
 
+class _NoAliases(yaml.SafeLoader):
+    def fetch_alias(self):
+        raise yaml.YAMLError("YAML aliases are not allowed")
+
+
+MAX_NOTE = 2 * 1024 * 1024  # bytes; bigger notes are refused (memory, git and index)
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
 def _frontmatter(text: str) -> tuple[dict, str]:
     if text.startswith("---\n"):
         end = text.find("\n---", 4)
         if end != -1:
             try:
-                fm = yaml.safe_load(text[4:end]) or {}
+                fm = yaml.load(text[4:end], Loader=_NoAliases) or {}
             except yaml.YAMLError:
                 fm = {}
             return (fm if isinstance(fm, dict) else {}), text[end + 4 :].lstrip("\n")
@@ -122,9 +131,13 @@ class Vault:
         self.semantic = True
         self.last_task: int | None = None
         self.settings_task: int | None = None
+        if (self.root / ".git").exists():  # pulled symlinks become plain files: a link can't point out of the vault
+            subprocess.run(["git", "-C", str(self.root), "config", "core.symlinks", "false"], capture_output=True)
 
     # ---------- paths ----------
     def safe_path(self, rel: str) -> Path:
+        if CONTROL.search(rel):
+            raise PathError(f"invalid note path: {rel!r}")
         p = (self.root / rel.lstrip("/")).resolve()
         if not p.is_relative_to(self.root) or p.suffix != ".md" or any(
             part.startswith(".") for part in p.relative_to(self.root).parts
@@ -135,10 +148,18 @@ class Vault:
     def rel(self, p: Path) -> str:
         return p.relative_to(self.root).as_posix()
 
+    def canon(self, rel: str) -> str:
+        """The one spelling of a note path ("./a/../b.md" -> "b.md"), so checks and attribution can't be sidestepped."""
+        return self.rel(self.safe_path(rel))
+
+    def inside(self, p: Path) -> bool:
+        """A real file in this vault: a symlink (e.g. committed to the shared repo) could point at private notes or keys."""
+        return not p.is_symlink() and p.resolve().is_relative_to(self.root)
+
     def notes(self):
         for p in self.root.rglob("*.md"):
             parts = p.relative_to(self.root).parts
-            if not any(x.startswith(".") for x in parts) and parts[0] not in self.skip_dirs:
+            if not any(x.startswith(".") for x in parts) and parts[0] not in self.skip_dirs and self.inside(p):
                 yield p
 
     # ---------- index ----------
@@ -238,7 +259,7 @@ class Vault:
                 p = Path(p)
                 try:
                     rel = self.rel(p)
-                    if rel.split("/")[0] in self.skip_dirs:
+                    if rel.split("/")[0] in self.skip_dirs or (p.exists() and not self.inside(p)):
                         continue
                     if change == Change.deleted or not p.exists():
                         await asyncio.to_thread(self.unindex, rel)
@@ -280,6 +301,9 @@ class Vault:
 
     def write(self, rel: str, content: str, author: str, base_revision: str | None = None):
         p = self.safe_path(rel)
+        rel = self.rel(p)
+        if len(content.encode()) > MAX_NOTE:
+            raise PathError(f"note is larger than {MAX_NOTE // 1024 // 1024} MB")
         with self.lock:
             if base_revision is not None:
                 current = self.revision(p.read_text() if p.exists() else None)
@@ -293,6 +317,7 @@ class Vault:
 
     def append(self, rel: str, text: str, author: str):
         p = self.safe_path(rel)
+        rel = self.rel(p)
         with self.lock:  # serialise concurrent appends
             old = p.read_text() if p.exists() else ""
             sep = "" if not old or old.endswith("\n") else "\n"
@@ -300,7 +325,8 @@ class Vault:
 
     def post(self, rel: str, text: str, author: str) -> str:
         """Append one message to a channel note, headed with author and time. Returns the new revision."""
-        if not rel.lstrip("/").startswith(CHANNELS):
+        rel = self.canon(rel)
+        if not rel.startswith(CHANNELS):
             raise PathError(f"{rel} is not a channel ({CHANNELS}<name>.md)")
         if not text.strip():
             raise PathError("empty message")
@@ -329,6 +355,7 @@ class Vault:
 
     def update_properties(self, rel: str, set_: dict, unset: list[str], author: str, base_revision: str | None = None):
         p = self.safe_path(rel)
+        rel = self.rel(p)
         with self.lock:
             text = p.read_text() if p.exists() else None
             if text is None:
@@ -343,6 +370,7 @@ class Vault:
 
     def delete(self, rel: str, author: str):
         p = self.safe_path(rel)
+        rel = self.rel(p)
         with self.lock:
             p.unlink()
             self.authors.setdefault(rel, set()).add(author)
@@ -351,6 +379,7 @@ class Vault:
     def move(self, rel: str, new_rel: str, author: str, update_links: bool = True) -> list[str]:
         """Rename/move a note inside this vault. Rewrites [[links]] to it; returns the notes whose links changed."""
         src, dst = self.safe_path(rel), self.safe_path(new_rel)
+        rel, new_rel = self.rel(src), self.rel(dst)
         if src == dst:
             return []
         with self.lock:
@@ -574,7 +603,7 @@ class Vault:
                     fence = not fence
                 if fence or i <= fm_lines or line.startswith("#"):
                     continue
-                clean = re.sub(r"\[\[.*?\]\]|`[^`]*`|\[[^\]]*\]\([^)]*\)|https?://\S+", lambda m: " " * len(m.group(0)), line)
+                clean = re.sub(r"\[\[[^\[\]\n]*\]\]|`[^`]*`|\[[^\[\]\n]*\]\([^)\n]*\)|https?://\S+", lambda m: " " * len(m.group(0)), line)
                 if m := pat.search(clean):
                     out.append({"side": self.side, "path": rel, "line": i, "term": m.group(1), "context": line.strip()[:200]})
                     break
@@ -588,7 +617,7 @@ class Vault:
             if not 1 <= line <= len(lines):
                 raise ValueError("that line no longer exists")
             l = lines[line - 1]
-            clean = re.sub(r"\[\[.*?\]\]|`[^`]*`|\[[^\]]*\]\([^)]*\)|https?://\S+", lambda m: " " * len(m.group(0)), l)
+            clean = re.sub(r"\[\[[^\[\]\n]*\]\]|`[^`]*`|\[[^\[\]\n]*\]\([^)\n]*\)|https?://\S+", lambda m: " " * len(m.group(0)), l)
             m = re.compile(r"(?<![\w\[/-])" + re.escape(term) + r"(?![\w\]-])", re.I).search(clean)
             if not m:
                 raise ValueError("the mention is no longer on that line; reload")
@@ -609,6 +638,8 @@ class Vault:
         d = self.root / "attachments"
         with self.lock:
             d.mkdir(exist_ok=True)
+            if not self.inside(d):
+                raise PathError("attachments/ is a link out of the vault")
             (d / name).write_bytes(data)
             self.authors.setdefault(f"attachments/{name}", set()).add("owner (web UI)")
         return f"attachments/{name}"
@@ -626,14 +657,18 @@ class Vault:
 
     # ---------- documents ----------
     def add_file(self, filename: str, data: bytes) -> str:
-        from markitdown import MarkItDown
+        from markitdown import MarkItDown, MarkItDownException
         name = Path(filename).name
         if not name or name.startswith("."):
             raise PathError("invalid filename")
         self.files_dir.mkdir(parents=True, exist_ok=True)
         dest = self.files_dir / name
         dest.write_bytes(data)
-        text = MarkItDown().convert(str(dest)).text_content
+        try:
+            text = MarkItDown().convert(str(dest)).text_content
+        except MarkItDownException:
+            dest.unlink()
+            raise PathError(f"can't read {name}: supported are PDF, Word, PowerPoint, Excel, HTML and text files") from None
         (self.files_dir / (name + ".txt")).write_text(text)
         self.index_text(f"files/{name}", text, source="file")
         return f"files/{name}"

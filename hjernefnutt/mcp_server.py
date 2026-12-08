@@ -7,7 +7,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from .vault import CHANNELS, ConflictError, Vault
+from .vault import CHANNELS, CONTROL, ConflictError, Vault
 
 RULES = """This is the user's shared second brain: plain Markdown with Obsidian [[wikilinks]].
 Conventions:
@@ -29,7 +29,7 @@ def _no_channel(path: str):
 def _author(author: str) -> str:
     """Agents name themselves, but may not pose as the owner: "owner…" is shown as "you" and hidden from Changes."""
     a = author.strip()
-    if not a or a.lower().startswith("owner") or "hjernefnutt-chat" in a.lower():
+    if not a or len(a) > 60 or CONTROL.search(a) or a.lower().startswith("owner") or "hjernefnutt-chat" in a.lower():
         raise ValueError(f"author {author!r} is reserved or empty; use your own name, e.g. coder or scout")
     return a
 
@@ -100,6 +100,7 @@ def build(shared: Vault) -> MCPServer:
         - Existing note: you MUST first call read_note and pass its revision as base_revision;
           if someone changed it meanwhile you get a conflict and must re-read and merge.
         Prefer append_note for journal/inbox lines and update_properties for frontmatter-only changes."""
+        path = shared.canon(path)
         _no_channel(path)
         p = shared.safe_path(path)
         if p.exists() and base_revision is None:
@@ -113,7 +114,8 @@ def build(shared: Vault) -> MCPServer:
         """Append text to a note, creating it if missing. Use for journal/YYYY-MM-DD.md and inbox/ capture.
         For a new journal file, start the text with the frontmatter (created, tags: [journal]) and '# YYYY-MM-DD'.
         In channels/<name>.md each append becomes a message headed with your author name and the time."""
-        if path.lstrip("/").startswith(CHANNELS):
+        path = shared.canon(path)
+        if path.startswith(CHANNELS):
             return f"posted to {path} (revision {shared.post(path, text, _who(ctx, author))})"
         shared.append(path, text, _who(ctx, author))
         return f"appended to {path} (revision {shared.revision(shared.read(path))})"
@@ -122,6 +124,7 @@ def build(shared: Vault) -> MCPServer:
     def update_properties(path: str, ctx: Context, author: str = "", set: dict | None = None, unset: list[str] | None = None,
                           base_revision: str | None = None) -> str:
         """Set or remove frontmatter keys (e.g. tags, status) without rewriting the note body."""
+        path = shared.canon(path)
         _no_channel(path)
         shared.update_properties(path, set or {}, unset or [], _who(ctx, author), base_revision)
         return f"updated properties of {path}"
@@ -130,6 +133,7 @@ def build(shared: Vault) -> MCPServer:
     def move_note(path: str, new_path: str, ctx: Context, author: str = "") -> dict:
         """Rename or move a note (e.g. triage inbox/x.md → resources/x.md, or retire it to archive/).
         [[links]] to it in other notes are updated. Fails if new_path exists. Use this instead of deleting."""
+        path, new_path = shared.canon(path), shared.canon(new_path)
         _no_channel(path); _no_channel(new_path)
         changed = shared.move(path, new_path, _who(ctx, author))
         return {"moved": f"{path} → {new_path}", "links_updated_in": changed}

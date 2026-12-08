@@ -575,7 +575,7 @@ function resolve(target, side) {
 }
 function linkify(md, side) {
   return md.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, i) => i % 2 ? part :
-    part.replace(/!?\[\[([^\]|#\n]*)(#[^\]|\n]*)?(?:\|([^\]\n]*))?\]\]/g, (all, target, h, alias) => {
+    part.replace(/!?\[\[([^\[\]|#\n]*)(#[^\]|\n]*)?(?:\|([^\]\n]*))?\]\]/g, (all, target, h, alias) => {
       if (!target.trim()) return h ? `<a href="#" class="wl" data-heading="${esc(h.slice(1))}">${esc(alias || h.slice(1))}</a>` : all;  // [[#Heading]] in this note
       if (all[0] === '!' && /\.(png|jpe?g|gif|webp)$/i.test(target.trim()))  // ![[image.png]]: from the vault (attachments/)
         return `<img src="/api/attachment/${esc(side)}/${encodeURIComponent(target.trim())}" alt="${esc(alias || target.trim())}" loading="lazy">`;
@@ -585,6 +585,9 @@ function linkify(md, side) {
         data-target="${esc(target.trim())}"${h ? ` data-heading="${esc(h.slice(1))}"` : ''}>${esc(alias || target.trim() + (h || ''))}</a><span class="br">]]</span>`;
     })).join('');
 }
+// Note HTML is untrusted (agents, clipped pages). Beyond DOMPurify's defaults: ids/names get a "user-content-" prefix so a
+// note can't stand in for #ask, #askdlg & co., and no forms, buttons or style (CSS can read attributes and send them out).
+const clean = h => DOMPurify.sanitize(h, {SANITIZE_NAMED_PROPS: true, FORBID_TAGS: ['style', 'form', 'button', 'select', 'textarea', 'dialog'], FORBID_ATTR: ['style', 'srcset', 'poster']});
 function render(md, side) {
   const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
   const props = m ? `<dl class="props">${m[1].split('\n').filter(l => l.trim()).map(l => {
@@ -592,7 +595,9 @@ function render(md, side) {
     const k = l.slice(0, i).trim(), val = ['tags', 'aliases'].includes(k) && v ? v.split(',').map(x => `<span class="chip">${k === 'tags' ? '#' : ''}${esc(x.trim())}</span>`).join('') : esc(v);
     return i > 0 ? `<div><dt>${esc(k)}</dt><dd>${val}</dd></div>` : `<div><dt></dt><dd>${esc(l)}</dd></div>`; }).join('')}</dl>` : '';
   const t = document.createElement('template');
-  t.innerHTML = DOMPurify.sanitize(marked.parse(linkify(m ? md.slice(m[0].length) : md, side)));
+  t.innerHTML = clean(marked.parse(linkify(m ? md.slice(m[0].length) : md, side)));
+  if (side !== 'private')  // an mcp note (or chat answer) never pulls private text into the page via ![[embed]]
+    for (const d of t.content.querySelectorAll('.embed[data-side]:not([data-side="mcp"])')) d.replaceWith(d.textContent);
   for (const bq of t.content.querySelectorAll('blockquote')) {  // > [!tip] Title → callout
     const p = bq.firstElementChild, mm = p?.tagName === 'P' && p.innerHTML.match(/^\[!(\w+)\][+-]?\s*([^\n<]*)(?:\n|<br>)?/);
     if (!mm) continue;
@@ -1050,10 +1055,10 @@ function menu(e, title, items) {
 const closeMenu = () => { $('#ctx').hidden = true; };
 // header "Review" menu: the views that collect things waiting for you; its badge = changes + inbox + proposals (tasks only in the menu)
 const REVIEW = [['changes', 'Changes by agents', 'ccount'], ['inbox', 'Inbox', 'icount'], ['proposals', 'Proposals', 'pcount'],
-  ['tasks', 'Open tasks', 'tcount'], ['health', 'Brain health'], ['docs', 'Documents']];
+  ['tasks', 'Open tasks', 'tcount'], ['health', 'Brain health'], ['docs', 'Documents'], ['clip', 'Clip a web page…']];
 $('#review').onclick = e => { const b = e.currentTarget.getBoundingClientRect();
   menu({preventDefault() {}, clientX: b.right - 220, clientY: b.bottom + 4, target: e.currentTarget}, 'Review',
-    REVIEW.map(([v, label, c]) => ({label: label + (c && $('#' + c).textContent ? ` (${$('#' + c).textContent})` : ''), run: () => show(v)}))); };
+    REVIEW.map(([v, label, c]) => ({label: label + (c && $('#' + c).textContent ? ` (${$('#' + c).textContent})` : ''), run: () => v === 'clip' ? openClip() : show(v)}))); };
 new MutationObserver(() => $('#rcount').textContent = ['ccount', 'icount', 'pcount'].reduce((n, c) => n + (+$('#' + c).textContent || 0), 0) || '')
   .observe($('#review > [hidden]'), {subtree: true, childList: true, characterData: true});
 document.addEventListener('mousedown', e => { if (!e.target.closest('#ctx')) closeMenu(); });
@@ -1493,7 +1498,7 @@ async function loadTasks() {
   const r = await api('/api/tasks'), n = r.reduce((a, t) => a + t.items.length, 0);
   taskRows = r.flatMap(t => t.items.map(i => ({...i, side: t.side, path: t.path, done: false}))); setTaskCount(n);
   let k = 0;
-  const md = (x, side) => DOMPurify.sanitize(marked.parseInline(linkify(x, side)));
+  const md = (x, side) => clean(marked.parseInline(linkify(x, side)));
   $('#v-tasks').innerHTML = `<div class="page"><h1>Tasks</h1>
     <div class="sub">${n} open item${n === 1 ? '' : 's'} in ${r.length} note${r.length === 1 ? '' : 's'} · unchecked boxes, plus bullets under "Open items" / "TODO" / "Next steps" headings · archive and channels left out</div>
     ${r.map(t => { const [dir, name] = split(t.path);
@@ -1552,7 +1557,7 @@ async function loadGraph() {
     .graphData({nodes: keep.map(n => ({...n})), links: links.map(l => ({...l}))})
     .nodeVal(n => 1 + n.deg).nodeRelSize(3).linkColor(() => c('--line2')).linkWidth(1)
     .nodeColor(n => n.id === cur ? c('--acc') : n.side === 'private' ? c('--warn') : c('--mut'))
-    .nodeLabel(n => `${n.side}/${n.path}`).onNodeClick(n => openNote(n.side, n.path))
+    .nodeLabel(n => esc(`${n.side}/${n.path}`)).onNodeClick(n => openNote(n.side, n.path))
     .nodeCanvasObjectMode(() => 'after').nodeCanvasObject((n, ctx, scale) => {
       if (scale < 1.4 && n.id !== cur && n.deg < 6) return;  // labels appear as you zoom in
       ctx.font = `${12 / scale}px ${c('--sans')}`; ctx.textAlign = 'center'; ctx.fillStyle = n.id === cur ? c('--fg') : c('--mut');
@@ -1723,7 +1728,9 @@ function answerNote(i, side) {
   const title = q.replace(/\s+/g, ' ').replace(/@(\S+)/g, '$1').trim().slice(0, 80);
   const slug = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'chat-answer';
   const refs = [...new Set((a.sources || []).filter(x => side === 'private' || x.side === 'mcp').map(x => `[[${x.path.replace(/\.md$/, '')}]]`))];
-  return {path: `inbox/${today()}-${slug}.md`, content: newNoteText(title, '[chat]') + a.content.trim() + '\n' + (refs.length ? `\nSources: ${refs.join(', ')}\n` : '')};
+  const body = side === 'private' ? a.content : a.content.replace(/\[\[([^\[\]|#\n]+)(#[^\]|\n]*)?(?:\|([^\]\n]*))?\]\]/g,
+    (all, t, h, alias) => resolve(t, 'mcp')?.side === 'mcp' ? all : (alias || t.trim()));  // private (or unknown) links → plain text
+  return {path: `inbox/${today()}-${slug}.md`, content: newNoteText(title, '[chat]') + body.trim() + '\n' + (refs.length ? `\nSources: ${refs.join(', ')}\n` : '')};
 }
 $('#log').addEventListener('click', e => {
   const b = e.target.closest('[data-save]'); if (!b) return;
@@ -1738,7 +1745,7 @@ $('#log').addEventListener('click', e => {
       }
     }},
     {label: 'Propose to mcp/inbox…', run: async () => {
-      if (!await ask({title: 'Propose this answer to mcp?', body: 'It goes to Proposals first: nothing reaches the mcp vault (or GitHub) until you approve it there. Links to private notes are left out.', ok: 'Create proposal'})) return;
+      if (!await ask({title: 'Propose this answer to mcp?', body: 'It goes to Proposals first: nothing reaches the mcp vault (or GitHub) until you approve it there. Links to private notes become plain text. Check the diff for anything private before you approve.', ok: 'Create proposal'})) return;
       const n = answerNote(i, 'mcp');
       try { await api('/api/proposals', json('POST', {path: n.path, content: n.content, reason: 'Saved from chat'})); toast('Proposal created: review it in Proposals.'); refreshCounts(); }
       catch (err) { toast(err.message, 'bad'); }

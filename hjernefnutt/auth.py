@@ -15,17 +15,37 @@ def _scrypt(password: str, salt: bytes) -> bytes:
     return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
 
 
-class Sessions:
-    """Owner login. Stateless cookie "<expiry>.<hmac>"; the key derives from the password, so changing it logs every
-    browser out. The password starts as OWNER_PASSWORD from the env; once changed in the UI, an scrypt hash in
-    `path` overrides the env value."""
+def _write_private(path: Path, data: dict):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.touch(mode=0o600)
+    tmp.chmod(0o600)
+    tmp.write_text(json.dumps(data))
+    tmp.replace(path)
 
-    def __init__(self, username: str, password: str, path: Path | None = None):
-        self.username, self.password, self.path = username, password, path
+
+class Sessions:
+    """Owner login. Cookie "<expiry>.<hmac>", signed with a random secret kept in `secret_path` (never derived from the
+    password, so a stolen cookie can't be cracked for it). Logging out revokes that cookie; changing the password makes
+    a new secret, which logs every browser out. The password starts as OWNER_PASSWORD from the env; once changed in the
+    UI, an scrypt hash in `path` overrides the env value."""
+
+    def __init__(self, username: str, password: str, path: Path | None = None, secret_path: Path | None = None):
+        self.username, self.password, self.path, self.secret_path = username, password, path, secret_path
         self.stored = json.loads(path.read_text()) if path and path.exists() else None
-        secret = bytes.fromhex(self.stored["hash"]) if self.stored else password.encode()
-        self.key = hashlib.sha256(b"hjernefnutt-session\0" + secret).digest()
+        self.lock = threading.Lock()
+        st = json.loads(secret_path.read_text()) if secret_path and secret_path.exists() else {}
+        self.key = bytes.fromhex(st["secret"]) if st.get("secret") else secrets.token_bytes(32)
+        self.revoked: dict[str, int] = st.get("revoked", {})  # signature -> expiry, for logged-out cookies
+        if not st.get("secret"):
+            self._save()
         self.fails: list[float] = []
+
+    def _save(self):
+        if self.secret_path:
+            now = time.time()
+            self.revoked = {s: e for s, e in self.revoked.items() if e > now}
+            _write_private(self.secret_path, {"secret": self.key.hex(), "revoked": self.revoked})
 
     def check_login(self, username: str, password: str) -> bool:
         ok_u = hmac.compare_digest(username.encode(), self.username.encode())
@@ -45,13 +65,11 @@ class Sessions:
             raise ValueError("no password file configured")
         salt = secrets.token_bytes(16)
         rec = {"salt": salt.hex(), "hash": _scrypt(new, salt).hex(), "changed": int(time.time())}
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(rec))
-        tmp.chmod(0o600)
-        tmp.replace(self.path)
+        _write_private(self.path, rec)
         self.stored = rec
-        self.key = hashlib.sha256(b"hjernefnutt-session\0" + bytes.fromhex(rec["hash"])).digest()
+        with self.lock:  # new signing secret: every existing session ends
+            self.key, self.revoked = secrets.token_bytes(32), {}
+            self._save()
 
     def locked(self) -> bool:
         # ponytail: one global counter (single owner); behind a proxy every visitor shares it, so an attacker can
@@ -72,7 +90,16 @@ class Sessions:
 
     def valid(self, cookie: str | None) -> bool:
         exp, _, sig = (cookie or "").partition(".")
-        return exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, self._sig(int(exp)))
+        return (exp.isascii() and exp.isdigit() and len(exp) < 12 and int(exp) > time.time()
+                and hmac.compare_digest(sig, self._sig(int(exp))) and sig not in self.revoked)
+
+    def revoke(self, cookie: str | None):
+        """Logout: this cookie stops working even if someone copied it."""
+        if self.valid(cookie):
+            exp, _, sig = cookie.partition(".")
+            with self.lock:
+                self.revoked[sig] = int(exp)
+                self._save()
 
 
 class ApiKeys:
@@ -83,11 +110,7 @@ class ApiKeys:
         self.keys: list[dict] = json.loads(path.read_text()) if path.exists() else []
 
     def _save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.keys, indent=1))
-        tmp.chmod(0o600)
-        tmp.replace(self.path)
+        _write_private(self.path, self.keys)
 
     @staticmethod
     def _hash(raw: str) -> str:
@@ -97,7 +120,7 @@ class ApiKeys:
         name = " ".join(name.split())
         if not 1 <= len(name) <= 40:
             raise ValueError("name must be 1–40 characters")
-        if name.lower().startswith(("owner", "hjernefnutt")) or not re.fullmatch(r"[\w .@-]+", name):
+        if name.lower().startswith(("owner", "hjernefnutt", "mcp_token")) or not re.fullmatch(r"[\w .@-]+", name):
             raise ValueError("name is reserved or has odd characters; use the agent's name, e.g. scout or coder")
         with self.lock:
             if any(k["name"].lower() == name.lower() for k in self.keys):

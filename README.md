@@ -75,9 +75,12 @@ hjernefnutt ──────┼─ web UI + /api (password) ── both vaults
   proposal you approve, so a prompt-injected shared note can't make the chat leak private notes.
 - **The chat is meant for a local model.** It reads your private vault and sends what it finds to `CHAT_BASE_URL`. Point
   it at a model you run yourself; a hosted endpoint would see your private notes.
-- **The web UI is locked down:** password login with lockout, `SameSite` session cookies and a custom-header CSRF check,
-  and a strict Content Security Policy. Every library is bundled locally, so the page never loads code from elsewhere.
-- **Uploads, saved chats, API keys and settings** live outside both vaults and outside git.
+- **The web UI is locked down:** password login with lockout, `SameSite` session cookies signed with a random secret
+  (logging out revokes them), a custom-header CSRF check, and a strict Content Security Policy. Every library is bundled
+  locally, so the page never loads code from elsewhere.
+- **Notes are untrusted input.** Agents and clipped pages write notes, so their HTML is sanitised, a shared note can't
+  embed a private one, and the page loads no images from other sites (the clipper saves a page's images into the vault).
+- **Uploads, saved chats, API keys, login secrets and settings** live outside both vaults and outside git.
 
 ## Quick start
 
@@ -127,7 +130,7 @@ All settings are environment variables; [`.env.example`](.env.example) lists and
 | `MCP_TOKEN` | Legacy shared bearer token. Prefer one API key per agent. |
 | `MEILI_URL`, `MEILI_MASTER_KEY` | Meilisearch connection. |
 | `SHARED_VAULT`, `PRIVATE_VAULT` | Paths to the two git clones. |
-| `FILES_DIR` | Uploads, saved chats, API keys and UI settings. |
+| `FILES_DIR` | Uploads, saved chats, API keys, login secrets and UI settings. |
 | `CHAT_BASE_URL`, `CHAT_MODEL` | OpenAI-compatible server for the chat, meant for a local model. Leave empty to turn the chat off. |
 | `TZ` | Time zone for dates the app writes, e.g. `Europe/Berlin`. Containers default to UTC. |
 | `GIT_INTERVAL` | Seconds between git commit / pull / push runs (default 60). |

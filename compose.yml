@@ -26,7 +26,7 @@ services:
     user: "1000:1000"
     depends_on: [meilisearch]
     ports:
-      - "8765:8765"
+      - "8765:8765"            # behind an HTTPS reverse proxy on this host, use "127.0.0.1:8765:8765" instead
     env_file: .env
     environment:
       MEILI_URL: http://meilisearch:7700
