@@ -1,13 +1,10 @@
 """Local-only chat over both vaults, plus the private→mcp proposal gate."""
 import asyncio
 import difflib
-import ipaddress
 import json
 import re
-import socket
 import time
 import uuid
-from urllib.parse import urlparse
 
 import httpx
 
@@ -42,17 +39,6 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"},
             "reason": {"type": "string"}}, "required": ["path", "content", "reason"]}}},
 ]
-
-
-def check_local_url(url: str):
-    """Refuse to start if the chat model endpoint is not on a private network."""
-    host = urlparse(url).hostname
-    if not host:
-        raise SystemExit(f"CHAT_BASE_URL has no host: {url!r}")
-    addrs = {ai[4][0] for ai in socket.getaddrinfo(host, None)}
-    bad = [a for a in addrs if not (ipaddress.ip_address(a).is_private or ipaddress.ip_address(a).is_loopback)]
-    if bad:
-        raise SystemExit(f"CHAT_BASE_URL {url} resolves to non-private address(es) {bad}; refusing (private notes stay local)")
 
 
 # ---------- proposals (stored in the private vault, outbox/) ----------

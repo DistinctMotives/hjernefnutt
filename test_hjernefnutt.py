@@ -32,13 +32,6 @@ def test_safe_path_rejects_escapes(tmp_path):
     assert v.safe_path("inbox/ok.md") == tmp_path / "inbox" / "ok.md"
 
 
-def test_chat_url_must_be_private():
-    chat.check_local_url("http://127.0.0.1:8080/v1")
-    chat.check_local_url("http://192.168.1.5:8080/v1")
-    with pytest.raises(SystemExit):
-        chat.check_local_url("http://1.1.1.1/v1")
-
-
 needs_meili = pytest.mark.skipif(not os.environ.get("MEILI_URL"), reason="MEILI_URL not set")
 
 

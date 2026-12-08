@@ -32,15 +32,13 @@ CHAT_BASE_URL = env.get("CHAT_BASE_URL", "")
 CHAT_MODEL = env.get("CHAT_MODEL", "qwen3.6-27b")
 if len(MCP_TOKEN) < 24 or len(OWNER_PASSWORD) < 12:
     raise SystemExit("MCP_TOKEN must be >= 24 chars and OWNER_PASSWORD >= 12 chars")
-if CHAT_BASE_URL:
-    chat.check_local_url(CHAT_BASE_URL)
 
 meili = Client(env.get("MEILI_URL", "http://meilisearch:7700"), env.get("MEILI_MASTER_KEY"))
 files = Path(env.get("FILES_DIR", "/files"))
 # side "mcp" = the vault exposed over MCP (index uid stays "shared" so a rename needs no re-embedding)
 prefix = env.get("INDEX_PREFIX", "")  # lets a second instance (e.g. a sandbox) share one Meilisearch
 shared = Vault(prefix + "shared", env.get("SHARED_VAULT", "/vault/shared"), meili, files / "shared", skip_dirs=("templates",), side="mcp")
-private = Vault(prefix + "private", env.get("PRIVATE_VAULT", "/vault/private"), meili, files / "private", skip_dirs=("outbox",))
+private = Vault(prefix + "private", env.get("PRIVATE_VAULT", "/vault/private"), meili, files / "private", skip_dirs=("outbox",), side="private")
 vaults = {"mcp": shared, "private": private}
 OWNER = "owner (web UI)"
 sessions = Sessions(OWNER_USERNAME, OWNER_PASSWORD, Path(env.get("PASSWORD_FILE", files / "owner-password.json")))
