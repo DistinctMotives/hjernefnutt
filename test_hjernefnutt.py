@@ -517,3 +517,10 @@ def test_rerank_blends_and_falls_back(vaults):
     assert plain == ["n0.md", "n1.md", "n2.md"]
     assert [h["path"] for h in search_all([shared], "zebra", 3, 0.0, flip)] == ["n0.md", "n2.md", "n1.md"]  # blended: up one, not to the top
     assert [h["path"] for h in search_all([shared], "zebra", 3, 0.0, lambda q, d: None)] == [h["path"] for h in search_all([shared], "zebra", 3, 0.0)]
+
+
+def test_per_note_keeps_best_chunk_of_each_note():
+    from hjernefnutt.chat import per_note
+    h = lambda side, path, heading: {"side": side, "path": path, "heading": heading}
+    hits = [h("mcp", "a.md", "1"), h("mcp", "a.md", "2"), h("private", "a.md", "1"), h("mcp", "b.md", "1"), h("mcp", "c.md", "1")]
+    assert [(x["side"], x["path"], x["heading"]) for x in per_note(hits, 3)] == [("mcp", "a.md", "1"), ("private", "a.md", "1"), ("mcp", "b.md", "1")]
