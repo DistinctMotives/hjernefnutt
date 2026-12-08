@@ -139,3 +139,7 @@ uv run pytest -q test_hjernefnutt.py     # needs MEILI_URL and MEILI_MASTER_KEY 
 The front end is a single `hjernefnutt/static/index.html` with no build step. Third-party libraries are bundled into
 `hjernefnutt/static/vendor/` by `vendor-build/` (`npm ci && npm run build`); the output is committed so the app needs
 no internet at runtime.
+
+## License
+
+[MIT](LICENSE)
