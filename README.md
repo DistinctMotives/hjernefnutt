@@ -35,7 +35,7 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
 - **Hybrid search:** keyword plus semantic search (Meilisearch with a local multilingual embedding model) across notes and
   uploaded documents (PDF, Word, PowerPoint, Excel).
 - **Chat with your brain:** a local LLM answers from both vaults with numbered, clickable sources. It rewrites follow-up
-  questions into proper searches, takes `@note` to attach a specific note, and keeps a sidebar of chats you can pin,
+  questions into proper searches, can rerank its sources with a local reranker model, takes `@note` to attach a specific note, and keeps a sidebar of chats you can pin,
   rename and archive to a note.
 - **Proposals:** the chat may write to your private vault, but it can only *propose* changes to the shared one. You see a
   diff and approve or reject it.
@@ -132,6 +132,7 @@ All settings are environment variables; [`.env.example`](.env.example) lists and
 | `SHARED_VAULT`, `PRIVATE_VAULT` | Paths to the two git clones. |
 | `FILES_DIR` | Uploads, saved chats, API keys, login secrets and UI settings. |
 | `CHAT_BASE_URL`, `CHAT_MODEL` | OpenAI-compatible server for the chat, meant for a local model. Leave empty to turn the chat off. |
+| `RERANK_MODEL` | Optional reranker on the same server (`/rerank`, e.g. bge-reranker-v2-m3) for better chat sources. Empty = off. |
 | `TZ` | Time zone for dates the app writes, e.g. `Europe/Berlin`. Containers default to UTC. |
 | `GIT_INTERVAL` | Seconds between git commit / pull / push runs (default 60). |
 

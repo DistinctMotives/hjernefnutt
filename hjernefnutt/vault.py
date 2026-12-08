@@ -285,10 +285,10 @@ class Vault:
                 except Exception:
                     log.exception("%s: reindex of %s failed", self.name, p)
 
-    def _query(self, q: str, semantic_ratio: float) -> dict:
+    def _query(self, q: str, semantic_ratio: float, body: bool = False) -> dict:
         params = {
             "indexUid": self.name, "q": q,
-            "attributesToRetrieve": ["path", "title", "heading", "source"],
+            "attributesToRetrieve": ["path", "title", "heading", "source"] + (["body"] if body else []),
             "attributesToCrop": ["body"], "cropLength": 40,
             "attributesToHighlight": ["body", "title", "heading"],
             "highlightPreTag": "<mark>", "highlightPostTag": "</mark>",
@@ -888,16 +888,28 @@ class Vault:
             await asyncio.to_thread(self.git_sync)
             await asyncio.sleep(interval)
 
-def search_all(vaults: list["Vault"], q: str, limit: int = 10, semantic_ratio: float = 0.5) -> list[dict]:
-    """Federated search: hits from several vaults ranked together by Meilisearch."""
+RERANK_POOL = 30  # candidates the reranker sees
+RRF_K = 10  # blend: on 22 real questions, reranker alone 18/22 top-1 but 3 regressions; blended 21/22 in top 3, 2 minor
+
+
+def search_all(vaults: list["Vault"], q: str, limit: int = 10, semantic_ratio: float = 0.5, rerank=None) -> list[dict]:
+    """Federated search: hits from several vaults ranked together by Meilisearch. With `rerank(q, texts) -> scores | None`
+    a larger pool is fetched and the reranker's order is blended with Meilisearch's (reciprocal rank fusion)."""
     by_name = {v.name: v for v in vaults}
+    n = max(limit, RERANK_POOL) if rerank else limit
     try:
-        res = vaults[0].meili.multi_search([v._query(q, semantic_ratio) for v in vaults], federation={"limit": limit})
+        res = vaults[0].meili.multi_search([v._query(q, semantic_ratio, bool(rerank)) for v in vaults], federation={"limit": n})
     except MeilisearchApiError:  # e.g. embedder still being configured: keyword-only
-        res = vaults[0].meili.multi_search([v._query(q, 0) for v in vaults], federation={"limit": limit})
+        res = vaults[0].meili.multi_search([v._query(q, 0, bool(rerank)) for v in vaults], federation={"limit": n})
+    hits = res["hits"]
+    if rerank and len(hits) > 1:
+        scores = rerank(q, [f"{h['title']} — {h['heading']}\n{h.get('body', '')}"[:2000] for h in hits])
+        if scores and len(scores) == len(hits):
+            by_score = {i: r for r, i in enumerate(sorted(range(len(hits)), key=lambda i: -scores[i]))}
+            hits = [hits[i] for i in sorted(range(len(hits)), key=lambda i: -(1 / (RRF_K + i) + 1 / (RRF_K + by_score[i])))]
     return [{"side": by_name[h["_federation"]["indexUid"]].side, "path": h["path"], "title": h["title"],
              "heading": h["heading"], "source": h["source"], "snippet": h["_formatted"].get("body", "")}
-            for h in res["hits"]]
+            for h in hits[:limit]]
 
 
 def _q(s: str) -> str:

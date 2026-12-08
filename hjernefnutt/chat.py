@@ -1,7 +1,9 @@
 """Local-only chat over both vaults, plus the private→mcp proposal gate."""
 import asyncio
+import functools
 import difflib
 import json
+import logging
 import re
 import time
 import uuid
@@ -9,6 +11,8 @@ import uuid
 import httpx
 
 from .vault import PathError, Vault, _frontmatter, search_all
+
+log = logging.getLogger("hjernefnutt")
 
 SYSTEM = """You are the user's local assistant for their second brain. You run on their own hardware.
 There are two vaults:
@@ -176,8 +180,23 @@ async def fix(kind: str, path: str, text: str, options: list[str], target: str, 
     return await ask_json(FIX_SYSTEM.format(task=task), prompt, base_url, model)
 
 
+def rerank(base_url: str, model: str, q: str, docs: list[str]) -> list[float] | None:
+    """Relevance score per document from a /rerank endpoint (llama.cpp --reranking, Infinity, vLLM, Jina).
+    None on any failure: search then keeps Meilisearch's order."""
+    try:
+        r = httpx.post(f"{base_url}/rerank", json={"model": model, "query": q, "documents": docs}, timeout=20)
+        r.raise_for_status()
+        scores = [0.0] * len(docs)
+        for x in r.json()["results"]:
+            scores[x["index"]] = float(x["relevance_score"])
+        return scores
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as e:
+        log.warning("rerank failed, using search order: %s", e)
+        return None
+
+
 async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str, model: str,
-              attach: list[tuple[str, str]] = ()):
+              attach: list[tuple[str, str]] = (), rerank_model: str = ""):
     """Yield SSE events: sources, token, tool, error, done. `attach` = (side, path) notes the user @-mentioned."""
     vaults = {"mcp": shared, "private": private}
     sources: list[dict] = []
@@ -201,7 +220,8 @@ async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str
     q = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
     if (sq := await standalone(messages, q, base_url, model)) != q:
         yield _sse({"type": "tool", "name": "search", "args": {"query": sq}})
-    hits = await asyncio.to_thread(search_all, [shared, private], sq, 8)
+    rr = functools.partial(rerank, base_url, rerank_model) if rerank_model else None
+    hits = await asyncio.to_thread(search_all, [shared, private], sq, 8, 0.5, rr)
     ctx = numbered(hits)
     yield _sse({"type": "sources", "items": attached + ctx})
 
@@ -221,7 +241,7 @@ async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str
 
     def call_tool(name, args):
         if name == "search":
-            new = numbered(vaults[args["side"]].search(args["query"], 8))
+            new = numbered(search_all([vaults[args["side"]]], args["query"], 8, 0.5, rr))
             return json.dumps(new, ensure_ascii=False), new
         if name == "read_note":
             return vaults[args["side"]].read(args["path"])[:20000], None

@@ -34,6 +34,7 @@ OWNER_PASSWORD = env["OWNER_PASSWORD"]
 OWNER_USERNAME = env.get("OWNER_USERNAME", "owner")
 CHAT_BASE_URL = env.get("CHAT_BASE_URL", "")
 CHAT_MODEL = env.get("CHAT_MODEL", "qwen3.6-27b")
+RERANK_MODEL = env.get("RERANK_MODEL", "")  # optional reranker on the chat server (/rerank), e.g. bge-reranker-v2-m3
 if len(MCP_TOKEN) < 24 or len(OWNER_PASSWORD) < 12:
     raise SystemExit("MCP_TOKEN must be >= 24 chars and OWNER_PASSWORD >= 12 chars")
 
@@ -885,5 +886,5 @@ async def chat_route(body: ChatIn):
         raise HTTPException(503, "CHAT_BASE_URL not configured")
     model = body.model if body.model and re.fullmatch(r"[\w.:/@+-]{1,200}", body.model) else CHAT_MODEL
     attach = [(a.get("side"), a.get("path")) for a in body.attach[:5] if a.get("side") in vaults]
-    return StreamingResponse(chat.run(body.messages, shared, private, CHAT_BASE_URL, model, attach),
+    return StreamingResponse(chat.run(body.messages, shared, private, CHAT_BASE_URL, model, attach, RERANK_MODEL),
                              media_type="text/event-stream")

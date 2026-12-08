@@ -503,3 +503,17 @@ def test_chat_keeps_proposal_cards(tmp_path):
     c.save("abcdefgh-1", {"messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a",
            "proposals": [{"id": "20261208-1-x", "target": "inbox/x.md", "status": "approved", "junk": 1}, "bad"]}]})
     assert c.get("abcdefgh-1")["messages"][1]["proposals"] == [{"id": "20261208-1-x", "target": "inbox/x.md", "status": "approved"}]
+
+
+@needs_meili
+def test_rerank_blends_and_falls_back(vaults):
+    shared, _ = vaults
+    for i, word in enumerate(("alpha", "beta", "gamma")):
+        shared.write(f"n{i}.md", f"# N{i}\n\nzebra {word}", "o")
+    shared.flush()
+    plain = [h["path"] for h in shared.search("zebra", 3)]
+    from hjernefnutt.vault import search_all
+    flip = lambda q, docs: [3.0 if "gamma" in d else 0.0 for d in docs]  # reranker loves gamma
+    assert plain == ["n0.md", "n1.md", "n2.md"]
+    assert [h["path"] for h in search_all([shared], "zebra", 3, 0.0, flip)] == ["n0.md", "n2.md", "n1.md"]  # blended: up one, not to the top
+    assert [h["path"] for h in search_all([shared], "zebra", 3, 0.0, lambda q, d: None)] == [h["path"] for h in search_all([shared], "zebra", 3, 0.0)]
