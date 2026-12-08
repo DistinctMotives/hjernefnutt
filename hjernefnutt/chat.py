@@ -199,8 +199,9 @@ def rerank(base_url: str, model: str, q: str, docs: list[str]) -> list[float] | 
 
 
 async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str, model: str,
-              attach: list[tuple[str, str]] = (), rerank_model: str = ""):
-    """Yield SSE events: sources, token, tool, error, done. `attach` = (side, path) notes the user @-mentioned."""
+              attach: list[tuple[str, str]] = (), rerank_model: str = "", scope: tuple[str, str] | None = None):
+    """Yield SSE events: sources, token, tool, error, done. `attach` = (side, path) notes the user @-mentioned.
+    `scope` = (side, folder): every search, the first one and the model's own, stays inside that folder."""
     vaults = {"mcp": shared, "private": private}
     sources: list[dict] = []
 
@@ -224,13 +225,20 @@ async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str
     if (sq := await standalone(messages, q, base_url, model)) != q:
         yield _sse({"type": "tool", "name": "search", "args": {"query": sq}})
     rr = functools.partial(rerank, base_url, rerank_model) if rerank_model else None
-    hits = await asyncio.to_thread(search_all, [shared, private], sq, 8, 0.5, rr, True)
+    def where(side: str | None = None) -> tuple[list[Vault], str]:  # the vaults and folder a search may look in
+        if scope:
+            return [vaults[scope[0]]], scope[1]
+        return ([vaults[side]] if side else [shared, private]), ""
+    vs, folder = where()
+    hits = await asyncio.to_thread(search_all, vs, sq, 8, 0.5, rr, True, folder)
     ctx = numbered(hits)
     yield _sse({"type": "sources", "items": attached + ctx})
 
     context = "\n".join(f"[{h['n']}] ({h['side']}) {h['path']} — {h['heading']}: {h['snippet']}" for h in ctx)
     notes = ("\n\nNotes the user attached to this question (full text):\n" + "\n\n".join(full)) if full else ""
-    msgs = [{"role": "system", "content": f"{SYSTEM}\nToday is {time.strftime('%Y-%m-%d (%A)')}.\n\nSources found for the latest question:\n{context or '(none)'}{notes}"}]
+    limit = (f"\nThe user limited this chat to the folder {scope[0]}/{scope[1].strip('/')}/: search only finds notes there, "
+             "so answer from those and say so if the answer isn't in that folder.") if scope else ""
+    msgs = [{"role": "system", "content": f"{SYSTEM}\nToday is {time.strftime('%Y-%m-%d (%A)')}.{limit}\n\nSources found for the latest question:\n{context or '(none)'}{notes}"}]
     msgs += [{"role": m["role"], "content": m["content"]} for m in messages if m["role"] in ("user", "assistant")]
 
     def inbox(path: str) -> str:
@@ -244,7 +252,8 @@ async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str
 
     def call_tool(name, args):
         if name == "search":
-            new = numbered(search_all([vaults[args["side"]]], args["query"], 8, 0.5, rr, True))
+            vs, folder = where(args["side"])
+            new = numbered(search_all(vs, args["query"], 8, 0.5, rr, True, folder))
             return json.dumps(new, ensure_ascii=False), new
         if name == "read_note":
             return vaults[args["side"]].read(args["path"])[:20000], None

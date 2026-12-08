@@ -302,9 +302,12 @@ def patch_prefs(body: dict[str, str | None]):
 
 
 @app.get("/api/search")
-def search(q: str, side: str = "both", semantic: float = 0.5, limit: int = 20):
+def search(q: str, side: str = "both", semantic: float = 0.5, limit: int = 20, folder: str = ""):
     vs = list(vaults.values()) if side == "both" else [vault(side)]
-    return search_all(vs, q, min(limit, 100), semantic)
+    if folder and (len(vs) != 1 or len(folder) > 500 or "\n" in folder):
+        raise HTTPException(400, "folder search needs one side (mcp or private) and a folder path")
+    # a folder search is for finding notes, so one hit per note; the global search shows every matching section
+    return search_all(vs, q, min(limit, 100), semantic, per_note=bool(folder), folder=folder)
 
 
 @app.get("/api/note/{side}/{path:path}")
@@ -549,6 +552,7 @@ class ChatIn(BaseModel):
     messages: list[dict]
     model: str | None = None  # one of /api/chat/models; default CHAT_MODEL
     attach: list[dict] = []  # [{side, path}] notes the user @-mentioned for this question
+    scope: dict | None = None  # {side, folder}: search only that folder (from the folder view)
 
 
 # ---------- inbox triage, brain health, table views, unlinked mentions ----------
@@ -888,5 +892,11 @@ async def chat_route(body: ChatIn):
         raise HTTPException(503, "CHAT_BASE_URL not configured")
     model = body.model if body.model and re.fullmatch(r"[\w.:/@+-]{1,200}", body.model) else CHAT_MODEL
     attach = [(a.get("side"), a.get("path")) for a in body.attach[:5] if a.get("side") in vaults]
-    return StreamingResponse(chat.run(body.messages, shared, private, CHAT_BASE_URL, model, attach, RERANK_MODEL),
+    scope = None
+    if body.scope:
+        side, folder = body.scope.get("side"), str(body.scope.get("folder") or "")
+        if side not in vaults or len(folder) > 500 or "\n" in folder:
+            raise HTTPException(400, "invalid chat scope")
+        scope = (side, folder)
+    return StreamingResponse(chat.run(body.messages, shared, private, CHAT_BASE_URL, model, attach, RERANK_MODEL, scope),
                              media_type="text/event-stream")

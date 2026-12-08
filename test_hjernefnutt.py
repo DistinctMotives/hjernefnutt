@@ -532,3 +532,31 @@ def test_mcp_search_one_per_note_and_reranked(vaults):
     res = asyncio.run(mcp_server.build(shared, rr).call_tool("search", {"query": "quokka", "limit": 5}))
     paths = [h["path"] for h in res.structured_content["result"]]
     assert sorted(paths) == ["long.md", "short.md"] and seen == [2]  # one result per note, and the reranker got one text per note
+
+
+@needs_meili
+def test_search_within_folder(vaults):
+    shared, _ = vaults
+    shared.write("a/x.md", "# X\n\nwombat in a", "o")
+    shared.write("a/deep/y.md", "# Y\n\nwombat deep in a", "o")
+    shared.write("ab/z.md", "# Z\n\nwombat in ab", "o")
+    shared.write('q"/w.md', "# W\n\nwombat quoted", "o")
+    shared.flush()
+    from hjernefnutt.vault import search_all
+    within = lambda f: sorted(h["path"] for h in search_all([shared], "wombat", 10, 0.0, folder=f))
+    assert within("a") == within("a/") == ["a/deep/y.md", "a/x.md"]  # subfolders count, the sibling "ab" doesn't
+    assert within('q"') == ['q"/w.md']  # quotes are escaped in the filter
+    assert len(within("")) == 4
+
+
+def test_chat_keeps_folder_scope(tmp_path):
+    from hjernefnutt.chats import Chats
+    c = Chats(tmp_path / "chats")
+    c.save("abcdefgh-2", {"messages": [{"role": "user", "content": "q"}], "scope": {"side": "mcp", "folder": "resources/fortios/"}})
+    assert c.get("abcdefgh-2")["scope"] == {"side": "mcp", "folder": "resources/fortios/"}
+    c.save("abcdefgh-2", {"title": "renamed"})  # other updates keep it
+    assert c.get("abcdefgh-2")["scope"]["folder"] == "resources/fortios/"
+    c.save("abcdefgh-2", {"scope": None})  # removed with ×
+    assert c.get("abcdefgh-2")["scope"] is None
+    c.save("abcdefgh-3", {"messages": [], "scope": {"side": "../etc", "folder": "x"}})
+    assert c.get("abcdefgh-3")["scope"] is None

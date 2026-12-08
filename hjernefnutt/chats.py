@@ -12,6 +12,13 @@ from .vault import Vault
 ID = re.compile(r"[a-zA-Z0-9-]{8,64}")
 
 
+
+def _scope(x) -> dict | None:
+    """{side, folder} a chat is limited to (from the folder view), or None."""
+    if isinstance(x, dict) and x.get("side") in ("mcp", "private") and isinstance(x.get("folder", ""), str):
+        return {"side": x["side"], "folder": x.get("folder", "")[:500]}
+    return None
+
 class Chats:
     def __init__(self, root: Path):
         self.root, self.lock = root, threading.Lock()
@@ -47,7 +54,7 @@ class Chats:
             c = {**old, "messages": msgs, "updated": int(time.time()),
                  "title": (data.get("title") or old.get("title") or " ".join(first.split())[:60]).strip() or "New chat",
                  "pinned": bool(data.get("pinned", old.get("pinned"))), "model": data.get("model", old.get("model")),
-                 "ctx": int(data.get("ctx", old.get("ctx")) or 0)}
+                 "ctx": int(data.get("ctx", old.get("ctx")) or 0), "scope": _scope(data.get("scope", old.get("scope")))}
             self.root.mkdir(parents=True, exist_ok=True)
             tmp = p.with_suffix(".tmp")
             tmp.write_text(json.dumps(c, ensure_ascii=False))

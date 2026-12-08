@@ -194,6 +194,21 @@
   .hrow { padding:4px 8px; border-radius:5px; cursor:pointer; } .hrow:hover { background:var(--sel); } .hrow .x { color:var(--mut); font-size:12.5px; margin-left:8px; }
   .ptable { border-collapse:collapse; width:100%; font-size:13.5px; } .ptable th, .ptable td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
   .ptable th { cursor:pointer; user-select:none; color:var(--mut); font-weight:500; white-space:nowrap; } .ptable th[aria-sort] { color:var(--fg); }
+  /* folder view */
+  .fpath a { color:var(--mut); text-decoration:none; } .fpath a:hover { color:var(--fg); text-decoration:underline; }
+  .fgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px; margin:18px 0 28px; }
+  .fcard { display:flex; align-items:center; gap:10px; padding:12px 14px; border:1px solid var(--line); border-radius:10px;
+           background:var(--panel); color:var(--fg); text-decoration:none; min-width:0; }
+  .fcard:hover { border-color:var(--line2); background:var(--hover); } .fcard .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .fcard .n { margin-left:auto; color:var(--mut); font-size:12.5px; flex:none; }
+  .sres { margin-top:14px; } .sres a { display:block; padding:9px 12px; border-radius:8px; color:var(--fg); text-decoration:none; }
+  .sres a:hover { background:var(--hover); } .sres .mut { display:block; font-size:12.5px; } .sres .s { display:block; color:var(--mut); font-size:13px; margin-top:2px; }
+  .sres mark { background:rgb(240 180 41 / .25); color:inherit; border-radius:3px; }
+  .flist { columns:2 300px; column-gap:24px; }
+  .flist a { display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:7px; color:var(--fg); text-decoration:none; break-inside:avoid; }
+  .flist a:hover { background:var(--hover); } .flist svg.i { color:var(--mut); flex:none; }
+  .fhead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; } .fhead h1 { margin-right:auto; }
+  .tree .chev { padding:4px; margin:-4px; box-sizing:content-box; }  /* bigger target: the arrow folds, the name opens the folder */
   .ptable tbody tr { cursor:pointer; } .ptable tbody tr:hover td { background:var(--sel); } .ptable .chip { margin:0 4px 2px 0; }
   .embed { border-left:3px solid var(--acc); padding:2px 0 2px 14px; margin:12px 0; } .embed > .eh { font-size:12px; color:var(--mut); margin-bottom:4px; }
   .md img { max-width:100%; border-radius:6px; }
@@ -239,7 +254,10 @@
   .srcs a { color:var(--acc); text-decoration:none; padding:2px 8px; border-radius:6px; background:var(--panel); border:1px solid var(--line); }
   .srcs a:hover { border-color:var(--acc); } .srcs a .n { color:var(--mut); margin-right:4px; }
   a.cite { color:var(--acc); text-decoration:none; font:12px var(--mono); vertical-align:super; padding:0 1px; }
-  .chatmeta { display:flex; align-items:center; gap:12px; font-size:12.5px; color:var(--mut); }
+  .chatmeta { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; font-size:12.5px; color:var(--mut); }
+  #scopetxt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  #scopechip { max-width:340px; min-width:0; flex:0 0 auto; display:inline-flex; align-items:center; gap:2px; padding:1px 2px 1px 9px; border-radius:999px; background:var(--sel); color:var(--fg); }
+  #scopechip .ib { width:22px; height:22px; flex:none; }
   .chatmeta select { height:auto; padding:4px 8px; max-width:340px; font-size:12.5px; }
   .homeask { display:flex; gap:8px; width:min(520px, 90vw); margin:0 auto 18px; } .homeask .txt { flex:1; height:40px; font-size:15px; }
   #ctxuse { display:flex; align-items:center; gap:8px; margin-left:auto; white-space:nowrap; }
@@ -449,11 +467,13 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
     <section id="v-inbox" class="view" hidden></section>
     <section id="v-health" class="view" hidden></section>
     <section id="v-table" class="view" hidden></section>
+    <section id="v-folder" class="view" hidden></section>
     <section id="v-clip" class="view" hidden></section>
     <section id="v-chat" class="view" hidden>
       <div class="chat" id="log"><p class="sub">Local model on your own hardware. It sees both vaults, writes to private, and can only <i>propose</i> changes to mcp.</p></div>
       <div class="chatform" style="flex-direction:column;gap:8px">
         <div class="chatmeta"><select class="txt" id="model" aria-label="Model" title="Local model (llama-swap). Picking one that isn't loaded makes the first answer slower."></select>
+          <span id="scopechip" hidden><span id="scopetxt"></span><button class="ib" id="scopex" title="Search the whole brain again" aria-label="Remove the folder limit">×</button></span>
           <span id="ctxuse" title="Context used by this conversation after the last answer"><span class="ctxbar"><span id="ctxfill"></span></span><span id="ctxtxt"></span></span></div>
         <form id="chatform" style="display:flex;gap:8px;position:relative"><div id="mention" role="listbox" hidden></div><input class="txt" id="ask" placeholder="Ask your brain… (@ attaches a note)" aria-label="Message" autocomplete="off" spellcheck="true">
           <button class="btn p">Send</button><button type="button" class="btn" id="clear">New chat</button></form></div>
@@ -673,10 +693,10 @@ async function show(name) {
   if (name !== 'note') watchCtl?.abort();
   view = name;
   $('#v-note').style.display = name === 'note' ? 'contents' : 'none';
-  for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'table', 'clip']) $(`#v-${v}`).hidden = v !== name;
+  for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'table', 'clip', 'folder']) $(`#v-${v}`).hidden = v !== name;
   $$('.tools .ib[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === name));
   $('#review').setAttribute('aria-pressed', REVIEW.some(r => r[0] === name));
-  if (!['note', 'channel', 'history', 'table'].includes(name)) setHash(name === 'chat' && chatId ? '/chat/' + chatId : '/' + name);
+  if (!['note', 'channel', 'history', 'table', 'folder'].includes(name)) setHash(name === 'chat' && chatId ? '/chat/' + chatId : '/' + name);
   if (name === 'channel') return true;
   if (name !== 'note') setCrumb(null, {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', table: 'Table', clip: 'Clip a web page'}[name]);
   else if (current) setCrumb(current);
@@ -696,13 +716,14 @@ function setCrumb(n, title) {
 // ---------- sidebar: tree, tags ----------
 const openDirs = new Set(JSON.parse(store.openDirs || '["mcp","private"]'));
 let unseen = new Set();
+const folderIcon = id => { const fc = fcolor(id);
+  return fc ? I.folder.replace('<svg ', `<svg style="color:${fc};fill:color-mix(in srgb, ${fc} 28%, transparent)" `) : I.folder; };
 function treeHtml(side, list) {
   const root = {};
   for (const p of list) { let n = root; const parts = p.split('/'); parts.slice(0, -1).forEach(d => n = (n[d + '/'] ??= {})); n[parts.at(-1)] = p; }
   const walk = (node, prefix) => Object.keys(node).sort((a, b) => (b.endsWith('/') - a.endsWith('/')) || a.localeCompare(b)).map(k => {
     if (k.endsWith('/')) { const id = prefix + k;
-      const fc = fcolor(id), icon = fc ? I.folder.replace('<svg ', `<svg style="color:${fc};fill:color-mix(in srgb, ${fc} 28%, transparent)" `) : I.folder;
-      return `<details data-dir="${esc(id)}" ${openDirs.has(id) ? 'open' : ''}><summary>${I.chev}${icon}<span class="nm">${esc(k.slice(0, -1))}</span></summary>
+      return `<details data-dir="${esc(id)}" ${openDirs.has(id) ? 'open' : ''}><summary>${I.chev}${folderIcon(id)}<span class="nm">${esc(k.slice(0, -1))}</span></summary>
         <div class="kids">${walk(node[k], id)}</div></details>`; }
     const p = node[k], cls = [current?.side === side && current?.path === p ? 'cur' : '', unseen.has(side + ':' + p) ? 'unseen' : ''].join(' ');
     return `<a href="#" draggable="${!p.startsWith('files/')}" class="${cls}" data-side="${side}" data-path="${esc(p)}">${p.startsWith('files/') ? I.doc : I.file}<span class="nm">${esc(k.replace(/\.md$/, ''))}</span></a>`;
@@ -747,6 +768,11 @@ $('#pins').onclick = e => { const a = e.target.closest('a[data-path]'); if (a) {
 $('#pins').oncontextmenu = e => { const a = e.target.closest('a[data-path]'); if (!a) return; const {side, path} = a.dataset;
   menu(e, `${side}/${path}`, [{label: 'Open', run: () => openNote(side, path)}, {label: 'Unpin', run: () => togglePin(side, path)}]); };
 $('#tree').onclick = e => {
+  const sum = e.target.closest('summary');
+  if (sum && e.detail && !e.target.closest('.chev')) {  // e.detail 0 = keyboard: keep the native fold
+    e.preventDefault(); const d = sum.parentElement; d.open = true;
+    const [side, ...rest] = d.dataset.dir.split('/'); return openFolder(side, rest.join('/'));
+  }
   const a = e.target.closest('a[data-path]'); if (!a) return; e.preventDefault();
   toggleNote(a.dataset.side, a.dataset.path);
 };
@@ -1735,8 +1761,15 @@ function renderChat() {
   }
   fillProposals();
 }
-async function newChat() {
-  chatId = null; history = []; renderChat(); showCtx(0);
+let chatScope = null;  // {side, folder}: the chat only searches that folder (set from the folder view)
+function setScope(sc) {
+  chatScope = sc; $('#scopechip').hidden = !sc;
+  if (sc) $('#scopetxt').textContent = $('#scopechip').title = `Only in ${sc.side}/${sc.folder}`;
+  $('#ask').placeholder = sc ? `Ask about ${sc.side}/${sc.folder}… (@ attaches a note)` : 'Ask your brain… (@ attaches a note)';
+}
+$('#scopex').onclick = () => { setScope(null); if (history.length) saveChat(); $('#ask').focus(); };
+async function newChat(scope = null) {
+  chatId = null; history = []; renderChat(); showCtx(0); setScope(scope);
   if (view !== 'chat') await show('chat'); else setHash('/chat');
   loadChats(); $('#ask').focus();
 }
@@ -1744,13 +1777,13 @@ async function openChat(id) {
   if (!await show('chat')) return;
   const c = await api(`/api/chats/${id}`).catch(() => null);
   if (!c) { toast('That chat is gone.', 'bad'); return newChat(); }
-  chatId = c.id; history = c.messages; renderChat();
+  chatId = c.id; history = c.messages; renderChat(); setScope(c.scope || null);
   if (c.model && [...$('#model').options].some(o => o.value === c.model)) $('#model').value = c.model;
   showCtx(c.ctx || 0); setHash('/chat/' + chatId); loadChats();
 }
 async function saveChat() {
   chatId ??= newId();
-  await api(`/api/chats/${chatId}`, json('PUT', {messages: history, model: $('#model').value || null, ctx: lastCtx})).catch(e => toast('Could not save the chat: ' + e.message, 'bad'));
+  await api(`/api/chats/${chatId}`, json('PUT', {messages: history, model: $('#model').value || null, ctx: lastCtx, scope: chatScope})).catch(e => toast('Could not save the chat: ' + e.message, 'bad'));
   setHash('/chat/' + chatId); loadChats();
 }
 async function chatAction(id, act) {
@@ -1878,7 +1911,7 @@ $('#chatform').onsubmit = async e => {
   const out = addMsg('md', '<span class="mut">thinking…</span>'), srcs = addMsg('srcs', '');
   let answer = '', sources = [], proposals = [];
   try {
-    const r = await fetch('/api/chat', {method: 'POST', headers: {...H, 'Content-Type': 'application/json'}, body: JSON.stringify({messages: history, model: $('#model').value || undefined, attach: mentionsIn(q)})});
+    const r = await fetch('/api/chat', {method: 'POST', headers: {...H, 'Content-Type': 'application/json'}, body: JSON.stringify({messages: history, model: $('#model').value || undefined, attach: mentionsIn(q), scope: chatScope})});
     if (!r.ok) throw new Error(await r.text());
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
     for (;;) {
@@ -2093,6 +2126,48 @@ $('#v-table').onclick = e => {
   if (h) { tableState.dir = tableState.sort === h.dataset.col ? -tableState.dir : 1; tableState.sort = h.dataset.col; return renderTable(); }
   const tr = e.target.closest('tr[data-path]'); if (tr) openNote(tableState.side, tr.dataset.path);
 };
+// ---------- folder view: clicking a folder's name in the tree (or mcp/private) shows what's in it ----------
+let folderAt = null;
+async function openFolder(side, dir) {  // dir: '' (vault root) or 'a/b/'
+  if (!await show('folder')) return;
+  folderAt = {side, dir}; setHash(`/folder/${side}/${enc(dir)}`); setCrumb(null, `${side}/${dir}`);
+  const subs = {}, notes = [];
+  for (const p of paths[side] || []) {
+    if (!p.startsWith(dir)) continue;
+    const rest = p.slice(dir.length), i = rest.indexOf('/');
+    i < 0 ? notes.push(p) : subs[rest.slice(0, i)] = (subs[rest.slice(0, i)] || 0) + 1;
+  }
+  const parts = dir.split('/').filter(Boolean);
+  const crumbs = [`<a href="#" data-dir="">${esc(side)}</a>`, ...parts.map((x, i) => `<a href="#" data-dir="${esc(parts.slice(0, i + 1).join('/') + '/')}">${esc(x)}</a>`)].join(' / ');
+  const n = c => `${c} note${c === 1 ? '' : 's'}`;
+  $('#v-folder').innerHTML = `<div class="page"><div class="sub fpath">${crumbs}</div>
+    <div class="fhead"><h1>${side === 'private' && !dir ? I.lock + ' ' : ''}${esc(parts.at(-1) || side)}</h1>
+      <button class="btn p" data-act="ask">Ask about this folder</button><button class="btn" data-act="new">New note here…</button>${dir ? '<button class="btn" data-act="table">Table view</button>' : ''}</div>
+    <div class="sub">${Object.keys(subs).length} folder${Object.keys(subs).length === 1 ? '' : 's'} · ${n(notes.length)} here · ${n(Object.values(subs).reduce((a, b) => a + b, notes.length))} in all</div>
+    <input class="txt" id="fsearch" type="search" autocomplete="off" placeholder="Search in ${esc(side + '/' + dir)}…" aria-label="Search in this folder" style="display:block;width:100%;max-width:560px;margin:16px 0 4px">
+    <div id="fresults" hidden></div><div id="flisting">
+    ${Object.keys(subs).length ? `<div class="fgrid">${Object.keys(subs).sort((a, b) => a.localeCompare(b)).map(k =>
+      `<a href="#" class="fcard" data-dir="${esc(dir + k + '/')}">${folderIcon(side + '/' + dir + k + '/')}<span class="nm">${esc(k)}</span><span class="n">${subs[k]}</span></a>`).join('')}</div>` : ''}
+    ${notes.length ? `<div class="flist">${notes.map(p => `<a href="#" data-path="${esc(p)}">${p.startsWith('files/') ? I.doc : I.file}<span>${esc(p.slice(dir.length).replace(/\.md$/, ''))}</span></a>`).join('')}</div>`
+      : Object.keys(subs).length ? '' : '<p class="note-msg">This folder is empty.</p>'}</div></div>`;
+  let timer, seq = 0;
+  $('#fsearch').oninput = e => { clearTimeout(timer); timer = setTimeout(async () => {
+    const q = e.target.value.trim(), my = ++seq;
+    $('#flisting').hidden = !!q; $('#fresults').hidden = !q; if (!q) return;
+    const hits = await api(`/api/search?q=${encodeURIComponent(q)}&side=${side}&folder=${encodeURIComponent(dir)}&limit=30`).catch(err => (toast(err.message, 'bad'), []));
+    if (my !== seq) return;  // a newer search is on its way
+    $('#fresults').innerHTML = hits.length ? `<div class="sres">${hits.map(h => `<a href="#" data-path="${esc(h.path)}"><b>${esc(h.title || split(h.path)[1])}</b>
+      <span class="mut">${esc(h.path.slice(dir.length))}${h.heading ? ' › ' + esc(h.heading) : ''}</span>${h.snippet ? `<span class="s">${snip(h.snippet)}</span>` : ''}</a>`).join('')}</div>`
+      : '<p class="note-msg">Nothing found in this folder.</p>';
+  }, 200); };
+}
+$('#v-folder').onclick = e => {
+  const {side, dir} = folderAt, t = e.target.closest('[data-dir], [data-path], [data-act]'); if (!t) return; e.preventDefault();
+  if (t.dataset.dir != null) return openFolder(side, t.dataset.dir);
+  if (t.dataset.path) return openNote(side, t.dataset.path);
+  if (t.dataset.act === 'ask') return newChat({side, folder: dir});
+  t.dataset.act === 'new' ? newNoteIn(side, dir) : openTable(side, dir.replace(/\/$/, ''));
+};
 // ---------- web clipper: a bookmarklet opens #/clip?url=…; the server fetches the page and files it in inbox/ ----------
 async function openClip(url = '') {
   if (!await show('clip')) return;
@@ -2148,6 +2223,8 @@ function route(start) {  // URL hash → view; on startup an empty hash means th
   const cl = location.hash.match(/^#\/clip(?:\?url=(.*))?$/);
   if (cl) return openClip(cl[1] ? decodeURIComponent(cl[1]) : '');
   if (tb) return openTable(tb[1], decodeURIComponent(tb[2]));
+  const fo = location.hash.match(/^#\/folder\/(mcp|private)\/(.*)$/);
+  if (fo) return openFolder(fo[1], decodeURIComponent(fo[2]));
   const fallback = () => start ? goStart() : goHome();
   if (h) return openNote(h[1], decodeURIComponent(h[2])).catch(fallback);  // note gone (moved/deleted)
   if (v) return show(v[1]);
