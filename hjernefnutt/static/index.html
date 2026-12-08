@@ -255,9 +255,7 @@
   .srcs a:hover { border-color:var(--acc); } .srcs a .n { color:var(--mut); margin-right:4px; }
   a.cite { color:var(--acc); text-decoration:none; font:12px var(--mono); vertical-align:super; padding:0 1px; }
   .chatmeta { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; font-size:12.5px; color:var(--mut); }
-  #scopetxt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
-  #scopechip { max-width:340px; min-width:0; flex:0 0 auto; display:inline-flex; align-items:center; gap:2px; padding:1px 2px 1px 9px; border-radius:999px; background:var(--sel); color:var(--fg); }
-  #scopechip .ib { width:22px; height:22px; flex:none; }
+  #scope { max-width:260px; } #scope.on { border-color:var(--acc); color:var(--fg); background:var(--sel); }
   .chatmeta select { height:auto; padding:4px 8px; max-width:340px; font-size:12.5px; }
   .homeask { display:flex; gap:8px; width:min(520px, 90vw); margin:0 auto 18px; } .homeask .txt { flex:1; height:40px; font-size:15px; }
   #ctxuse { display:flex; align-items:center; gap:8px; margin-left:auto; white-space:nowrap; }
@@ -473,7 +471,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
       <div class="chat" id="log"><p class="sub">Local model on your own hardware. It sees both vaults, writes to private, and can only <i>propose</i> changes to mcp.</p></div>
       <div class="chatform" style="flex-direction:column;gap:8px">
         <div class="chatmeta"><select class="txt" id="model" aria-label="Model" title="Local model (llama-swap). Picking one that isn't loaded makes the first answer slower."></select>
-          <span id="scopechip" hidden><span id="scopetxt"></span><button class="ib" id="scopex" title="Search the whole brain again" aria-label="Remove the folder limit">×</button></span>
+          <select class="txt" id="scope" aria-label="Search in" title="Where the chat searches: the whole brain, or one folder and its subfolders"></select>
           <span id="ctxuse" title="Context used by this conversation after the last answer"><span class="ctxbar"><span id="ctxfill"></span></span><span id="ctxtxt"></span></span></div>
         <form id="chatform" style="display:flex;gap:8px;position:relative"><div id="mention" role="listbox" hidden></div><input class="txt" id="ask" placeholder="Ask your brain… (@ attaches a note)" aria-label="Message" autocomplete="off" spellcheck="true">
           <button class="btn p">Send</button><button type="button" class="btn" id="clear">New chat</button></form></div>
@@ -700,7 +698,7 @@ async function show(name) {
   if (name === 'channel') return true;
   if (name !== 'note') setCrumb(null, {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', table: 'Table', clip: 'Clip a web page'}[name]);
   else if (current) setCrumb(current);
-  ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: loadModels, inbox: loadInbox, health: loadHealth})[name]?.();
+  ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth})[name]?.();
   return true;
 }
 $$('[data-view]').forEach(b => b.onclick = () => show(b.dataset.view));
@@ -1762,12 +1760,22 @@ function renderChat() {
   fillProposals();
 }
 let chatScope = null;  // {side, folder}: the chat only searches that folder (set from the folder view)
+function fillScope() {  // "Whole brain" + every folder of both vaults; a saved scope whose folder is gone stays listed
+  const dirs = side => [...new Set((paths[side] || []).flatMap(p => p.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/') + '/')))]
+    .filter(d => !d.startsWith('files/')).sort((a, b) => a.localeCompare(b));
+  const opt = (side, dir) => `<option value="${esc(side + ':' + dir)}">${esc(side + '/' + dir)}</option>`;
+  const cur = chatScope && chatScope.side + ':' + chatScope.folder, opts = SIDES.map(s => opt(s, '') + dirs(s).map(d => opt(s, d)).join('')).join('');
+  $('#scope').innerHTML = '<option value="">Whole brain</option>' + opts;
+  if (cur && ![...$('#scope').options].some(o => o.value === cur)) $('#scope').insertAdjacentHTML('beforeend', `<option value="${esc(cur)}">${esc(chatScope.side + '/' + chatScope.folder)}</option>`);
+  $('#scope').value = cur || ''; $('#scope').classList.toggle('on', !!cur);
+  $('#scope').title = cur ? `Only searches ${chatScope.side}/${chatScope.folder} and its subfolders` : 'Where the chat searches: the whole brain, or one folder and its subfolders';
+}
 function setScope(sc) {
-  chatScope = sc; $('#scopechip').hidden = !sc;
-  if (sc) $('#scopetxt').textContent = $('#scopechip').title = `Only in ${sc.side}/${sc.folder}`;
+  chatScope = sc; fillScope();
   $('#ask').placeholder = sc ? `Ask about ${sc.side}/${sc.folder}… (@ attaches a note)` : 'Ask your brain… (@ attaches a note)';
 }
-$('#scopex').onclick = () => { setScope(null); if (history.length) saveChat(); $('#ask').focus(); };
+$('#scope').onchange = e => { const v = e.target.value, i = v.indexOf(':');
+  setScope(v ? {side: v.slice(0, i), folder: v.slice(i + 1)} : null); if (history.length) saveChat(); $('#ask').focus(); };
 async function newChat(scope = null) {
   chatId = null; history = []; renderChat(); showCtx(0); setScope(scope);
   if (view !== 'chat') await show('chat'); else setHash('/chat');

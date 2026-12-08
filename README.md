@@ -43,7 +43,7 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
 - **Brain health:** broken links, orphan notes, projects with no status, and notes untouched for six months.
 - **Agent activity:** see what each agent changed, with full git history, diffs, undo and restore for every note.
 - **Folder view:** click a folder (or mcp/private) to see its subfolders and notes, search just that folder, or start a
-  chat that only searches there.
+  chat that only searches there. Any chat can be limited to a folder from the picker next to the model.
 - **Plus:** backlinks, unlinked mentions, related notes, table view of a folder's frontmatter, a link graph, open tasks
   across both vaults, a daily journal, weekly digests, a web clipper bookmarklet, pinned notes, folder colors, light and
   dark themes, and a mobile layout.
