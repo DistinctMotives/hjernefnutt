@@ -11,7 +11,7 @@ hjernefnutt is a self-hosted notes server. It keeps two git-backed Markdown vaul
 You get a fast web UI on top of both: an editor, search, a chat over all your notes, and tools for keeping the brain tidy.
 The vaults are plain Markdown folders, so Obsidian and any other editor keep working on them.
 
-![Note editor with live preview, Mermaid diagram and callout](docs/screenshots/note.png)
+![The main page: vault tree, pinned notes, colored folders and the "Ask your brain" box](docs/screenshots/home.png)
 
 ## Top features
 
@@ -43,10 +43,12 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
 - **Brain health:** broken links, orphan notes, projects with no status, and notes untouched for six months.
 - **Agent activity:** see what each agent changed, with full git history, diffs, undo and restore for every note.
 - **Plus:** backlinks, unlinked mentions, related notes, table view of a folder's frontmatter, a link graph, open tasks
-  across both vaults, a daily journal, weekly digests, a web clipper bookmarklet, pinned notes, folder colors, and a
-  mobile layout.
+  across both vaults, a daily journal, weekly digests, a web clipper bookmarklet, pinned notes, folder colors, light and
+  dark themes, and a mobile layout.
 
 ## Screenshots
+
+![Note editor with live preview, Mermaid diagram and callout](docs/screenshots/note.png)
 
 | | |
 |---|---|
@@ -125,6 +127,7 @@ All settings are environment variables; [`.env.example`](.env.example) lists and
 | `SHARED_VAULT`, `PRIVATE_VAULT` | Paths to the two git clones. |
 | `FILES_DIR` | Uploads, saved chats, API keys and UI settings. |
 | `CHAT_BASE_URL`, `CHAT_MODEL` | OpenAI-compatible server for the chat, meant for a local model. Leave empty to turn the chat off. |
+| `TZ` | Time zone for dates the app writes, e.g. `Europe/Berlin`. Containers default to UTC. |
 | `GIT_INTERVAL` | Seconds between git commit / pull / push runs (default 60). |
 
 ## Development

@@ -14,10 +14,10 @@
     --callout:#36c08f; --c-purple:#c678dd; --c-blue:#61afef; --c-pink:#e06c75; --c-green:#98c379; --c-orange:#d19a66; --c-yellow:#e5c07b;
     --c-cyan:#56b6c2; --c-comment:#7f848e; --serif:"Iowan Old Style","Charter","Source Serif Pro",Georgia,serif;
     --sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; --mono:"JetBrains Mono",ui-monospace,Menlo,monospace; }
-  @media (prefers-color-scheme: light) { :root { color-scheme: light;
+  :root[data-theme=light] { color-scheme: light;
     --bg:#ffffff; --side:#f7f7f8; --panel:#f4f4f5; --hover:#ececef; --sel:#e3e9f5; --line:#e6e6e9; --line2:#d6d6db;
     --fg:#1d1d1f; --mut:#6b6b73; --dim:#9a9aa2; --acc:#2f6fdb; --accbg:#2f6fdb; --callout:#13926a;
-    --c-purple:#a626a4; --c-blue:#4078f2; --c-pink:#e45649; --c-green:#50a14f; --c-orange:#b76b01; --c-yellow:#c18401; --c-cyan:#0184bc; --c-comment:#a0a1a7; } }
+    --c-purple:#a626a4; --c-blue:#4078f2; --c-pink:#e45649; --c-green:#50a14f; --c-orange:#b76b01; --c-yellow:#c18401; --c-cyan:#0184bc; --c-comment:#a0a1a7; }
   * { box-sizing:border-box; }
   html, body { height:100%; }
   body { margin:0; font:14px/1.5 var(--sans); background:var(--bg); color:var(--fg); display:grid; grid-template-rows:52px 1fr; overflow:hidden; }
@@ -322,6 +322,12 @@
                     18% { text-shadow:0 0 6px rgb(255 79 123 / .4); opacity:.85; } }  /* lub-dub, then rest */
   @media (prefers-reduced-motion: reduce) { .pulse { animation:none; opacity:1; } }
 </style>
+<script id="prefs" type="application/json">{}</script>
+<script>  // theme before first paint: settings.theme is 'light' | 'dark' | missing (= follow the system)
+const themeWanted = () => { try { return JSON.parse(JSON.parse(document.getElementById('prefs').textContent).settings || '{}').theme; } catch { return; } };
+const themeOf = t => t === 'light' || t === 'dark' ? t : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+document.documentElement.dataset.theme = themeOf(themeWanted());
+</script>
 </head>
 <body>
 <header>
@@ -337,6 +343,7 @@
     <button class="ib" id="daily" title="Today's journal note"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></button>
     <button class="ib" data-view="graph" title="Graph: how notes link together"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="17" r="2.5"/><path d="m10.8 7.2-4.6 8.6M13.2 7.2l4.6 7.6M7.5 17.8h9"/></svg></button>
     <button class="ib" data-view="chat" title="Chat (local model, sees both vaults)"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
+    <button class="ib" id="themebtn" title="Toggle theme"></button>
     <button class="ib" id="setbtn" title="Settings"><svg class="i" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
   </div>
 </header>
@@ -437,6 +444,8 @@
     <div class="seg" id="set-mode"><button type="button" data-v="editor">Editor</button><button type="button" data-v="preview">Preview</button><button type="button" data-v="both">Both</button></div></div>
   <div class="setrow"><div><b>Start view</b><div class="mut">Shown when hjernefnutt opens and when you click the logo.</div></div>
     <select class="txt" id="set-start" aria-label="Start view"></select></div>
+  <div class="setrow"><div><b>Theme</b><div class="mut">System follows your device's light/dark setting.</div></div>
+    <div class="seg" id="set-theme"><button type="button" data-v="">System</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
   <div class="setrow"><div><b>Ask box on the home view</b><div class="mut">"Ask your brain" under the brain; it opens the chat with your question.</div></div>
     <input type="checkbox" id="set-homeask" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Ask box on the home view"></div>
   <div class="setrow" style="display:block"><div style="display:flex;align-items:center;gap:12px"><div><b>API keys</b>
@@ -477,7 +486,6 @@
   <div class="row"><button class="btn" value="">Cancel</button><button class="btn" value="private">🔒 private</button><button class="btn p" value="mcp">mcp (AIs can read)</button></div>
 </form></dialog>
 
-<script id="prefs" type="application/json">{}</script>
 <script>
 const H = {'X-Hjernefnutt': '1'};
 const $ = s => document.querySelector(s);
@@ -499,6 +507,8 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 const enc = p => p.split('/').map(encodeURIComponent).join('/');
 const SIDES = ['mcp', 'private'];
 const I = {
+  sun: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+  moon: '<svg class="i" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
   file: '<svg class="i sm" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>',
   doc: '<svg class="i sm" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8"/></svg>',
   folder: '<svg class="i sm" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
@@ -730,7 +740,7 @@ window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); })
 const text = () => cmView ? cmView.state.doc.toString() : current?.content ?? '';
 function setSaved(s, cls = '') { $('#saved').textContent = s; $('#saved').className = cls; }
 async function loadCM() {
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const dark = document.documentElement.dataset.theme === 'dark';
   const {cm, md, view, lang, hl, yaml, data, od} = await import('/vendor/codemirror.js');  // one local bundle (vendor-build/)
   const t = hl.tags, v = n => `var(--${n})`;
   const style = lang.HighlightStyle.define([
@@ -760,7 +770,7 @@ async function openNote(side, path, {keepMode} = {}) {
   if (isFile) $('#dlbtn').href = `/files/${side}/${encodeURIComponent(path.slice(6))}`;
   setCrumb(current); setSaved('');
   cmView?.destroy(); cmView = null; $('#ed').innerHTML = '';
-  await setMode(isFile ? 'preview' : settings.mode || 'preview', true);
+  await setMode(isFile ? 'preview' : keepMode ? mode : settings.mode || 'preview', true);
   $$('#tree a.cur').forEach(a => a.classList.remove('cur'));
   $(`#tree a[data-side="${side}"][data-path="${CSS.escape(path)}"]`)?.classList.add('cur');
   renderPins(); loadRail(); watchNote();
@@ -815,7 +825,7 @@ async function mermaidBlocks(root) {  // ```mermaid fences → diagrams; library
   const codes = root.querySelectorAll('pre > code.language-mermaid'); if (!codes.length) return;
   for (const c of codes) { const d = document.createElement('div'); d.className = 'mermaid'; d.textContent = c.textContent; c.parentElement.replaceWith(d); }
   mermaidLib ??= import('/vendor/mermaid.js').then(({default: m}) => {
-    m.initialize({startOnLoad: false, securityLevel: 'strict', theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default'}); return m; });
+    m.initialize({startOnLoad: false, securityLevel: 'strict', theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'default'}); return m; });
   const m = await mermaidLib;
   await m.run({nodes: root.querySelectorAll('div.mermaid:not([data-processed])'), suppressErrors: true}).catch(() => {});
 }
@@ -1281,6 +1291,7 @@ window.addEventListener('drop', e => {
 // ---------- settings ----------
 $('#setbtn').onclick = () => {
   $$('#set-mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (settings.mode || 'preview')));
+  $$('#set-theme button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (settings.theme || '')));
   $('#set-homeask').checked = settings.homeAsk !== false;
   const opt = (side, p) => `<option value="${side}:${esc(p)}" ${settings.start === side + ':' + p ? 'selected' : ''}>${esc(side)}/${esc(p)}</option>`;
   $('#set-start').innerHTML = `<option value="">Brain (home screen)</option>` + SIDES.map(side =>
@@ -1355,6 +1366,23 @@ $('#logout').onclick = async () => { await api('/api/logout', {method: 'POST'}).
 $('#set-mode').onclick = e => { const b = e.target.closest('button[data-v]'); if (!b) return;
   settings.mode = b.dataset.v; store.settings = JSON.stringify(settings);
   $$('#set-mode button').forEach(x => x.setAttribute('aria-pressed', x === b)); };
+// ---------- theme ----------
+async function applyTheme() {
+  const t = themeOf(settings.theme), root = document.documentElement;
+  $('#themebtn').innerHTML = t === 'dark' ? I.sun : I.moon; $('#themebtn').title = t === 'dark' ? 'Light theme' : 'Dark theme';
+  if (root.dataset.theme === t) return;
+  root.dataset.theme = t; CM = null; mermaidLib = null;  // editor and diagrams pick their theme when created
+  if (view === 'graph') loadGraph();
+  if (current && view === 'note' && !current.path.startsWith('files/')) { if (dirty) await save(); openNote(current.side, current.path, {keepMode: true}); }
+}
+function setTheme(t) {
+  settings.theme = t || undefined; store.settings = JSON.stringify(settings);
+  $$('#set-theme button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (t || ''))); applyTheme();
+}
+$('#set-theme').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) setTheme(b.dataset.v); };
+$('#themebtn').onclick = () => setTheme(themeOf(settings.theme) === 'dark' ? 'light' : 'dark');
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
+applyTheme();
 $('#set-homeask').onchange = () => { settings.homeAsk = $('#set-homeask').checked; store.settings = JSON.stringify(settings); $('#homeask').hidden = !settings.homeAsk; };
 $('#homeask').hidden = settings.homeAsk === false;
 $('#homeask').onsubmit = async e => {  // hand the question to the chat view and send it there
