@@ -1953,11 +1953,15 @@ async function loadHealth() {
     ${sec('Broken links', "[[Links]] to notes that don't exist in either vault (archive left out).", all('broken').map(([s, x]) => row(s, x.path, '→ [[' + esc(x.target) + ']]', 'broken', x.target)))}
     ${sec('Orphans', 'Notes nothing links to. Link them from their topic MOC so search and agents find them (inbox, journal, archive and MOCs left out).', all('orphans').map(([s, p]) => row(s, p, '', 'orphan')))}
     ${sec('Projects without status', 'projects/ notes with no <code>status:</code> in their frontmatter.', all('no_status').map(([s, p]) => row(s, p, '', 'status')))}
-    ${sec('Untouched for 6+ months', 'Last changed more than 180 days ago. Still true? Refresh or archive.', all('stale').map(([s, x]) => row(s, x.path, 'changed ' + ago(x.date), 'stale')))}</div>`;
+    ${sec('Untouched for 6+ months', 'Last changed more than 180 days ago. Still true? Refresh or archive.', all('stale').map(([s, x]) => row(s, x.path, 'changed ' + ago(x.date), 'stale')))}
+    ${sec('Possible duplicates', 'Notes where most of the text also appears in another note. Merging keeps all the text in one note and archives the other.', all('duplicates').map(([s, x]) => row(s, x.path, `≈ ${esc(x.other)} · ${Math.round(x.overlap * 100)}% shared`, 'duplicate', x.other)))}
+    ${sec('Thin notes', 'Fewer than 40 words (MOCs, inbox and journal left out): stubs and placeholders. Fill them in, merge them into a related note, or archive them.', all('thin').map(([s, x]) => row(s, x.path, `${x.words} word${x.words === 1 ? '' : 's'}`, 'thin')))}</div>`;
 }
 // Suggest on a health row: the local model picks from options the server lists (MOCs, existing notes, statuses, keep/archive)
 const FIXLABEL = {orphan: o => `Link it from ${o}`, broken: o => `Point the link at [[${o}]]`, status: o => `status: ${o}`,
-  stale: o => o === 'keep' ? 'Keep (mark as reviewed)' : 'Move to archive/'};
+  stale: o => o === 'keep' ? 'Keep (mark as reviewed)' : 'Move to archive/',
+  thin: o => o === 'keep' ? 'Keep (mark as reviewed)' : o === 'archive' ? 'Move to archive/' : `Merge into ${o.slice(6)}`,
+  duplicate: o => o === 'keep' ? 'Keep both (mark as reviewed)' : o.startsWith('merge:') ? `Merge this into ${o.slice(6)}` : `Merge ${o.slice(7)} into this`};
 $('#v-health').onclick = async e => {
   const b = e.target.closest('button[data-act]'), sug = e.target.closest('.sug');
   if (sug && b) {
@@ -1966,7 +1970,8 @@ $('#v-health').onclick = async e => {
     b.disabled = true;
     try {
       const r = await api('/api/health/apply', json('POST', {side, path, kind, target, choice: sug.querySelector('select').value}));
-      toast(`${path.split('/').pop().replace(/\.md$/, '')}: ${r.done}`); sug.remove(); h.remove(); loadTree();
+      toast(`${path.split('/').pop().replace(/\.md$/, '')}: ${r.done}`); sug.remove(); h.remove(); await loadTree();
+      if (/^(merge|absorb):/.test(sug.querySelector('select').value)) loadHealth();  // a merge can settle other rows too
     } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
     return;
   }

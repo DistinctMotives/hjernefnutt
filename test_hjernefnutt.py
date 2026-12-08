@@ -464,3 +464,26 @@ def test_link_key_keeps_dots_in_names():
     from hjernefnutt.vault import link_key
     assert link_key("glm-5.3-hardware") == link_key("resources/ai/glm-5.3-hardware.md") == "glm-5.3-hardware"
     assert link_key(" Notes/Plan.MD ") == "plan"
+
+
+def test_thin_duplicates_and_merge(tmp_path):
+    v = _plain_vault(tmp_path)
+    long = " ".join(f"word{i}" for i in range(60))
+    v.write("res/a.md", f"---\ntags: [x]\n---\n# A\n\n{long} extra a", "o")
+    v.write("res/b.md", f"---\ntags: [y]\n---\n# B\n\n{long} extra b", "o")
+    v.write("res/stub.md", "# Stub\n\nlook into this later", "o")
+    v.write("res/ok-stub.md", "---\nreviewed: 2026-01-01\n---\nshort but fine", "o")
+    v.write("res/topic-moc.md", "- [[a]]\n- [[b]]\n- [[stub]]", "o")
+    v.related = lambda rel, n=8: [{"path": p} for p in ("res/a.md", "res/b.md") if p != rel]
+    h = v.health(set())
+    assert [t["path"] for t in h["thin"]] == ["res/stub.md"]
+    assert h["duplicates"] == [{"path": "res/a.md", "other": "res/b.md", "overlap": 0.98}]
+    arch = v.merge("res/b.md", "res/a.md", "o")
+    a = v.read("res/a.md")
+    assert arch == "archive/res/b.md" and "## Merged from b" in a and "extra b" in a and "tags: [x, y]" in a
+    assert v.read("res/topic-moc.md") == "- [[a]]\n- [[a]]\n- [[stub]]"  # links to b now point at a
+    with pytest.raises(PathError):
+        v.merge("res/a.md", "res/a.md", "o")
+    v.write("res/c.md", f"# C\n\n{long} extra a\n\n```\ncode\n\nblock\n```\n\nnew line", "o")
+    v.merge("res/c.md", "res/a.md", "o")
+    assert v.read("res/a.md").endswith("## Merged from c\n\n```\ncode\n\nblock\n```\n\nnew line\n")  # only what a lacked

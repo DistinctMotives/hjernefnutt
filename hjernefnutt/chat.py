@@ -143,6 +143,11 @@ FIX = {
     "broken": "This note links to [[{target}]], which doesn't exist. Pick the existing note the link most likely meant.",
     "status": "This project note has no status. Pick the status that fits its content.",
     "stale": "This note hasn't changed in over six months. Pick keep if it is still true and useful, archive if it is outdated or done.",
+    "thin": ("This note is very short. Pick keep if it records something useful on its own, merge:<note> if it belongs "
+             "inside that note, archive if it is empty, a placeholder or no longer useful."),
+    "duplicate": ("This note repeats much of {target}. merge:{target} moves this note's text into that one; absorb:{target} "
+                  "moves that note's text into this one. Keep the more complete, better named note. Pick keep only if they "
+                  "really cover different things."),
 }
 FIX_SYSTEM = """You help keep a personal Markdown knowledge base tidy. {task}
 Reply with JSON only: {{"choice": "<one of the options, exactly as written, or none>", "reason": "<one short sentence>"}}

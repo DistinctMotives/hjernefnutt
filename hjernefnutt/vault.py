@@ -67,8 +67,25 @@ class _NoAliases(yaml.SafeLoader):
         raise yaml.YAMLError("YAML aliases are not allowed")
 
 
+THIN_WORDS = 40  # fewer words than this (headings left out) = a stub worth a look
 MAX_NOTE = 2 * 1024 * 1024  # bytes; bigger notes are refused (memory, git and index)
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _blocks(md: str) -> list[str]:
+    """Paragraphs (blank-line separated); a fenced code block stays one block."""
+    out, cur, fence = [], [], False
+    for line in md.splitlines():
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        if not line.strip() and not fence:
+            if cur:
+                out.append("\n".join(cur)); cur = []
+        else:
+            cur.append(line)
+    if cur:
+        out.append("\n".join(cur))
+    return out
 
 
 def _frontmatter(text: str) -> tuple[dict, str]:
@@ -398,6 +415,43 @@ class Vault:
             self.index_text(new_rel, dst.read_text())
         return changed
 
+    def archive_path(self, rel: str) -> str:
+        rel = self.canon(rel)
+        dest, i = "archive/" + rel, 2
+        while self.safe_path(dest).exists():
+            dest, i = f"archive/{rel[:-3]}-{i}.md", i + 1
+        return dest
+
+    def merge(self, rel: str, into: str, author: str) -> str:
+        """Fold note `rel` into `into`: its text is appended under a heading, its tags added, links to it now point at
+        `into`, and the original goes to archive/ (nothing is lost; git has the rest). Returns the archive path."""
+        src, dst = self.canon(rel), self.canon(into)
+        if src == dst:
+            raise PathError("a note can't be merged into itself")
+        with self.lock:
+            a, b = self.read(src), self.read(dst)
+            fa, body = _frontmatter(a)
+            fb = _frontmatter(b)[0]
+            body = re.sub(r"\A# .*\n+", "", body.lstrip()).strip()
+            have, lines = " ".join(b.split()), {" ".join(l.split()) for l in b.splitlines()}
+            new = []  # a near-copy only adds what's new: whole blocks, and lines of a paragraph, that `into` already has are left out
+            for blk in _blocks(body):
+                if blk.lstrip().startswith("```"):
+                    keep = blk if " ".join(blk.split()) not in have else ""
+                else:
+                    keep = "\n".join(l for l in blk.splitlines() if " ".join(l.split()) not in lines)
+                if keep.strip():
+                    new.append(keep)
+            if new:
+                self.write(dst, b.rstrip("\n") + f"\n\n## Merged from {Path(src).stem}\n\n" + "\n\n".join(new) + "\n", author)
+            tl = lambda fm: [str(t) for t in (fm.get("tags") or [])] if isinstance(fm.get("tags") or [], list) else [str(fm["tags"])]
+            if extra := [t for t in tl(fa) if t not in tl(fb)]:
+                self.update_properties(dst, {"tags": tl(fb) + extra}, [], author)
+            arch = self.archive_path(src)
+            self.move(src, arch, author, update_links=False)
+            self._rewrite_links(src, dst, author, ignore=arch)
+        return arch
+
     def move_folder(self, old_dir: str, new_dir: str, author: str) -> list[str]:
         """Move every note under old_dir/ to new_dir/ (links follow). Refuses if any target exists."""
         old_dir, new_dir = old_dir.strip("/"), new_dir.strip("/")
@@ -428,11 +482,11 @@ class Vault:
                 self._prune_dirs(self.safe_path(r).parent)
         return len(rels)
 
-    def _rewrite_links(self, old: str, new: str, author: str) -> list[str]:
+    def _rewrite_links(self, old: str, new: str, author: str, ignore: str = "") -> list[str]:
         old_key, old_path = link_key(old), old.removesuffix(".md").lower()
         new_name, new_path = Path(new).stem, new.removesuffix(".md")
         # ponytail: name-only links are left alone if another note shares the old name (Obsidian would ask)
-        ambiguous = any(link_key(self.rel(p)) == old_key for p in self.notes() if self.rel(p) != new)
+        ambiguous = any(link_key(self.rel(p)) == old_key for p in self.notes() if self.rel(p) not in (new, ignore))
 
         def fix(m: re.Match) -> str:
             target = m.group(2).strip()
@@ -568,7 +622,31 @@ class Vault:
         stale = sorted(({"path": r, "date": d} for r, d in dates.items()
                         if r in texts and not r.startswith(skip) and datetime.fromisoformat(d).timestamp() < cutoff),
                        key=lambda x: x["date"])
-        return {"broken": broken, "orphans": sorted(orphans), "no_status": sorted(no_status), "stale": stale}
+        # notes that add little: near-empty ones, and ones mostly repeating another ("keep" sets reviewed: to silence them)
+        live = {r: t for r, t in texts.items() if "/" in r and not r.startswith(skip + ("inbox/",)) and not r.endswith("-moc.md")
+                and "reviewed" not in _frontmatter(t)[0]}
+        words = {r: re.findall(r"\w+", "\n".join(l for l in _frontmatter(t)[1].splitlines() if not l.startswith("#"))) for r, t in live.items()}
+        thin = [{"path": r, "words": len(w)} for r, w in sorted(words.items()) if len(w) < THIN_WORDS]
+        return {"broken": broken, "orphans": sorted(orphans), "no_status": sorted(no_status), "stale": stale, "thin": thin,
+                "duplicates": self.duplicates({r: w for r, w in words.items() if len(w) >= THIN_WORDS})}
+
+    def duplicates(self, words: dict[str, list[str]], min_overlap: float = 0.5) -> list[dict]:
+        """Pairs where most of the smaller note's text is in the other. Candidates come from semantic neighbours (cheap);
+        the overlap of 5-word runs decides (same topic isn't duplication: a MOC and its notes score high semantically)."""
+        if not self.semantic:
+            return []
+        sh = {r: {" ".join(w[i:i + 5]).lower() for i in range(len(w) - 4)} for r, w in words.items()}
+        out, seen = [], set()
+        for r in words:
+            for o in (x["path"] for x in self.related(r, 5)):
+                pair = tuple(sorted((r, o)))
+                if o not in sh or pair in seen or not sh[r] or not sh[o]:
+                    continue
+                seen.add(pair)
+                ov = len(sh[r] & sh[o]) / min(len(sh[r]), len(sh[o]))
+                if ov >= min_overlap:
+                    out.append({"path": pair[0], "other": pair[1], "overlap": round(ov, 2)})
+        return sorted(out, key=lambda d: -d["overlap"])
 
     @staticmethod
     def mention_terms(rel: str, text: str) -> list[str]:

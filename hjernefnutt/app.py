@@ -656,12 +656,16 @@ def _fix_options(v: Vault, kind: str, path: str, target: str) -> list[str]:
         return sorted((set(STATUSES) | seen) - {""})
     if kind == "stale":
         return ["keep", "archive"]
+    if kind == "thin":
+        return ["keep", "archive"] + [f"merge:{r['path']}" for r in v.related(path, 4)]
+    if kind == "duplicate":
+        return [f"merge:{target}", f"absorb:{target}", "keep"]
     raise HTTPException(400, f"unknown fix: {kind}")
 
 
 class FixIn(NoteRef):
-    kind: str  # orphan | broken | status | stale
-    target: str = ""  # broken: the missing link target
+    kind: str  # orphan | broken | status | stale | thin | duplicate
+    target: str = ""  # broken: the missing link target; duplicate: the other note
     choice: str = ""  # apply only
 
 
@@ -674,7 +678,10 @@ async def health_suggest(body: FixIn):
     if not options:
         return {"options": [], "choice": None, "reason": "Nothing to choose from in this vault."}
     try:
-        d = await chat.fix(body.kind, body.path, v.read(body.path), options, body.target, CHAT_BASE_URL, CHAT_MODEL)
+        text = v.read(body.path)
+        if body.kind == "duplicate":
+            text += f"\n\n----- {body.target}:\n" + v.read(body.target)
+        d = await chat.fix(body.kind, body.path, text, options, body.target, CHAT_BASE_URL, CHAT_MODEL)
     except httpx.HTTPError as e:
         raise HTTPException(502, f"chat model unavailable: {e}")
     choice = str(d.get("choice") or "")
@@ -705,16 +712,22 @@ def health_apply(body: FixIn):
             raise HTTPException(400, "invalid status")
         v.update_properties(body.path, {"status": c}, [], OWNER)
         return {"done": f"status: {c}"}
-    if body.kind == "stale":
+    if body.kind in ("stale", "thin", "duplicate"):
         if c == "keep":
             v.update_properties(body.path, {"reviewed": date.today().isoformat()}, [], OWNER)
             return {"done": "marked as reviewed"}
-        if c == "archive":
-            dest, i = "archive/" + v.canon(body.path), 2
-            while v.safe_path(dest).exists():
-                dest, i = f"archive/{v.canon(body.path)[:-3]}-{i}.md", i + 1
+        if c == "archive" and body.kind != "duplicate":
+            dest = v.archive_path(body.path)
             v.move(body.path, dest, OWNER)
             return {"done": f"archived as {dest}"}
+        how, _, other = c.partition(":")
+        if how in ("merge", "absorb") and body.kind != "stale":
+            other = v.canon(other)
+            if not v.safe_path(other).exists() or other.startswith(("archive/", "channels/")):
+                raise HTTPException(400, f"{other} is not a note to merge with")
+            src, dst = (body.path, other) if how == "merge" else (other, body.path)
+            arch = v.merge(src, dst, OWNER)
+            return {"done": f"merged into {v.canon(dst)}; the original is in {arch}"}
     raise HTTPException(400, "unknown fix or choice")
 
 
