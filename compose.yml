@@ -5,7 +5,7 @@
 #   git clone <brain repo>   ./data/vault/shared
 #   git clone <private repo> ./data/vault/private
 #   chown -R 1000:1000 ./data ; cp .env.example .env ; edit .env
-#   docker compose up -d --build        → http://<host>:8765 (UI), http://<host>:8765/mcp (MCP)
+#   docker compose up -d                → http://<host>:8765 (UI), http://<host>:8765/mcp (MCP)
 # Chat needs llama.cpp started with --jinja (tool calling).
 services:
   meilisearch:
@@ -20,6 +20,7 @@ services:
     # no ports: only hjernefnutt talks to it
 
   hjernefnutt:
+    image: ghcr.io/distinctmotives/hjernefnutt:latest   # published image; `docker compose build` builds from source instead
     build: .
     restart: unless-stopped
     user: "1000:1000"

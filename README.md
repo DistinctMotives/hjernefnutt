@@ -91,8 +91,10 @@ git clone <shared repo>  data/vault/shared
 git clone <private repo> data/vault/private
 sudo chown -R 1000:1000 data
 cp .env.example .env                                     # then fill it in
-docker compose up -d --build
+docker compose up -d                                     # pulls ghcr.io/distinctmotives/hjernefnutt
 ```
+
+The image is built for amd64 and arm64 on every release. Use `docker compose up -d --build` to build it from source instead.
 
 Open `http://<host>:8765`. The first start downloads the embedding model, so semantic search takes a few minutes to
 become ready (keyword search works right away).
