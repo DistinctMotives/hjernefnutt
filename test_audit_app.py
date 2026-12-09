@@ -197,3 +197,8 @@ def test_basic_auth_still_works(app):
     h = {"Authorization": "Basic " + base64.b64encode(f"owner:{PW}".encode()).decode()}
     assert TestClient(app.app).get("/api/tree", headers=h).status_code == 200
     assert app.sessions.fails == []
+
+
+def test_note_names_an_agent_before_git_commits(app, client):
+    app.shared.write("inbox/fresh.md", "# Fresh\n", "coder")  # not committed yet: git doesn't know the author
+    assert client.get("/api/note/mcp/inbox/fresh.md").json()["last"]["actor"] == "coder"

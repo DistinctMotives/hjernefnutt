@@ -903,6 +903,11 @@ class Vault:
                             "files": [tuple(l.split("\t", 1)) for l in files.strip().splitlines() if "\t" in l]})
         return commits
 
+    def pending_authors(self, rel: str) -> list[str]:
+        """Who changed a note since the last commit: known before git records it."""
+        with self.lock:
+            return sorted(self.authors.get(self.canon(rel), ()))
+
     def history(self, rel: str, limit: int = 50) -> list[dict]:
         rel = self.canon(rel)
         return [{"commit": c["commit"], "date": c["date"], "subject": c["subject"],

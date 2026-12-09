@@ -758,8 +758,8 @@ function treeHtml(side, list) {
   }).join('');
   return `<details class="root" data-dir="${side}" ${openDirs.has(side) ? 'open' : ''}><summary>${I.chev}${sideIcon(side)}<span>${side}</span></summary>${walk(root, side + '/')}</details>`;
 }
-async function loadTree() {
-  paths = await api('/api/tree');
+async function loadTree(fresh) {
+  paths = fresh || await api('/api/tree');
   const chans = paths.mcp.filter(p => p.startsWith('channels/'));
   $('#chann').textContent = chans.length || '';
   $('#channels').innerHTML = chans.length ? chans.map(p => `<a href="#" data-side="mcp" data-path="${esc(p)}" class="${current?.path === p ? 'cur' : ''}"><span class="nm">${esc(split(p)[1])}</span></a>`).join('')
@@ -897,7 +897,8 @@ async function applyRemote(side, path) {
     try { cmView.dispatch({changes: {from: a, to: old.length - b, insert: nw.slice(a, nw.length - b)}}); } finally { applyingRemote = false; }
   }
   const st = $('#pv').scrollTop; preview(); $('#pv').scrollTop = st;
-  setCrumb(current); setSaved('Updated elsewhere');  // author shows in the crumb once git has committed it
+  const who = n.last?.actor;  // the server knows the author before git commits it
+  setCrumb(current); setSaved(!who ? 'Updated elsewhere' : isOwner(who) ? 'Updated in another tab' : `Updated by ${who}`);
 }
 async function setMode(m, opening) {
   const isFile = current?.path.startsWith('files/');
@@ -2026,7 +2027,10 @@ async function status() {
 (async () => {
   await refreshCounts().catch(() => {});
   await loadTree(); loadTags(); status(); pollIndex(); loadChats();
-  setInterval(() => { status(); refreshCounts(); }, 60000);
+  // notes agents create show up without a reload: redraw the tree only when the list changed, so scroll and folders stay put
+  const refreshTree = async () => { const p = await api('/api/tree'); if (JSON.stringify(p) !== JSON.stringify(paths)) loadTree(p); };
+  setInterval(() => { status(); refreshCounts(); refreshTree().catch(() => {}); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshCounts().catch(() => {}); refreshTree().catch(() => {}); } });
   route(true);
   window.addEventListener('popstate', () => route(false));
 })();

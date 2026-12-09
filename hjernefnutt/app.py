@@ -11,7 +11,7 @@ import os
 import re
 import threading
 import time
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -369,11 +369,15 @@ def search(q: str, side: str = "both", semantic: float = 0.5, limit: int = 20, f
 def get_note(side: str, path: str):
     v = vault(side)
     content = v.read(path)
-    last = None if path.startswith("files/") else (v.history(path, limit=1) or [None])[0]
     p = v.files_dir / Path(path).name if path.startswith("files/") else v.safe_path(path)
-    return {"side": side, "path": path, "content": content, "revision": Vault.revision(content),
-            "mtime": int(p.stat().st_mtime) if p.exists() else None,
-            "last": last and {"actor": last["actor"], "date": last["date"]}}
+    mtime = int(p.stat().st_mtime) if p.exists() else None
+    last = None
+    if not path.startswith("files/"):
+        if pending := v.pending_authors(path):  # changed since the last commit: git doesn't know the author yet
+            last = {"actor": ", ".join(pending), "date": datetime.fromtimestamp(mtime or time.time()).astimezone().isoformat()}
+        elif h := v.history(path, limit=1):
+            last = {"actor": h[0]["actor"], "date": h[0]["date"]}
+    return {"side": side, "path": path, "content": content, "revision": Vault.revision(content), "mtime": mtime, "last": last}
 
 
 @app.get("/api/tags")
