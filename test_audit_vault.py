@@ -242,3 +242,22 @@ assert vault.EXCLUDE == ("_meta/", "scratch/") and "_meta/" in mcp_server.RULES
     assert r.returncode == 0, r.stderr
     r = subprocess.run([sys.executable, "-c", "import hjernefnutt.vault"], env={**os.environ, "EXCLUDE_DIRS": "ok,../x"}, capture_output=True, text=True)
     assert r.returncode != 0 and "plain folder inside the vault" in r.stderr
+
+
+def test_empty_journal_dir_means_no_journal(tmp_path):
+    import sys
+    code = """
+from hjernefnutt import vault, mcp_server
+assert vault.JOURNAL == "" and vault.WEEKLY == "weekly/" and vault.folders(vault.JOURNAL, vault.INBOX) == ("inbox/",)
+assert "Daily log lines" not in mcp_server.RULES
+import asyncio, sys
+from meilisearch import Client
+m = mcp_server.build(vault.Vault("x", sys.argv[1], Client("http://unused"), sys.argv[1] + "-f"))
+desc = {t.name: t.description for t in asyncio.run(m.list_tools())}
+assert "journal" not in desc["append_note"] and "log lines" in desc["append_note"], desc["append_note"]
+"""
+    r = subprocess.run([sys.executable, "-c", code, str(tmp_path / "v")], env={**os.environ, "JOURNAL_DIR": ""}, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    r = subprocess.run([sys.executable, "-c", "from hjernefnutt import mcp_server; assert 'Daily log lines go in journal/' in mcp_server.RULES"],
+                       env={k: v for k, v in os.environ.items() if k != "JOURNAL_DIR"}, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr

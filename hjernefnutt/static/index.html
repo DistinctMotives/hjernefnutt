@@ -1076,6 +1076,7 @@ $('#newnote').onclick = async () => {
   const path = p.endsWith('.md') ? p : p + '.md';
   createNote(side, path, split(path)[1].replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()));
 };
+$('#daily').hidden = !DIR.journal;  // JOURNAL_DIR set empty: no journal
 $('#daily').onclick = () => createNote('mcp', `${DIR.journal}${today()}.md`, today(), '[journal]');
 
 // ---------- rename / move ----------

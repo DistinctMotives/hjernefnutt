@@ -19,7 +19,7 @@ Conventions:
 - Finding: search (meaning), grep_notes (exact names, ids, versions), list_notes (by folder, tag or frontmatter, e.g. status).
 - Long notes: read_note with outline=True, then section= or lines=. Change part of a note with edit_note; add to a
   section with append_note(heading=...); write_note replaces the whole note (read it first, pass base_revision).
-- File notes in the folders {GUIDE} describes; unsorted ones in {INBOX}. Daily log lines go in {JOURNAL}YYYY-MM-DD.md.
+- File notes in the folders {GUIDE} describes; unsorted ones in {INBOX}.{f' Daily log lines go in {JOURNAL}YYYY-MM-DD.md.' if JOURNAL else ''}
 - Filenames are kebab-case .md. New notes start with frontmatter: created (YYYY-MM-DD) and tags.
 - Edit existing notes only to correct or extend them; never empty them. Don't delete: move to {ARCHIVE}.
   Notes in {", ".join((ARCHIVE, WEEKLY, TEMPLATES, *EXCLUDE))} and notes marked generated: true can't be changed by agents.
@@ -207,7 +207,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -
         - New note: omit base_revision (or pass "" to fail if it already exists).
         - Existing note: you MUST first call read_note and pass its revision as base_revision;
           if someone changed it meanwhile you get a conflict and must re-read and merge.
-        To change part of a note use edit_note; for journal or log lines append_note; for frontmatter update_properties."""
+        To change part of a note use edit_note; for log lines append_note; for frontmatter update_properties."""
         path = shared.canon(path)
         guard(path)
         p = shared.safe_path(path)
@@ -240,12 +240,13 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -
         rev = shared.edit(path, old, new, a, base_revision)
         return saved(f"edited {path} (revision {rev})", path)
 
-    @tool()
+    @tool(description="\n".join([
+        "Append text to a note, creating it if missing. Use for log lines" + (", daily journal lines" if JOURNAL else "")
+        + " and inbox capture (folders: see the instructions).",
+        "heading='## Log' appends at the end of that section instead (the heading is added if the note lacks it).",
+        *(["For a new journal file, start the text with the frontmatter (created, tags: [journal]) and '# YYYY-MM-DD'."] if JOURNAL else []),
+        "In a channel note each append becomes a message headed with your name and the time."]))
     def append_note(path: str, text: str, ctx: Context, heading: str = "") -> str:
-        """Append text to a note, creating it if missing. Use for daily journal lines and inbox capture (folders: see the instructions).
-        heading='## Log' appends at the end of that section instead (the heading is added if the note lacks it).
-        For a new journal file, start the text with the frontmatter (created, tags: [journal]) and '# YYYY-MM-DD'.
-        In a channel note each append becomes a message headed with your name and the time."""
         path = shared.canon(path)
         a, review = who(ctx)
         if path.startswith(CHANNELS):
@@ -361,7 +362,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -
 
     @tool(annotations=ro)
     def current_datetime() -> str:
-        """The current local date and time (use it for journal file names and 'created' dates; don't guess)."""
+        """The current local date and time (use it for dated file names and 'created' dates; don't guess)."""
         return datetime.now().astimezone().isoformat(timespec="seconds")
 
     return mcp

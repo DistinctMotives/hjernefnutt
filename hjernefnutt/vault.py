@@ -59,8 +59,14 @@ def _folder(var: str, default: str) -> str:
 
 # Folders hjernefnutt gives a meaning to. Defaults match the docs; a vault with another layout (e.g. PARA) sets them.
 INBOX = _folder("INBOX_DIR", "inbox")  # unsorted capture: the Inbox page
-JOURNAL = _folder("JOURNAL_DIR", "journal")  # daily notes YYYY-MM-DD.md
+# daily notes YYYY-MM-DD.md; JOURNAL_DIR set but empty = this vault keeps no journal ("" never counts as a folder)
+JOURNAL = "" if os.environ.get("JOURNAL_DIR") == "" else _folder("JOURNAL_DIR", "journal")
 WEEKLY = _folder("WEEKLY_DIR", JOURNAL + "weekly")  # weekly digests written by hjernefnutt
+
+
+def folders(*ds: str) -> tuple[str, ...]:
+    """Layout folders for startswith(): an unset one ("") would match every path."""
+    return tuple(d for d in ds if d)
 ARCHIVE = _folder("ARCHIVE_DIR", "archive")  # retired notes: left out of health checks, suggestions and the digest
 CHANNELS = _folder("CHANNELS_DIR", "channels")  # append-only conversation notes
 TEMPLATES = _folder("TEMPLATES_DIR", "templates")  # not indexed
@@ -703,7 +709,7 @@ class Vault:
         out = []
         if n := len(HIDDEN.findall(text.removeprefix("\ufeff"))):
             out.append(f"{n} invisible character(s) (zero-width, bidi or tag characters): remove them unless intended")
-        if not rel.startswith((JOURNAL, CHANNELS, INBOX)) and not _frontmatter(text)[0]:
+        if not rel.startswith(folders(JOURNAL, CHANNELS, INBOX)) and not _frontmatter(text)[0]:
             out.append("no frontmatter: new notes start with created (YYYY-MM-DD) and tags")
         names = {link_key(self.rel(p)) for p in self.notes()} | {link_key(f["name"]) for f in self.list_files()}
         missing = sorted({t.strip() for t in WIKILINK.findall(re.sub(r"`[^`\n]*`", "", text))
@@ -949,7 +955,7 @@ class Vault:
     def health(self, known: set[str], stale_days: int = 180) -> dict:
         """Broken [[links]] (digests and archive left out: they name old paths), notes nothing links to, projects without status, notes untouched for stale_days.
         known = every link key (name and path) that resolves in any vault."""
-        skip = (ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, WEEKLY)
+        skip = folders(ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, WEEKLY)
         texts = {self.rel(p): p.read_text(errors="replace") for p in self.notes()}
         broken, linked = [], set()
         for rel, text in texts.items():
@@ -996,7 +1002,7 @@ class Vault:
     def combine_candidates(self) -> list[tuple[str, str]]:
         """Pairs of semantic neighbours in the same folder: what the "could be combined" scan asks the model about.
         MOCs, top-level notes and notes marked reviewed: are left out."""
-        skip = (ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, INBOX, WEEKLY)
+        skip = folders(ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, INBOX, WEEKLY)
         live = {self.rel(p) for p in self.notes()}
         live = {r for r in live if "/" in r and not r.startswith(skip) and not r.endswith("-moc.md")
                 and "reviewed" not in _frontmatter(self.read(r))[0]}

@@ -26,7 +26,7 @@ from . import chat, clip, digest, mcp_server
 from . import meili as bundled_meili
 from .chats import Chats
 from .auth import ApiKeys, Sessions, _write_private
-from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, LAYOUT, PROJECTS, TEMPLATES, IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, link_key, search_all
+from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, LAYOUT, folders, PROJECTS, TEMPLATES, IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, link_key, search_all
 from .vault import _frontmatter as vault_frontmatter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -671,7 +671,7 @@ class ChatIn(BaseModel):
 
 
 # ---------- inbox triage, brain health, table views, unlinked mentions ----------
-FOLDER_SKIP = (INBOX, ARCHIVE, JOURNAL, CHANNELS, TEMPLATES, ATTACHMENTS)
+FOLDER_SKIP = folders(INBOX, ARCHIVE, JOURNAL, CHANNELS, TEMPLATES, ATTACHMENTS)
 
 
 @app.get("/api/inbox")
