@@ -347,10 +347,16 @@
     dialog { width:calc(100vw - 16px); margin-top:5vh; max-height:88vh; overflow:auto; }
     .setrow { flex-wrap:wrap; gap:10px; }
     pre.brain { font-size:12px; }
-    .crow .r span:not(.badge) { display:none; }
     /* phone pass: let rows and button groups wrap instead of squeezing their text */
     .phead { flex-wrap:wrap; } .phead .pacts { margin-left:0; }
-    .crow { flex-wrap:wrap; gap:6px 10px; } .crow .nm { white-space:normal; overflow-wrap:anywhere; flex:1 1 55%; }
+    /* Changes: name on the first line, who/how many/when on a second line under it; edit rows and diffs fit the width */
+    .crow { flex-wrap:wrap; gap:4px 10px; padding:10px 4px; } .crow .nm { white-space:normal; overflow-wrap:anywhere; flex:1 1 0; min-width:0; }
+    .crow .r { flex-basis:100%; margin-left:40px; justify-content:flex-start; flex-wrap:wrap; gap:4px 10px; font-size:12px; }
+    .crow .r .badge, .edit .badge { font-size:11.5px; padding:0 6px; }
+    .cbody { padding:4px 0 14px 8px; }
+    .edit { flex-wrap:wrap; gap:4px 10px; padding:8px 4px; } .edit .lnk { white-space:nowrap; padding:5px 8px; }
+    pre.diff { font-size:12px; } pre.diff span { padding:0 10px 0 calc(10px + 1ch); }
+    pre.diff .meta { display:none; }  /* git's header lines only repeat the note's path */
     .drop { padding:20px 14px; } .drop .choose { flex-direction:column; align-items:flex-start; gap:10px; }
     .chatform { padding:10px 12px; } #chatform .btn { white-space:nowrap; padding-left:12px; padding-right:12px; }
     .chatmeta select, #settings select, #settings .txt { max-width:100%; }
