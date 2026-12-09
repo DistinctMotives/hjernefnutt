@@ -236,3 +236,12 @@ def test_digest_loop_only_writes_when_automatic(monkeypatch):
     assert calls == []
     asyncio.run(once(lambda: True))
     assert calls == ["vault"]
+
+
+def test_version_and_changelog(client, app):
+    import tomllib
+    from pathlib import Path
+    want = tomllib.loads((Path(__file__).parent / "pyproject.toml").read_text())["project"]["version"]
+    r = client.get("/api/changelog").json()
+    assert r["version"] == app.VERSION == want and f"## {want} (" in r["markdown"]  # this release has its entry
+    assert f'"version": "{want}"' in client.get("/").text

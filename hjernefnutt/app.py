@@ -335,6 +335,23 @@ def _prefs() -> dict:
     return p if isinstance(p, dict) else {}
 
 
+ROOT = Path(__file__).parent.parent  # pyproject.toml and CHANGELOG.md sit next to the package (in the image too)
+try:
+    import tomllib
+    VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+except (OSError, KeyError, ValueError):
+    VERSION = "unknown"
+
+
+@app.get("/api/changelog")
+def changelog():
+    """What changed in each release (CHANGELOG.md, shipped in the image)."""
+    try:
+        return {"version": VERSION, "markdown": (ROOT / "CHANGELOG.md").read_text()}
+    except OSError:
+        return {"version": VERSION, "markdown": "No changelog in this build. See the releases page on GitHub."}
+
+
 DIGEST_MODES = ("auto", "manual", "off")  # written automatically / only with the button / not at all
 DIGEST_DEFAULT = env.get("DIGEST", "").strip().lower() if env.get("DIGEST", "").strip().lower() in DIGEST_MODES else "auto"
 
@@ -353,7 +370,7 @@ def index():
     html = (Path(__file__).parent / "static" / "index.html").read_text()
     data = json.dumps(_prefs(), ensure_ascii=False).replace("<", "\\u003c")  # can't close the <script> it sits in
     html = html.replace('<script id="prefs" type="application/json">{}</script>', f'<script id="prefs" type="application/json">{data}</script>', 1)
-    layout = json.dumps({**LAYOUT, "digest_default": DIGEST_DEFAULT}).replace("<", "\\u003c")
+    layout = json.dumps({**LAYOUT, "digest_default": DIGEST_DEFAULT, "version": VERSION}).replace("<", "\\u003c")
     html = html.replace('<script id="layout" type="application/json">{}</script>', f'<script id="layout" type="application/json">{layout}</script>', 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 

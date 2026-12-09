@@ -1,0 +1,265 @@
+# Changelog
+
+What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
+
+## 0.0.25 (2026-12-09)
+
+- **Version in the web UI:** Settings shows the running version, with a "What's new" link.
+- **Built-in changelog:** "What's new" opens the release notes of every version inside hjernefnutt (`#/changelog`), from the new `CHANGELOG.md` shipped in the image, so it works offline.
+
+## 0.0.24 (2026-12-09)
+
+- **Vaults without a journal:** set `JOURNAL_DIR=` (empty) and agents are no longer told to write daily log lines: the sentence goes from the MCP instructions and from `append_note`'s description. The sidebar's journal button is hidden, and weekly digests default to `weekly/` (or `WEEKLY_DIR`; they can also be turned off in Settings).
+- Unset, `JOURNAL_DIR` still means `journal/`, so existing setups are unchanged.
+
+## 0.0.23 (2026-12-09)
+
+- **Weekly digest setting:** Settings → Weekly digest can be Automatic (as before), Only when I ask (the button on the Changes page) or Off (no button, nothing written). The new `DIGEST` environment setting (`auto`, `manual`, `off`) sets the default; Settings overrides it.
+- **PARA example fixed:** `.env.para.example` keeps the folders agents write or read (channels, attachments) outside `_meta/`, keeps templates there, and lists private `_meta` folders in `EXCLUDE_DIRS`.
+
+## 0.0.22 (2026-12-09)
+
+#### Configurable vault layout
+- New settings `INBOX_DIR`, `JOURNAL_DIR`, `WEEKLY_DIR`, `ARCHIVE_DIR`, `CHANNELS_DIR`, `TEMPLATES_DIR`, `ATTACHMENTS_DIR`, `PROJECTS_DIR`, `AGENT_GUIDE` and `EXCLUDE_DIRS`, for vaults organised differently. Defaults are unchanged.
+- `.env.para.example` has a ready set for a PARA vault.
+- The MCP instructions no longer name `resources/`: agents are pointed to the agent guide and the configured folders.
+
+#### MCP tools (19 now)
+- **Finding:** `search` takes `folder`, `tag` and `where` (frontmatter values) and returns tags, a score and the section's line. New `list_notes` (e.g. every project with `status: active`) and `grep_notes` (exact text).
+- **Reading:** `read_note` can return the outline, one section or a line range. New `read_notes` reads up to 20 notes at once.
+- **Writing:** new `edit_note` replaces one exact piece of a note. `append_note` can add under a heading. `update_properties` keeps comments, quoting and the formatting of other keys.
+- **Keeping up:** new `list_changes` (what agents changed, by time or agent) and `get_diff`. New `whoami`.
+- **Guards:** agents can't change archived notes, templates, weekly digests, `EXCLUDE_DIRS` folders or notes marked `generated: true`. After a write, the agent is told about broken links, hidden characters and missing frontmatter.
+- The `author` parameter is gone: changes are recorded under the API key's name. Old clients that still send it keep working. The legacy `MCP_TOKEN` writes as `mcp-token`.
+- PDFs in `attachments/` are searchable and readable, and open as read-only text in the web UI.
+
+#### Web UI
+- Channels show an unread count, and have the ⋯ menu.
+- Clicking "Vault" in the sidebar goes home.
+
+## 0.0.21 (2026-12-09)
+
+- **⋯ menu button** on notes, folders, pinned notes and chats: opens the same menu as a right-click. Shown on hover with a mouse, always on touch screens.
+- **Sidebar refreshes by itself:** notes and chats created elsewhere (another device, an agent) appear within 15 seconds, and at once when you return to the tab.
+
+## 0.0.20 (2026-12-09)
+
+- **Review mode per API key.** In Settings → API keys, each key can write, have its writes reviewed, or be read-only. With "Review writes", everything the agent writes (notes, appends, properties, channel posts) waits under Proposals with a diff until you approve it; moves are refused. Approved changes are recorded as "<agent> (approved by owner)". Use it for agents that read the web or other untrusted text.
+- **Hidden characters.** Notes containing zero-width, text-direction or Unicode tag characters (text you can't see but an AI can) are listed in Brain health and flagged with a red warning button in the top bar. Diffs in Proposals and Changes show these characters as red `U+…` marks.
+- **Brain health is easier to read:** checks are grouped (Safety, Links, Upkeep, Overlap) in cards with counts, clean checks shrink to one ✓ line, long lists fold, and Suggest buttons fit on phones.
+- **Open tasks have their own button** with a count in the top bar; the bell counts agent changes, inbox and proposals.
+- The light/dark toggle is gone from the top bar (it's in Settings), and the clip button is gone from the Inbox page (still in the bell's menu).
+
+## 0.0.19 (2026-12-09)
+
+- **Pull down to refresh.** On a phone or tablet, pull down on any view that's scrolled to the top to reload. It also works in the installed app, which has no browser pull-to-refresh. Not in the editor, dialogs or the graph.
+- **Chat on phones:** the keyboard closes when you send a question, so the answer has the screen.
+- **Settings → API keys:** columns line up whatever the key names' lengths; details sit under each key, and phones get a compact layout.
+- **Settings → search index:** both vaults have an icon and line up.
+
+## 0.0.18 (2026-12-09)
+
+- **Agent edits show up in Changes right away**, before hjernefnutt commits them to git. They're marked "not committed yet" until the next commit, after which Diff and Revert work.
+- **One row per note per day.** A row lists only the edits and editors from that day, so a note under "Today" no longer shows who edited it earlier in the week.
+
+## 0.0.17 (2026-12-09)
+
+- **Agents are told when to use the brain.** The MCP instructions now ask agents to search the brain at the start of a task.
+- **README, "Connect an agent":** a block to add to the agent's own instructions file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`) so it searches before work and updates notes and the journal after it.
+- **`docs/AGENT.md` template:** points agents to that block if their instructions file doesn't have it yet.
+
+## 0.0.16 (2026-12-09)
+
+**Improved**
+
+- **New notes appear without reloading the page.** The note list in the sidebar now checks for notes agents have created once a minute, and right away when you switch back to the tab or app. It only redraws when something changed, so your scroll position and open folders stay put.
+- **Live updates say who changed the note.** When an agent edits the note you have open, the status now reads "Updated by <agent>" instead of "Updated elsewhere", and the "edited by" line names the agent immediately instead of after the next git commit. An edit from your own other tab says "Updated in another tab".
+
+## 0.0.15 (2026-12-09)
+
+**Fixed**
+
+- **Callout titles keep their formatting.** A title with **bold**, *italic*, `code` or a [[link]] used to stop at the first piece of formatting, and the rest of the title ended up in the callout's body.
+- **The name in the top bar reads "hjernefnutt"** again, not "hjerne fnutt". On phones it now shows the full name instead of just "hjerne".
+
+**Docs**
+
+- **New screenshots** in the README, all taken with the made-up brain from `dev/seed.py`, plus two from a phone.
+
+## 0.0.14 (2026-12-09)
+
+**Improved**
+
+- **Changes by agents is easier to read on a phone.** Each note takes two lines: its path, then the agents, the number of edits and the time (which phones used to hide). An opened note uses the full width, with each edit on one line, and diffs are more compact. The desktop layout is unchanged.
+
+## 0.0.13 (2026-12-09)
+
+**Security**
+
+- **The container image has no known fixable high or critical CVEs** (down from 14 in 0.0.12). The build now installs Debian's security updates (OpenSSL, glibc, zstd), and the unused system `pip`, which carried old copies of urllib3 and msgpack, is removed. The app's own packages are unchanged.
+- **KaTeX 0.18.10** (used by Mermaid for maths in diagrams) fixes a low-severity prototype-pollution issue.
+- **The weekly image scan now acts on what it finds:** if fixes are available, it rebuilds the latest release with them, so updates reach Unraid's update check without waiting for a release.
+
+**Updated**
+
+- **Mermaid 12** (diagrams) and **marked 18** (Markdown). Notes, tables, callouts, wikilinks, embeds, code and diagrams render the same as before; this was checked by comparing the rendered output of the old and new versions.
+- **GitHub Actions** used by the build and tests, to their current major versions.
+
+## 0.0.12 (2026-12-09)
+
+**Security**
+
+This release fixes the findings of a full code audit. Every fix has a test.
+
+- **The chat page:** a chat answer or note could hide a fake "Approve" button that approved a proposal, or triggered another action, in one click. Notes and answers can no longer carry such hidden attributes, and only real proposal buttons respond.
+- **Channels:** an agent could fake a message that looked like it came from you, using unusual line-break characters. It now shows as plain text.
+- **Changes:** an agent's edit was hidden when you edited the same note within the same minute. Every agent that touched a note is now listed.
+- **The chat:** a chat limited to a folder can no longer read notes outside it, it can't overwrite notes in your private inbox, and the model never sees a proposal's id. Approving a proposal fails if the note changed since it was proposed, instead of overwriting the newer version.
+- **Login:** parallel guesses can no longer get past the 8-try lockout, and overlong passwords are refused before hashing. The login cookie stays secure behind chained proxies.
+- **MCP:** a request without a valid key can never write, a key's read-only flag is checked together with the key, and agents can't sign as `owner` or `hjernefnutt`.
+- **Web clipper:** it connects to the address it checked (no DNS-rebinding trick), refuses multicast addresses, ignores proxy settings, and limits how long fetching images can take.
+- **Privacy:** an mcp note can no longer show images from the private vault. Saved chats and settings are written private (0600) from the start. The bundled Meilisearch no longer gets its key on the command line or the app's secrets in its environment.
+- **Container:** `compose.yml` drops all Linux capabilities and blocks privilege escalation.
+
+**Fixed**
+
+- **Notes with æ, ø, å (or any non-ASCII character) in their path** were missing from Changes, the weekly digest and Brain health's stale notes.
+- **Uploaded documents** disappeared from search after an index rebuild. A failed re-upload deleted the original document.
+- **Git sync:** a rebase conflict could commit conflict markers and stop syncing; it's now aborted, nothing is lost, and the error shows in the UI. A slow remote no longer blocks saving while it syncs.
+- **The chat:** sending twice, or switching chats while an answer streams, could overwrite the wrong chat. A dropped connection to the model now shows an error instead of a broken answer.
+- **Links inside tables** (`[[note]]` in a Markdown table) broke the table.
+- **More fixes:** merging notes no longer drops table lines; moving a folder moves its images too; Obsidian's `.obsidian/` and `.trash/` folders are no longer indexed; notes with Windows line endings get their frontmatter read; the journal button uses your local date; channels stop waiting when you leave them; damaged chat or settings files no longer break the page; and many smaller fixes.
+
+**New**
+
+- **Install it on your phone:** in Chrome on Android, choose "Install app" and hjernefnutt opens in its own window, with its own icon. Browser tabs show the icon too.
+- **Rename API keys** in Settings → API keys. The key itself stays the same.
+- **Phone layout:** the bell menu opens fully on screen, and Changes, Documents, the chat input, Settings and History fit small screens. Long lines in diffs wrap.
+- **Easier start:** an empty vault folder becomes a local git repository by itself, and `MCP_TOKEN` is optional (use per-agent API keys). The README has a two-minute quick start, a starter `AGENT.md` in `docs/`, how to reach it safely from outside (Tailscale or Pangolin; don't expose it directly), and updating and backups.
+- **Automatic security updates:** Dependabot keeps dependencies and the base image current. Minor and patch updates are tested, merged and released automatically. A weekly scan checks the published image for CVEs.
+
+## 0.0.11 (2026-12-09)
+
+**New**
+- **Search setup shows its progress.** While Meilisearch sets up semantic search or indexes changes, the status pill in the header shows a percentage, e.g. "Setting up semantic search · 41%". Hover over it to see the current step, e.g. "extracting embeddings (260 of 560)". Settings shows the same per vault. The numbers come from Meilisearch's own progress report. While the embedding model itself is downloading, Meilisearch reports no progress, so no percentage is shown then.
+
+## 0.0.10 (2026-12-09)
+
+**Fixed**
+- **Git push from the container failed with "No user exists for uid 1000".** The image runs as uid 1000 but had no user entry for it, and `ssh` refuses to run without one. Vault changes were committed but never pushed. The image now has a `hjernefnutt` user with uid 1000, so syncing with the vault remotes works. Commits made while it was failing are pushed on the next sync.
+
+## 0.0.9 (2026-12-09)
+
+**One container: Meilisearch is bundled**
+- The image now includes Meilisearch 1.60: the official Linux build, pinned and checksum-verified, for amd64 and arm64. With `MEILI_URL` empty, hjernefnutt starts it inside the container, reachable only there. Set `MEILI_URL` and `MEILI_MASTER_KEY` to keep using an external one.
+- Its index, master key and the bge-m3 embedding model (about 2.2 GB, downloaded on first start) live in `/files/meili`, so image updates don't download the model again.
+- A newer Meilisearch upgrades the index in place (`--upgrade-db`). If it can't open the old index, the index is moved to `data.ms.old` and rebuilt from the vaults.
+- `compose.yml` is now a single service. The image is about 940 MB, and the container uses about 3 GB of RAM once the model is loaded.
+
+**Also**
+- The image sets a default git identity (`hjernefnutt`), so vault commits work without extra settings.
+
+**Upgrading from an external Meilisearch:** leave `MEILI_URL` set and nothing changes. To switch to the bundled one, clear `MEILI_URL` and remove the old Meilisearch service. The first start rebuilds the index, and semantic search is ready once the model has downloaded.
+
+## 0.0.8 (2026-12-08)
+
+**New: folders**
+- **Folder view:** click a folder's name in the tree (or mcp/private itself) to open it in the main window. It shows the subfolders with note counts, the notes, a clickable path, and buttons for a new note or the table view. The arrow next to the name still only folds the tree.
+- **Search one folder:** the folder view has a search box that only searches that folder and its subfolders, one result per note. It uses Meilisearch's `STARTS WITH` filter.
+- **Limit a chat to a folder:** a folder picker next to the model picker limits any chat, new or old, to one folder. This covers the chat's first search and the model's own searches. The choice is saved with the chat. "Ask about this folder" in the folder view opens a chat with the folder already picked.
+
+## 0.0.7 (2026-12-08)
+
+**Better search for the chat and for MCP agents**
+- **One result per note:** the chat's sources and the MCP `search` tool now return the best-matching section of each note, instead of several sections of the same note. It uses Meilisearch's `distinct`. On 22 test questions, the chat's 8 sources now cover 8 different notes instead of 4.8 on average, and it finds the right note just as often. A search for something one big note covers (e.g. a cheat sheet) now also shows the other relevant notes.
+- **MCP search uses the reranker** when `RERANK_MODEL` is set, the same as the chat. This adds about 0.3 s per search. If the reranker is down, search keeps its normal order.
+
+The search box in the web UI is unchanged and still shows every matching section.
+
+## 0.0.6 (2026-12-08)
+
+**New**
+- **Optional reranker** (`RERANK_MODEL`): the chat fetches 30 search hits and asks a reranker model on your chat server (`/rerank`, e.g. llama.cpp `--reranking` with bge-reranker-v2-m3) to reorder them. Its order is blended with the search order. On 22 test questions, the right note was in the top 3 for 21 of them, up from 18. This adds about 0.3 s per search. If the reranker is down, search keeps its normal order. Leave `RERANK_MODEL` empty to turn it off.
+- **Questions stand out in the chat:** each question is a tinted card, so question/answer pairs are easy to tell apart.
+
+**Changed**
+- **Where the chat writes:** knowledge that isn't personal goes to mcp as a proposal, preferably into the existing note on the topic. Personal things go to the private inbox. After proposing to mcp, the chat can't also save a private copy in the same turn.
+- **Dates:** the chat knows today's date, so the notes it writes carry the right date.
+
+## 0.0.5 (2026-12-08)
+
+**New: approve proposals in the chat.** When the chat proposes a note for the mcp vault, a card appears right under its answer. It shows the target, the reason and the full text that would be written (or a diff if the note exists), with **Approve** and **Reject** buttons.
+
+- The card works the same for "Save as note… → Propose to mcp/inbox…".
+- The outcome is saved with the chat, so the card shows ✓ Approved or ✗ Rejected when you reopen it.
+- A card you leave unanswered still waits in Proposals and counts on the bell.
+
+The approval step itself stays. The chat reads both vaults, so a prompt-injected shared note could steer it into proposing private text. Showing the full text at the point where you approve is what catches that.
+
+## 0.0.4 (2026-12-08)
+
+**New: Could be combined.** A section in Brain health with a **Scan with the local model** button. For each pair of similar notes in the same folder, the model reads both and reports only the pairs that would clearly read better as one note: the same subject for the same purpose, or a short note that another note already covers. Notes on different aspects of a topic stay separate.
+
+Each hit comes with the model's reason and a ready "merge this into …" choice. Apply adds the text the target doesn't already have, points links at the note that stays, and moves the original to `archive/`. Results are kept until the next scan. The scan takes about a second per pair; MOCs and notes marked `reviewed` are skipped.
+
+Merge copies over every line the target doesn't already contain word for word, so a note that restates the same facts in different words is added in full. Tidy the merged section by hand.
+
+## 0.0.3 (2026-12-08)
+
+Tidying tools for the brain, run by your local chat model. You approve every change.
+
+**New**
+- **Inbox Suggest:** on each inbox card, the model proposes a folder, file name, tags and notes to link. Edit the path if you like, then Accept: the tags and a `Related:` line are added and the note is filed.
+- **Inbox in the sidebar** whenever something is waiting.
+- **Brain health Suggest:** on every row, the model picks a fix and you apply it.
+  - Broken link: point it at the note it meant.
+  - Orphan: link it from an overview (MOC) note.
+  - Project without status: set a status.
+  - Untouched for six months: keep or archive.
+- **Possible duplicates:** notes where most of the text also appears in another note.
+- **Thin notes:** stubs under 40 words.
+- **Merge:** for duplicates and thin notes. Only text the target lacks is added, links are pointed at the note that stays, and the original goes to `archive/`.
+
+The model only chooses from options the server lists (existing folders, notes, MOCs, statuses), and the server checks the choice again before applying it. The Suggest buttons only appear when `CHAT_BASE_URL` is set.
+
+**Fixed**
+- Links to notes with a dot in their name (e.g. `glm-5.3-notes`) weren't recognised. Those notes showed as orphans, and their links weren't updated on moves.
+
+## 0.0.2 (2026-12-08)
+
+Security release. Upgrade if you run 0.0.1.
+
+**Fixed**
+- Password guessing over HTTP Basic auth was not limited by the login lockout.
+- HTML in agent-written or clipped notes could impersonate parts of the page (chat box, confirm dialogs) and load remote images or CSS to send data out. Note HTML is now sanitised more strictly, the page loads no images from other sites, and inline scripts are pinned by hash in the Content Security Policy.
+- A shared note could embed a private note's text.
+- One write key could freeze or crash the server with a YAML alias bomb, a line of `[[[[`, or a huge note.
+- A symlink committed to the shared repo could get files outside the vault indexed and searchable over MCP.
+- Session cookies were signed with a key derived from the password, and logging out didn't revoke them.
+- Agents could forge `Changed-by` attribution with control characters in file names, and reach channels through `./channels/…` paths.
+- The local chat could overwrite any private note; it can now only write to `private/inbox/`.
+
+**Changed**
+- The clipper saves a page's images into the vault, so they still show.
+- Uploads are capped at 100 MB; the Docker image runs as uid 1000.
+- "Clip a web page" is in the review menu.
+
+After upgrading, everyone is logged out once (sessions use a new secret).
+
+## 0.0.1 (2026-12-08)
+
+First release of hjernefnutt: one Markdown brain for you and your AI agents, with a private side only you and a local LLM can see.
+
+**Highlights**
+
+- MCP server with 12 tools, one API key per agent, read-only keys, safe concurrent writes and agent channels
+- Two git-backed vaults: `mcp` (shared with agents) and `private` (web UI and local chat only)
+- Web UI: editor with live preview, hybrid keyword + semantic search, local LLM chat with sources and proposals, inbox triage, brain health, history and undo, light and dark themes
+
+**Container image** (amd64, arm64)
+
+```
+docker pull ghcr.io/distinctmotives/hjernefnutt:0.0.1
+```
+
+See the README for setup.

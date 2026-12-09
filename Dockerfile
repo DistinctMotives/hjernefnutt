@@ -18,6 +18,7 @@ RUN set -e; case "$TARGETARCH" in \
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
+COPY CHANGELOG.md ./
 COPY hjernefnutt ./hjernefnutt
 ENV PATH=/app/.venv/bin:$PATH HOME=/tmp \
     GIT_AUTHOR_NAME=hjernefnutt GIT_AUTHOR_EMAIL=hjernefnutt@localhost \

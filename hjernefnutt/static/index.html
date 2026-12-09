@@ -507,6 +507,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
     <section id="v-table" class="view" hidden></section>
     <section id="v-folder" class="view" hidden></section>
     <section id="v-clip" class="view" hidden></section>
+    <section id="v-changelog" class="view" hidden></section>
     <section id="v-chat" class="view" hidden>
       <div class="chat" id="log"><p class="sub">Local model on your own hardware. It sees both vaults, writes to private, and can only <i>propose</i> changes to mcp.</p></div>
       <div class="chatform" style="flex-direction:column;gap:8px">
@@ -549,6 +550,8 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
       <div class="mut" id="pw-msg" role="alert"></div>
       <div style="display:flex;gap:8px"><button type="button" class="btn" id="pw-cancel">Cancel</button><button type="button" class="btn p" id="pw-save">Save password</button></div>
     </div></div>
+  <div class="mut" style="font-size:13px;margin:4px 0 12px">hjernefnutt <span id="version"></span> ·
+    <a href="#/changelog" id="whatsnew" style="color:var(--acc)">What's new</a></div>
   <div class="row" style="justify-content:space-between"><button type="button" class="btn" id="logout">Log out</button><button class="btn p" value="ok">Done</button></div>
 </form></dialog>
 <div id="ctx" role="menu" hidden></div>
@@ -755,14 +758,14 @@ async function show(name) {
   if (name !== 'note') watchCtl?.abort();
   view = name;
   $('#v-note').style.display = name === 'note' ? 'contents' : 'none';
-  for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'table', 'clip', 'folder']) $(`#v-${v}`).hidden = v !== name;
+  for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'table', 'clip', 'folder', 'changelog']) $(`#v-${v}`).hidden = v !== name;
   $$('.tools .ib[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === name));
   $('#review').setAttribute('aria-pressed', REVIEW.some(r => r[0] === name));
   if (!['note', 'channel', 'history', 'table', 'folder'].includes(name)) setHash(name === 'chat' && chatId ? '/chat/' + chatId : '/' + name);
   if (name === 'channel') return true;
-  if (name !== 'note') setCrumb(null, {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', table: 'Table', clip: 'Clip a web page'}[name]);
+  if (name !== 'note') setCrumb(null, {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', table: 'Table', clip: 'Clip a web page', changelog: "What's new"}[name]);
   else if (current) setCrumb(current);
-  ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth})[name]?.();
+  ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth, changelog: loadChangelog})[name]?.();
   return true;
 }
 $$('[data-view]').forEach(b => b.onclick = () => show(b.dataset.view));
@@ -2167,6 +2170,15 @@ async function acceptSuggestion(card, n, b) {
   } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
 }
 // ---------- brain health ----------
+// version (from pyproject.toml) in Settings, with the changelog shipped in the image
+$('#version').textContent = DIR.version || '';
+$('#whatsnew').onclick = () => $('#settings').close();
+async function loadChangelog() {
+  const r = await api('/api/changelog');
+  $('#v-changelog').innerHTML = `<div class="page"><div class="md">${render(r.markdown, 'mcp')}</div>
+    <p class="mut"><a href="https://github.com/DistinctMotives/hjernefnutt/releases" target="_blank" rel="noopener">All releases on GitHub</a></p></div>`;
+  highlight($('#v-changelog'));
+}
 async function loadHealth() {
   $('#v-health').innerHTML = '<div class="page"><h1>Brain health</h1><p class="note-msg">Checking…</p></div>';
   if (chatOn === null) await status().catch(() => {});
@@ -2377,7 +2389,7 @@ async function openClip(url = '') {
   })();
 })();
 function route(start) {  // URL hash → view; on startup an empty hash means the start view, on Back it means the brain view
-  const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
+  const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health|changelog)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
   if (c) return openChat(c[1]);
   const cl = location.hash.match(/^#\/clip(?:\?url=(.*))?$/);
   if (cl) return openClip(cl[1] ? dec(cl[1]) : '');
