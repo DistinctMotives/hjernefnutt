@@ -587,3 +587,15 @@ http.server.HTTPServer((host, int(port)), H).serve_forever()
     url2, key2, stop2 = bundled.start(d, str(fake), timeout=15, addr=addr)  # can't open it: moved aside, fresh start
     assert key2 == key and (d / "data.ms.old" / "broken").exists() and not (d / "data.ms" / "broken").exists()
     stop2()
+
+
+def test_index_progress_from_meili_batches():
+    from types import SimpleNamespace
+    from hjernefnutt.vault import Vault
+    batch = {"stats": {"indexUids": {"shared": 3}}, "progress": {"percentage": 41.4, "steps": [
+        {"currentStep": "indexing", "finished": 3, "total": 4}, {"currentStep": "extracting embeddings", "finished": 7, "total": 24},
+        {"currentStep": "document", "finished": 260, "total": 560}]}}
+    v = SimpleNamespace(name="shared", meili=SimpleNamespace(http=SimpleNamespace(get=lambda path: {"results": [batch]})))
+    assert Vault._progress(v) == {"percent": 41, "stage": "extracting embeddings", "done": 260, "total": 560}
+    v.name = "private"  # a batch for another index isn't ours
+    assert Vault._progress(v) is None

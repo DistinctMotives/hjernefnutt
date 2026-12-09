@@ -209,7 +209,24 @@ class Vault:
         embedder = "off" if not self.semantic else "ready"
         if self.semantic and self.settings_task is not None and self.meili.get_task(self.settings_task).status in ("enqueued", "processing"):
             embedder = "setting up"
-        return {"pending": pending, "notes": len(self.hashes), "chunks": self.index.get_stats().number_of_documents, "embedder": embedder}
+        return {"pending": pending, "notes": len(self.hashes), "chunks": self.index.get_stats().number_of_documents,
+                "embedder": embedder, "progress": self._progress() if pending or embedder == "setting up" else None}
+
+    def _progress(self) -> dict | None:
+        """Meilisearch's own progress for the batch it is working on for this index: overall percent and the innermost
+        step, e.g. {"percent": 41, "step": "document", "done": 260, "total": 560} while embeddings are computed."""
+        try:
+            batches = self.meili.http.get("batches?statuses=processing&limit=5")["results"]
+        except Exception:
+            return None
+        for b in batches:
+            p = b.get("progress") or {}
+            if self.name in ((b.get("stats") or {}).get("indexUids") or {}) and p.get("steps"):
+                names = [s.get("currentStep", "") for s in p["steps"]]
+                last = p["steps"][-1]
+                stage = next((n for n in reversed(names) if "embedding" in n), names[-1])  # the step worth naming
+                return {"percent": int(p.get("percentage") or 0), "stage": stage, "done": last.get("finished"), "total": last.get("total")}
+        return None
 
     def flush(self):
         """Wait until every queued index change is searchable (tests, mostly)."""
