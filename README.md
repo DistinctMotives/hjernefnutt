@@ -191,6 +191,9 @@ Gemini CLI):
   update the project or topic note and add one line to today's journal. Read AGENT.md before your first write in a
   session. Skip trivial work.
 - Use the MCP only; don't read or edit a local checkout of the brain.
+- Keep reads and writes small: `edit_note` to change part of a note instead of rewriting it with `write_note`,
+  `append_note` (with `heading=` for a section) for log lines, and `read_note` with `outline=True` then `section=` for
+  long notes. AGENT.md has the details and wins if the two disagree.
 ```
 
 ## Reaching it from outside
