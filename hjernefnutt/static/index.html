@@ -61,8 +61,11 @@
   .shead { display:flex; align-items:center; padding:12px 12px 12px 18px; border-bottom:1px solid var(--line); }
   .shead strong { font-weight:500; margin-right:auto; }
   aside details.sec { border-bottom:1px solid var(--line); }
+  /* section headers: a shaded band that stays at the top while its section scrolls, so they stand out from their rows */
   aside details.sec > summary { list-style:none; display:flex; align-items:center; gap:8px; padding:12px 14px 12px 18px; cursor:pointer;
-                                color:var(--fg); font-weight:500; user-select:none; }
+                                color:var(--fg); font-weight:650; user-select:none; position:sticky; top:0; z-index:1;
+                                background:color-mix(in srgb, var(--fg) 6%, var(--side)); }
+  aside details.sec[open] > summary { border-bottom:1px solid var(--line); margin-bottom:6px; }
   aside details.sec > summary::-webkit-details-marker { display:none; }
   aside details.sec > summary .n { color:var(--mut); font-weight:400; }
   aside details.sec > summary::after { content:""; margin-left:auto; width:7px; height:7px; border-right:1.5px solid var(--mut);
