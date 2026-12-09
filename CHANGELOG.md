@@ -2,6 +2,13 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.26 (2026-12-09)
+
+- **Choose the embedding model per vault:** `EMBED_SOURCE` (mcp vault) and `PRIVATE_EMBED_SOURCE` (private vault) can be `huggingFace` (default: bge-m3 inside Meilisearch, as before), `openai` (any OpenAI-style `/embeddings` endpoint: llama.cpp, llama-swap, vLLM, OpenRouter…), `ollama`, or `off` (keyword search only), with `EMBED_URL`, `EMBED_MODEL`, `EMBED_DIMENSIONS` and `EMBED_API_KEY`. On a small host this makes the first index take seconds instead of an hour, without the ~3 GB model. The private vault has its own settings and never uses the mcp vault's. An embedding server receives all of a vault's text and every search query, so give the private vault only a server you trust.
+- **Embedding servers on your network work:** the bundled Meilisearch now allows internal addresses, which it refuses by default. With your own Meilisearch, set `MEILI_EXPERIMENTAL_ALLOWED_IP_NETWORKS=any` there.
+- **An embedding server that is down no longer hides notes:** a changed note keeps its previous version in the index until the new one is embedded, failed batches are retried after every git sync, and the header and Settings say when semantic search is failing.
+- Unset, nothing changes: an existing index is not re-embedded.
+
 ## 0.0.25 (2026-12-09)
 
 - **Version in the web UI:** Settings shows the running version, with a "What's new" link.

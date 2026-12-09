@@ -26,7 +26,7 @@ from . import chat, clip, digest, mcp_server
 from . import meili as bundled_meili
 from .chats import Chats
 from .auth import ApiKeys, Sessions, _write_private
-from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, LAYOUT, folders, PROJECTS, TEMPLATES, IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, link_key, search_all
+from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, LAYOUT, folders, PROJECTS, TEMPLATES, IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, embedder, link_key, search_all
 from .vault import _frontmatter as vault_frontmatter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -56,8 +56,10 @@ else:  # the bundled one (the container image ships it): index, key and embeddin
     meili = Client(meili_url, meili_key)
 # side "mcp" = the vault exposed over MCP (index uid stays "shared" so a rename needs no re-embedding)
 prefix = env.get("INDEX_PREFIX", "")  # lets a second instance (e.g. a sandbox) share one Meilisearch
-shared = Vault(prefix + "shared", env.get("SHARED_VAULT", "/vault/shared"), meili, files / "shared", skip_dirs=(TEMPLATES.rstrip("/"), *(d.rstrip("/") for d in EXCLUDE)), side="mcp")
-private = Vault(prefix + "private", env.get("PRIVATE_VAULT", "/vault/private"), meili, files / "private", skip_dirs=("outbox", *(d.rstrip("/") for d in EXCLUDE)), side="private")
+shared = Vault(prefix + "shared", env.get("SHARED_VAULT", "/vault/shared"), meili, files / "shared", skip_dirs=(TEMPLATES.rstrip("/"), *(d.rstrip("/") for d in EXCLUDE)), side="mcp",
+               embedder=embedder())
+private = Vault(prefix + "private", env.get("PRIVATE_VAULT", "/vault/private"), meili, files / "private", skip_dirs=("outbox", *(d.rstrip("/") for d in EXCLUDE)), side="private",
+                embedder=embedder("PRIVATE_"))  # never the shared settings: its own, local by default
 vaults = {"mcp": shared, "private": private}
 OWNER = "owner (web UI)"
 sessions = Sessions(OWNER_USERNAME, OWNER_PASSWORD, PASSWORD_FILE, files / "session-secret.json")

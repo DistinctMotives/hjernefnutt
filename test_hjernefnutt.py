@@ -48,7 +48,7 @@ def vaults(tmp_path):
     for v in (shared, private):
         v.semantic = False  # keyword-only keeps tests fast; embedder is checked separately
         v._wait(meili.create_index(v.name, {"primaryKey": "id"}))
-        v._wait(v.index.update_settings({"filterableAttributes": ["path", "source", "tags"]}))
+        v._wait(v.index.update_settings({"filterableAttributes": ["path", "source", "tags", "id"]}))
         v.reindex()
         v.flush()
     yield shared, private

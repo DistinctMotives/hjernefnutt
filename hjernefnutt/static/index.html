@@ -1509,14 +1509,16 @@ async function pollIndex() {
   try {
     const r = await api('/api/index'), sides = Object.entries(r);
     const pending = sides.reduce((a, [, v]) => a + v.pending, 0), setup = sides.some(([, v]) => v.embedder === 'setting up');
+    const failing = sides.find(([, v]) => v.embedder === 'failing');
     busy = pending > 0 || setup;
     $('pre.brain').classList.toggle('busy', busy);
-    $('#idx').hidden = !busy;
+    $('#idx').hidden = !busy && !failing;
     const prog = sides.map(([, v]) => v.progress).find(Boolean);  // Meilisearch's own progress for the current batch
-    $('#idx').textContent = (setup ? 'Setting up semantic search' : `Indexing ${pending} change${pending === 1 ? '' : 's'}`) + (prog ? ` · ${prog.percent}%` : '…');
+    $('#idx').textContent = busy ? (setup ? 'Setting up semantic search' : `Indexing ${pending} change${pending === 1 ? '' : 's'}`) + (prog ? ` · ${prog.percent}%` : '…')
+      : 'Semantic search failing';  // the embedding endpoint is down: keyword search still works, retried every minute
     $('#idx').title = prog ? `${prog.stage}${prog.total ? ` (${prog.done} of ${prog.total})` : ''}. Click for details.` : 'Click for details.';
     $('#idx-info').innerHTML = sides.map(([side, v]) => `<div>${side === 'private' ? I.lock : I.server}<b>${esc(side)}</b>
-      <span class="mut">${v.notes} notes · ${v.chunks} chunks · semantic ${esc(v.embedder)} · ${v.pending ? `${v.pending} queued` : 'up to date'}${v.progress ? ` · ${v.progress.percent}%, ${esc(v.progress.stage)}${v.progress.total ? ` ${v.progress.done}/${v.progress.total}` : ''}` : ''}</span></div>`).join('');
+      <span class="mut">${v.notes} notes · ${v.chunks} chunks · semantic ${esc(v.embedder)} · ${v.pending ? `${v.pending} queued` : 'up to date'}${v.progress ? ` · ${v.progress.percent}%, ${esc(v.progress.stage)}${v.progress.total ? ` ${v.progress.done}/${v.progress.total}` : ''}` : ''}${v.error ? ` · ${esc(v.error)}` : ''}</span></div>`).join('');
   } catch { $('#idx').hidden = true; $('pre.brain').classList.remove('busy'); }
   idxTimer = setTimeout(pollIndex, busy ? 2000 : 10000);
 }

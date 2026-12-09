@@ -51,7 +51,10 @@ def _launch(binary: str, data_dir: Path, key: str, addr: str) -> subprocess.Pope
     # The key goes in the environment (only this user can read it), not argv (ps shows that to everyone);
     # the app's own secrets stay out.
     environ = {k: v for k, v in os.environ.items() if k not in SECRETS} | {
-        "HOME": str(data_dir), "MEILI_LOG_LEVEL": os.environ.get("MEILI_LOG_LEVEL", "WARN"), "MEILI_MASTER_KEY": key}
+        "HOME": str(data_dir), "MEILI_LOG_LEVEL": os.environ.get("MEILI_LOG_LEVEL", "WARN"), "MEILI_MASTER_KEY": key,
+        # Meilisearch refuses embedding endpoints on internal addresses unless allowed; here only the owner's own
+        # EMBED_URL settings choose them (agents can't), so a LAN llama.cpp or Ollama works without extra setup
+        "MEILI_EXPERIMENTAL_ALLOWED_IP_NETWORKS": os.environ.get("MEILI_EXPERIMENTAL_ALLOWED_IP_NETWORKS", "any")}
     return subprocess.Popen(cmd, env=environ, preexec_fn=_die_with_parent)
 
 

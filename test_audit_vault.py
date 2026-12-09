@@ -261,3 +261,98 @@ assert "journal" not in desc["append_note"] and "log lines" in desc["append_note
     r = subprocess.run([sys.executable, "-c", "from hjernefnutt import mcp_server; assert 'Daily log lines go in journal/' in mcp_server.RULES"],
                        env={k: v for k, v in os.environ.items() if k != "JOURNAL_DIR"}, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_embedder_settings(monkeypatch):
+    from hjernefnutt.vault import EMBEDDER, embedder
+    for k in [k for k in os.environ if "EMBED_" in k]:
+        monkeypatch.delenv(k)
+    assert embedder() is EMBEDDER and embedder("PRIVATE_") is EMBEDDER  # unset: bundled bge-m3
+    monkeypatch.setenv("EMBED_SOURCE", "off")
+    assert embedder() is None and embedder("PRIVATE_") is EMBEDDER  # private never inherits
+    monkeypatch.setenv("EMBED_SOURCE", "openai")
+    with pytest.raises(SystemExit):  # url and model are required
+        embedder()
+    monkeypatch.setenv("EMBED_URL", "https://openrouter.ai/api/v1/embeddings")
+    monkeypatch.setenv("EMBED_MODEL", "baai/bge-m3")
+    monkeypatch.setenv("EMBED_API_KEY", "k")
+    monkeypatch.setenv("EMBED_DIMENSIONS", "1024")
+    e = embedder()  # the shared vault may use a hosted endpoint
+    assert e["source"] == "rest" and e["request"]["model"] == "baai/bge-m3" and e["apiKey"] == "k" and e["dimensions"] == 1024
+    monkeypatch.setenv("PRIVATE_EMBED_SOURCE", "ollama")
+    monkeypatch.setenv("PRIVATE_EMBED_MODEL", "bge-m3")
+    monkeypatch.setenv("PRIVATE_EMBED_URL", "http://ollama:11434/api/embed")
+    p = embedder("PRIVATE_")
+    assert p["source"] == "ollama" and p["url"].startswith("http://ollama") and "apiKey" not in p  # own settings only
+    monkeypatch.setenv("EMBED_SOURCE", "cohere")
+    with pytest.raises(SystemExit):
+        embedder()
+
+
+# Opt-in: Meilisearch must reach this machine at EMBED_TEST_HOST (e.g. 127.0.0.1 for a host-network Meilisearch)
+# and allow it (MEILI_EXPERIMENTAL_ALLOWED_IP_NETWORKS); unreachable, it retries for minutes before failing.
+@pytest.mark.skipif(not (os.environ.get("MEILI_URL") and os.environ.get("EMBED_TEST_HOST")), reason="EMBED_TEST_HOST not set")
+def test_remote_embedder_down_keeps_notes_and_retries(tmp_path):
+    """An OpenAI-style endpoint: semantic search works; while it is down a changed note keeps its old version in
+    the index (keyword search still finds it), the UI hears about it, and the next check re-indexes it."""
+    import hashlib
+    import json
+    import threading
+    import uuid
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from meilisearch import Client
+    from hjernefnutt.vault import TEMPLATE, Vault
+
+    state = {"up": True}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if not state["up"]:
+                self.send_response(400)  # Meilisearch doesn't retry a 4xx: the task fails right away
+                self.end_headers()
+                return
+            vec = lambda t: [b / 255 for b in hashlib.sha256(t.encode()).digest()[:8]]
+            out = json.dumps({"data": [{"embedding": vec(t)} for t in body["input"]]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+    srv = ThreadingHTTPServer((os.environ["EMBED_TEST_HOST"], 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    meili = Client(os.environ["MEILI_URL"], os.environ.get("MEILI_MASTER_KEY"))
+    emb = {"source": "rest", "url": f"http://{os.environ['EMBED_TEST_HOST']}:{srv.server_port}/v1/embeddings", "dimensions": 8,
+           "request": {"model": "fake", "input": ["{{text}}", "{{..}}"]},
+           "response": {"data": [{"embedding": "{{embedding}}"}, "{{..}}"]}, "documentTemplate": TEMPLATE}
+    (tmp_path / "v").mkdir()
+    (tmp_path / "v" / "net.md").write_text("# Network\nThe quokkafirewall lives in the rack.\n")
+    v = Vault(f"t-emb-{uuid.uuid4().hex[:8]}", tmp_path / "v", meili, tmp_path / "f", embedder=emb)
+    try:
+        v.setup()
+        v.check_embedder()
+        assert v.semantic and v.embed_error == ""
+        v.reindex()
+        v.flush()
+        assert v.search("quokkafirewall")[0]["path"] == "net.md"
+        assert v.meili.multi_search([v._query("rack", 1.0)])["results"][0]["hits"]  # a purely semantic query works
+        state["up"] = False
+        v.write("net.md", "# Network\nThe quokkafirewall moved to the shelf.\n", "t")
+        v.flush()
+        assert [h["path"] for h in v.search("quokkafirewall")] == ["net.md"]  # the old version is still found
+        v.retry_failed()  # sees the failure, says so, and queues the note again (fails again: still down)
+        v.flush()
+        assert v.index_status()["embedder"] == "failing" and "retrying" in v.index_status()["error"]
+        state["up"] = True
+        v.retry_failed()  # the newer failure: queued once more, and now it goes through
+        v.flush()
+        assert [h["path"] for h in v.index.search("shelf")["hits"]] == ["net.md"]  # the new version is indexed
+        v.retry_failed()  # nothing new failed: no more retries, and the UI hears it works again
+        assert v.index_status()["embedder"] == "ready" and v.embed_error == ""
+    finally:
+        srv.shutdown()
+        meili.delete_index(v.name)

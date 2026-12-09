@@ -96,6 +96,9 @@ hjernefnutt ──────┼─ web UI + /api (password) ── both vaults
   proposal you approve, so a prompt-injected shared note can't make the chat leak private notes.
 - **The chat is meant for a local model.** It reads your private vault and sends what it finds to `CHAT_BASE_URL`. Point
   it at a model you run yourself; a hosted endpoint would see your private notes.
+- **So is semantic search.** By default the embedding model runs inside the bundled Meilisearch. If you point a vault at
+  an embedding server (`EMBED_*`, `PRIVATE_EMBED_*`), that server receives all of that vault's text and every search
+  query. The private vault has its own settings and never uses the mcp vault's: give it only a server you trust.
 - **The web UI is locked down:** password login with lockout, `SameSite` session cookies signed with a random secret
   (logging out revokes them), a custom-header CSRF check, and a strict Content Security Policy. Every library is bundled
   locally, so the page never loads code from elsewhere.
@@ -107,7 +110,7 @@ hjernefnutt ──────┼─ web UI + /api (password) ── both vaults
 
 - **A machine to run it on**, with Docker (or Python 3.14 and git). It's a single container, amd64 or arm64.
 - **About 3 GB of disk** for the search index and its multilingual embedding model (downloaded on first start), plus
-  your notes.
+  your notes. On a small host, use an embedding server you already run instead (see `EMBED_SOURCE` below).
 - **Optional: a local LLM server** with an OpenAI-compatible API (llama.cpp, llama-swap, Ollama…) for the chat. Without
   one, everything except the chat works.
 - **Optional: git remotes** for the vaults, e.g. a GitHub repo for the mcp vault. Without them, each vault is a local git
@@ -256,6 +259,8 @@ All settings are environment variables; [`.env.example`](.env.example) lists and
 | `GIT_INTERVAL` | Seconds between git commit / pull / push runs (default 60). |
 | `INBOX_DIR`, `JOURNAL_DIR`, `ARCHIVE_DIR`, … | Vault layout: the folders hjernefnutt gives a meaning to, for a vault organised differently (e.g. PARA). Defaults are `inbox`, `journal`, `archive` and so on; `.env.example` lists them all, and [`.env.para.example`](.env.para.example) has a set for a PARA vault. `EXCLUDE_DIRS` leaves folders out of search, lists and agent writes. |
 | `MEILI_URL`, `MEILI_MASTER_KEY` | Only to use a Meilisearch you already run; by default the app runs its own. |
+| `EMBED_SOURCE`, `EMBED_URL`, `EMBED_MODEL`, `EMBED_DIMENSIONS`, `EMBED_API_KEY` | The mcp vault's embedding model for semantic search. `huggingFace` (default): bge-m3 inside Meilisearch, on CPU. `openai`: any OpenAI-style `/embeddings` endpoint (llama.cpp, llama-swap, vLLM, OpenRouter…). `ollama`: Ollama's `/api/embed`. `off`: keyword search only. The server receives all of the vault's text and every search query. Changing it re-embeds the vault. |
+| `PRIVATE_EMBED_*` | The same for the private vault, set separately: it never uses the `EMBED_*` settings. Use only a server you run and trust. With your own Meilisearch, allow internal addresses there with `MEILI_EXPERIMENTAL_ALLOWED_IP_NETWORKS=any`; the bundled one does. |
 | `DIGEST` | Weekly digest note: `auto` (default; last week's is written by itself), `manual` (only the button on the Changes page) or `off`. Settings in the web UI overrides it. |
 | `MCP_TOKEN` | Legacy shared bearer token; its changes are recorded as `mcp-token`. Prefer one API key per agent. |
 

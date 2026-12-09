@@ -20,13 +20,42 @@ from meilisearch.errors import MeilisearchApiError
 
 log = logging.getLogger("hjernefnutt")
 
+TEMPLATE = "{{doc.title}}. {{doc.heading}}. {{doc.body|truncatewords: 200}}"
 EMBEDDER = {
     "source": "huggingFace",  # runs inside Meilisearch, on CPU
     # bge-m3 beat multilingual-e5-small (MRR 0.78 vs 0.60) on 8 EN/NO queries over the real brain;
     # cost: ~100 ms per query and ~7 min first full index on 8 cores
     "model": "BAAI/bge-m3",
-    "documentTemplate": "{{doc.title}}. {{doc.heading}}. {{doc.body|truncatewords: 200}}",
+    "documentTemplate": TEMPLATE,
 }
+
+
+def embedder(prefix: str = "") -> dict | None:
+    """The Meilisearch embedder from <prefix>EMBED_* settings; None = keyword search only.
+    huggingFace (default): bge-m3 inside Meilisearch. openai: any OpenAI-style /embeddings endpoint (Meilisearch's
+    openAi source accepts only OpenAI's own models, so this is its rest source). ollama: Ollama's /api/embed.
+    The endpoint receives every note chunk and every search query; the private vault reads only PRIVATE_EMBED_*."""
+    env = os.environ
+    source = env.get(prefix + "EMBED_SOURCE", "").strip().lower() or "huggingface"
+    if source == "off":
+        return None
+    if source == "huggingface":
+        return EMBEDDER
+    if source not in ("openai", "ollama"):
+        raise SystemExit(f"{prefix}EMBED_SOURCE must be huggingFace, openai, ollama or off, not {source!r}")
+    url, model = env.get(prefix + "EMBED_URL", "").strip(), env.get(prefix + "EMBED_MODEL", "").strip()
+    if not url or not model:
+        raise SystemExit(f"{prefix}EMBED_SOURCE={source} needs {prefix}EMBED_URL and {prefix}EMBED_MODEL")
+    e = {"source": "rest", "url": url, "request": {"model": model, "input": ["{{text}}", "{{..}}"]},
+         "response": {"data": [{"embedding": "{{embedding}}"}, "{{..}}"]}} if source == "openai" else \
+        {"source": "ollama", "url": url, "model": model}
+    if key := env.get(prefix + "EMBED_API_KEY", "").strip():
+        e["apiKey"] = key
+    if dims := env.get(prefix + "EMBED_DIMENSIONS", "").strip():
+        e["dimensions"] = int(dims)
+    return e | {"documentTemplate": TEMPLATE}
+
+
 MAX_CHUNK = 2500  # chars; smaller chunks retrieve more precisely
 
 
@@ -292,7 +321,7 @@ def _tags(fm: dict) -> list[str]:
 
 class Vault:
     def __init__(self, name: str, root: str | Path, meili: Client, files_dir: str | Path,
-                 skip_dirs: tuple[str, ...] = (), side: str = ""):
+                 skip_dirs: tuple[str, ...] = (), side: str = "", embedder: dict | None = EMBEDDER):
         self.name = name  # Meilisearch index uid
         self.side = side or name  # "shared" / "private"
         self.root = Path(root).resolve()
@@ -306,7 +335,10 @@ class Vault:
         self.authors: dict[str, set[str]] = {}  # path -> actors since last commit
         self.git_error = ""
         self.stopping = threading.Event()  # set on shutdown
-        self.semantic = True
+        self.embedder = embedder  # None: keyword search only
+        self.semantic = embedder is not None
+        self.embed_error = ""  # why semantic search is off or lagging, for the UI
+        self.failed_seen = 0  # newest failed indexing task already retried
         self.last_task: int | None = None
         self.settings_task: int | None = None
         if not (self.root / ".git").exists():  # a plain folder becomes a local-only repo: history, Changes and undo work
@@ -363,10 +395,19 @@ class Vault:
             self.meili.get_index(self.name)
         except MeilisearchApiError:  # first start: searches fail until the index exists
             self._wait(self.meili.create_index(self.name, {"primaryKey": "id"}))
+        try:
+            old = (self.meili.http.get(f"indexes/{self.name}/settings/embedders") or {}).get("default")
+        except MeilisearchApiError:
+            old = None
+        if old and self.embedder and any(old.get(k) != self.embedder.get(k) for k in ("source", "model", "url", "request")):
+            log.warning("%s: embedder changed to %s %s: every chunk is embedded again", self.name,
+                        self.embedder["source"], self.embedder.get("model") or self.embedder["request"]["model"])
+            if old.get("source") != self.embedder["source"]:  # another source can't be patched over the old one's fields
+                self.index.update_settings({"embedders": {"default": None}})
         self.settings_task = self.index.update_settings({
-            "filterableAttributes": ["path", "source", "tags"],
+            "filterableAttributes": ["path", "source", "tags", "id"],  # id: _replace keeps a note's current chunks
             "searchableAttributes": ["title", "heading", "body", "tags", "path"],
-            "embedders": {"default": EMBEDDER},
+            "embedders": {"default": self.embedder},  # None removes it
         }).task_uid
 
     def check_embedder(self):
@@ -377,6 +418,23 @@ class Vault:
         if done.status != "succeeded":
             log.warning("%s: embedder setup failed (%s); keyword search only", self.name, done.error)
             self.semantic = False
+            self.embed_error = f"embedder setup failed: {(done.error or {}).get('message', done.error)}"
+
+    def retry_failed(self):
+        """An embedder that can't be reached fails the whole batch: those notes keep their previous version in the
+        index (see _replace). When the newest indexing task failed, sync again: reindex finds the notes whose
+        indexed hash is stale or missing and queues them once more."""
+        q = {"indexUids": [self.name], "types": ["documentAdditionOrUpdate"], "limit": 1}
+        last = self.meili.get_tasks(q | {"statuses": ["succeeded", "failed"]}).results
+        if last and last[0].status == "failed":
+            self.embed_error = f"indexing failed, retrying: {(last[0].error or {}).get('message', last[0].error)}"[:300]
+        elif self.semantic:
+            self.embed_error = ""
+        failed = self.meili.get_tasks(q | {"statuses": ["failed"]}).results
+        if failed and failed[0].uid > self.failed_seen:
+            self.failed_seen = failed[0].uid
+            log.warning("%s: indexing task %d failed; syncing the index again", self.name, failed[0].uid)
+            self.reindex()
 
     def _wait(self, task):
         done = self.meili.wait_for_task(task.task_uid, timeout_in_ms=600_000, interval_in_ms=100)
@@ -386,11 +444,12 @@ class Vault:
     def index_status(self) -> dict:
         """For the UI: queued index changes, notes/chunks indexed, and whether semantic search is ready."""
         pending = self.meili.get_tasks({"indexUids": [self.name], "statuses": ["enqueued", "processing"], "limit": 1}).total
-        embedder = "off" if not self.semantic else "ready"
+        embedder = "off" if not self.semantic else "failing" if self.embed_error else "ready"
         if self.semantic and self.settings_task is not None and self.meili.get_task(self.settings_task).status in ("enqueued", "processing"):
             embedder = "setting up"
         return {"pending": pending, "notes": len(self.hashes), "chunks": self.index.get_stats().number_of_documents,
-                "embedder": embedder, "progress": self._progress() if pending or embedder == "setting up" else None}
+                "embedder": embedder, "error": self.embed_error,
+                "progress": self._progress() if pending or embedder == "setting up" else None}
 
     def _progress(self) -> dict | None:
         """Meilisearch's own progress for the batch it is working on for this index: overall percent and the innermost
@@ -414,12 +473,20 @@ class Vault:
             self.meili.wait_for_task(self.last_task, timeout_in_ms=600_000, interval_in_ms=100)
 
     def _replace(self, paths: list[str], docs: list[dict]):
-        # Meili applies tasks in order, so nobody waits for embedding; writes return immediately
-        for i in range(0, len(paths), 100):
-            f = "path IN [" + ", ".join(f'"{_q(p)}"' for p in paths[i:i + 100]) + "]"
-            self.last_task = self.index.delete_documents(filter=f).task_uid
+        # Meili applies tasks in order, so nobody waits for embedding; writes return immediately.
+        # New chunks first, then the note's other chunks go: if adding fails (embedder down), the note keeps its
+        # previous version in the index (same chunk ids) instead of vanishing from search, and retry_failed redoes it.
         for i in range(0, len(docs), 1000):
             self.last_task = self.index.add_documents(docs[i:i + 1000]).task_uid
+        keep: dict[str, list[str]] = {}
+        for d in docs:
+            keep.setdefault(d["path"], []).append(d["id"])
+        for i in range(0, len(paths), 100):
+            batch = paths[i:i + 100]
+            f = "path IN [" + ", ".join(f'"{_q(p)}"' for p in batch) + "]"
+            if ids := [x for p in batch for x in keep.get(p, [])]:
+                f += " AND id NOT IN [" + ", ".join(f'"{x}"' for x in ids) + "]"
+            self.last_task = self.index.delete_documents(filter=f).task_uid
 
     def _chunks(self, path: str, text: str, source: str) -> list[dict] | None:
         h = hashlib.sha1(text.encode()).hexdigest()
@@ -1313,6 +1380,10 @@ class Vault:
     async def git_loop(self, interval: int = 60):
         while True:
             await asyncio.to_thread(self.git_sync)
+            try:
+                await asyncio.to_thread(self.retry_failed)
+            except Exception:  # Meilisearch unreachable: try again next round
+                log.exception("%s: index check failed", self.name)
             await asyncio.sleep(interval)
 
 RERANK_POOL = 30  # candidates the reranker sees
