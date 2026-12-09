@@ -1,5 +1,6 @@
-# Weekly CVE scan of the published image. Catches what Dependabot can't update, such as the bundled Meilisearch
-# binary; findings show up under Security > Code scanning.
+# Weekly CVE scan of the published image; findings show up under Security > Code scanning. If any have a fix, the
+# latest release is rebuilt (the build installs Debian's security updates), so the image doesn't wait for a release.
+# The bundled Meilisearch binary can't be fixed that way: a finding there needs its version bumped in the Dockerfile.
 name: Image scan
 
 on:
@@ -10,6 +11,7 @@ on:
 permissions:
   contents: read
   security-events: write
+  actions: write
 
 jobs:
   trivy:
@@ -24,3 +26,14 @@ jobs:
         with:
           sarif_file: trivy.sarif
           category: image
+      - name: Rebuild the latest release when fixes are available
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(jq '[.runs[].results[]] | length' trivy.sarif)
+          echo "fixable HIGH/CRITICAL findings: $n"
+          if [ "$n" -gt 0 ]; then
+            tag=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+            gh workflow run container.yml -R "$GITHUB_REPOSITORY" --ref "$tag"
+            echo "::notice::Rebuilding $tag to pick up the fixes."
+          fi

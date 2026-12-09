@@ -1,5 +1,9 @@
 FROM ghcr.io/astral-sh/uv:python3.14-trixie-slim@sha256:5a81133c178ad30d16e45cf046d3ae4f28ca050d2858cdee8dd2a7b4cc83024e
-RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client tzdata && rm -rf /var/lib/apt/lists/* \
+# Debian security fixes land on every build, even before the pinned base image is rebuilt. The system pip is
+# unused (uv installs the app into /app/.venv) and only carries its own outdated copies of urllib3 and msgpack.
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git openssh-client tzdata \
+ && rm -rf /var/lib/apt/lists/* \
+ && rm -rf /usr/local/bin/pip* /usr/local/lib/python3*/site-packages/pip /usr/local/lib/python3*/site-packages/pip-*.dist-info \
  && useradd -u 1000 -U -M -d /tmp -s /usr/sbin/nologin hjernefnutt  # ssh (git push) needs a passwd entry for its uid
 # Bundled Meilisearch (used when MEILI_URL is unset): the official glibc build, pinned and checksum-verified
 ARG TARGETARCH
