@@ -8,5 +8,5 @@
     "@lezer/highlight": "^1", "@codemirror/lang-yaml": "^6", "@codemirror/language-data": "^6", "@codemirror/theme-one-dark": "^6",
     "force-graph": "^1", "mermaid": "^11", "marked": "^15", "dompurify": "^3", "@highlightjs/cdn-assets": "^11"
   },
-  "devDependencies": { "esbuild": "^0.25" }
+  "devDependencies": { "esbuild": "^0.28" }
 }
