@@ -171,6 +171,19 @@ claude mcp add --transport http -s user hjernefnutt http://<host>:8765/mcp \
 
 The agent gets hjernefnutt's conventions when it connects and is told to read `AGENT.md` before writing.
 
+The connection tells the agent *how* to write, but not *when* to use the brain. Add this to the agent's own
+instructions file (`~/.claude/CLAUDE.md` for Claude Code, `AGENTS.md` for Codex and most others, `GEMINI.md` for
+Gemini CLI):
+
+```markdown
+## Second brain (hjernefnutt MCP)
+- At the start of a task about a system, project or topic, `search` the brain for existing notes and read the relevant ones.
+- After significant work (a decision, a state change, a new gotcha, an open item opened or closed), follow AGENT.md:
+  update the project or topic note and add one line to today's journal. Read AGENT.md before your first write in a
+  session. Skip trivial work.
+- Use the MCP only; don't read or edit a local checkout of the brain.
+```
+
 ## Reaching it from outside
 
 > **Don't expose hjernefnutt directly to the internet.** It has a login and API keys, but it's a personal tool, not

@@ -6,7 +6,8 @@ tags: [index, instructions]
 # Instructions for AI agents
 
 This vault is my shared second brain: the "mcp" vault of hjernefnutt. Every AI I use reads and writes it over MCP.
-Read this before your first write in a session.
+Read this before your first write in a session. If your own instructions file doesn't yet say when to use the brain,
+add the block from the hjernefnutt README ("Connect an agent").
 
 ## Layout
 - `projects/`: efforts with an end. Frontmatter `status: active | paused | done`; the line under the title links the topic map.

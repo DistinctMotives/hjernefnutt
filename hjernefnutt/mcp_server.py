@@ -11,6 +11,7 @@ from .vault import CHANNELS, CONTROL, ConflictError, Vault, search_all
 
 RULES = """This is the user's shared second brain: plain Markdown with Obsidian [[wikilinks]].
 Conventions:
+- At the start of a task about a system, project or topic, search the brain first and read the relevant notes.
 - Before your first write in a session, read_note('AGENT.md'): layout, conventions and what to update after work.
 - Search before writing; update an existing note rather than duplicating it (read_note, then write_note with base_revision).
 - Reference notes go in resources/<topic>/ (add them to that topic's -moc note); unsorted ones in inbox/. Daily log lines go in journal/YYYY-MM-DD.md.
