@@ -61,11 +61,10 @@
   .shead { display:flex; align-items:center; padding:12px 12px 12px 18px; border-bottom:1px solid var(--line); }
   .shead strong { font-weight:500; margin-right:auto; }
   aside details.sec { border-bottom:1px solid var(--line); }
-  /* section headers: a shaded band that stays at the top while its section scrolls, so they stand out from their rows */
-  aside details.sec > summary { list-style:none; display:flex; align-items:center; gap:8px; padding:12px 14px 12px 18px; cursor:pointer;
-                                color:var(--fg); font-weight:650; user-select:none; position:sticky; top:0; z-index:1;
-                                background:color-mix(in srgb, var(--fg) 6%, var(--side)); }
-  aside details.sec[open] > summary { border-bottom:1px solid var(--line); margin-bottom:6px; }
+  /* section headers: small spaced capitals, a different kind of text from their rows (the vault roots use normal text) */
+  aside details.sec > summary { list-style:none; display:flex; align-items:center; gap:8px; padding:16px 14px 8px 18px; cursor:pointer;
+                                color:var(--mut); font-size:11.5px; font-weight:650; text-transform:uppercase; letter-spacing:.08em;
+                                user-select:none; }
   aside details.sec > summary::-webkit-details-marker { display:none; }
   aside details.sec > summary .n { color:var(--mut); font-weight:400; }
   aside details.sec > summary::after { content:""; margin-left:auto; width:7px; height:7px; border-right:1.5px solid var(--mut);
@@ -90,7 +89,7 @@
   .tree a { padding-left:28px; } .tree svg.i { color:var(--mut); } .tree summary svg.i:not(.chev):not(.lockc) { color:var(--c-blue); opacity:.85; }
   .tree .root svg.lockc { color:var(--c-yellow); } .tree a.cur svg.i { color:var(--acc); }
   .tree .unseen::after { content:""; margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--acc); flex:none; }
-  .tree .root > summary { color:var(--mut); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+  .tree .root > summary { color:var(--fg); font-weight:500; }
   .side-list a { display:block; padding:5px 8px; border-radius:7px; color:var(--fg); text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .side-list a:hover { background:var(--hover); }
   #channels a { display:flex; align-items:center; gap:8px; } #channels .nm { overflow:hidden; text-overflow:ellipsis; }
