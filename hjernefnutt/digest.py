@@ -1,7 +1,8 @@
 """Weekly digest of the mcp vault, written by hjernefnutt itself from git history: <WEEKLY_DIR>/YYYY-Www.md.
 
 Last week's digest is written automatically (hourly check); "this week so far" can be written on demand and is
-marked `complete: false` until the automatic run replaces it after the week ends."""
+marked `complete: false` until the automatic run replaces it after the week ends. The owner can switch it to
+on-demand only or off in Settings (default from the DIGEST setting: auto, manual or off)."""
 import asyncio
 import logging
 import re
@@ -125,10 +126,11 @@ def ensure_last_week(v: Vault, today: date | None = None) -> str | None:
     return write(v, monday, today)
 
 
-async def loop(v: Vault):
+async def loop(v: Vault, auto=lambda: True):
+    """Hourly: write last week's digest if `auto()` (the owner's setting) says so."""
     while True:
         try:
-            if p := await asyncio.to_thread(ensure_last_week, v):
+            if auto() and (p := await asyncio.to_thread(ensure_last_week, v)):
                 log.info("wrote weekly digest %s", p)
         except Exception:
             log.exception("weekly digest failed")

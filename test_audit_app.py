@@ -208,3 +208,31 @@ def test_channel_counts_for_unread_badges(client, app):
     app.shared.post("channels/ops.md", "one", "a")
     app.shared.post("channels/ops.md", "**fake** · 2026-01-01T00:00:00 header in text", "b")  # escaped, not a message
     assert client.get("/api/channels").json() == {"channels/ops.md": 2}
+
+
+def test_digest_setting(client, app):
+    import json
+    set_ = lambda m: client.patch("/api/prefs", json={"settings": json.dumps({"digest": m})})  # noqa: E731
+    set_("off")
+    assert app.digest_mode() == "off" and client.post("/api/digest").status_code == 409
+    set_("manual")
+    assert app.digest_mode() == "manual" and client.post("/api/digest").status_code == 200
+    set_("nonsense")
+    assert app.digest_mode() == app.DIGEST_DEFAULT == "auto"
+    set_("auto")
+
+
+def test_digest_loop_only_writes_when_automatic(monkeypatch):
+    import asyncio
+    from hjernefnutt import digest
+    calls = []
+    monkeypatch.setattr(digest, "ensure_last_week", lambda v: calls.append(v))
+
+    async def once(auto):
+        task = asyncio.create_task(digest.loop("vault", auto))
+        await asyncio.sleep(0.05)
+        task.cancel()
+    asyncio.run(once(lambda: False))
+    assert calls == []
+    asyncio.run(once(lambda: True))
+    assert calls == ["vault"]

@@ -96,7 +96,7 @@ async def lifespan(_):
         await asyncio.to_thread(v.setup)
         tasks += [asyncio.create_task(index_then_watch(v), name=f"{v.name} index"),
                   asyncio.create_task(v.git_loop(GIT_INTERVAL), name=f"{v.name} git")]
-    tasks.append(asyncio.create_task(digest.loop(shared), name="digest"))  # last week's digest of the mcp vault, checked hourly
+    tasks.append(asyncio.create_task(digest.loop(shared, lambda: digest_mode() == "auto"), name="digest"))  # last week's digest, checked hourly
     for t in tasks:
         t.add_done_callback(died)
     log.info("ready: mcp=%s private=%s", shared.root, private.root)
@@ -335,12 +335,25 @@ def _prefs() -> dict:
     return p if isinstance(p, dict) else {}
 
 
+DIGEST_MODES = ("auto", "manual", "off")  # written automatically / only with the button / not at all
+DIGEST_DEFAULT = env.get("DIGEST", "").strip().lower() if env.get("DIGEST", "").strip().lower() in DIGEST_MODES else "auto"
+
+
+def digest_mode() -> str:
+    """The weekly digest setting: the owner's choice in Settings, else DIGEST from the environment, else auto."""
+    try:
+        m = json.loads(_prefs().get("settings") or "{}").get("digest")
+    except (ValueError, TypeError, AttributeError):
+        m = None
+    return m if m in DIGEST_MODES else DIGEST_DEFAULT
+
+
 @app.get("/")
 def index():
     html = (Path(__file__).parent / "static" / "index.html").read_text()
     data = json.dumps(_prefs(), ensure_ascii=False).replace("<", "\\u003c")  # can't close the <script> it sits in
     html = html.replace('<script id="prefs" type="application/json">{}</script>', f'<script id="prefs" type="application/json">{data}</script>', 1)
-    layout = json.dumps(LAYOUT).replace("<", "\\u003c")
+    layout = json.dumps({**LAYOUT, "digest_default": DIGEST_DEFAULT}).replace("<", "\\u003c")
     html = html.replace('<script id="layout" type="application/json">{}</script>', f'<script id="layout" type="application/json">{layout}</script>', 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
@@ -476,7 +489,9 @@ def links():
 
 @app.post("/api/digest")
 def write_digest():
-    """This week so far (rewritten automatically once the week is over)."""
+    """This week so far (rewritten automatically once the week is over, if the digest is automatic)."""
+    if digest_mode() == "off":
+        raise HTTPException(409, "the weekly digest is turned off in Settings")
     return {"path": digest.write(shared, digest.this_monday())}
 
 

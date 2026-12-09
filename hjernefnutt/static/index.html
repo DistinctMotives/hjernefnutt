@@ -528,6 +528,8 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
     <select class="txt" id="set-start" aria-label="Start view"></select></div>
   <div class="setrow"><div><b>Theme</b><div class="mut">System follows your device's light/dark setting.</div></div>
     <div class="seg" id="set-theme"><button type="button" data-v="">System</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+  <div class="setrow"><div><b>Weekly digest</b><div class="mut">A note per week in the mcp vault with new and changed notes and tasks.</div></div>
+    <select class="txt" id="set-digest" aria-label="Weekly digest"><option value="auto">Automatic</option><option value="manual">Only when I ask</option><option value="off">Off</option></select></div>
   <div class="setrow"><div><b>Ask box on the home view</b><div class="mut">"Ask your brain" under the brain; it opens the chat with your question.</div></div>
     <input type="checkbox" id="set-homeask" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Ask box on the home view"></div>
   <div class="setrow" style="display:block"><div style="display:flex;align-items:center;gap:12px"><div><b>API keys</b>
@@ -1349,7 +1351,7 @@ async function loadChanges() {
   let day = '';
   $('#v-changes').innerHTML = `<div class="page"><div class="phead"><div><h1>Changes</h1>
     <div class="sub">${new Set(groups.filter(g => g.edits.some(isUnseen)).map(g => g.side + ':' + g.path)).size} notes changed by agents since you last looked · last 7 days</div></div>
-    <span class="pacts"><button class="btn" id="digestbtn" title="Writes ${esc(DIR.weekly)}<week>.md in the mcp vault. Last week's is written automatically.">Weekly digest</button>
+    <span class="pacts">${digestMode() === 'off' ? '' : `<button class="btn" id="digestbtn" title="Writes ${esc(DIR.weekly)}<week>.md in the mcp vault.${digestMode() === 'auto' ? " Last week's is written automatically." : ''}">Weekly digest</button>`}
     <button class="btn p" id="seen">Mark all seen</button></span></div>
     ${groups.length ? groups.map((g, gi) => {
       const d = dayLabel(g.edits[0].date), head = d !== day ? `<div class="grp"><div class="day">${esc(day = d)}</div></div>` : '';
@@ -1363,7 +1365,7 @@ async function loadChanges() {
           <span class="acts">${e.commit ? `<button class="lnk" data-diff="${gi}.${ei}">Diff</button><button class="lnk" data-undo="${gi}.${ei}">Revert</button>` : '<span class="mut">not committed yet</span>'}</span></div>
           <div id="cd-${gi}-${ei}"></div>`).join('')}</div>`;
     }).join('') : '<p class="note-msg">No changes by agents in the last 7 days.</p>'}</div>`;
-  $('#digestbtn').onclick = async () => {
+  if ($('#digestbtn')) $('#digestbtn').onclick = async () => {
     try { const r = await api('/api/digest', {method: 'POST'}); await loadTree(); openNote('mcp', r.path); }
     catch (e) { toast('Could not write the digest: ' + e.message, 'bad'); }
   };
@@ -1545,6 +1547,11 @@ function setTheme(t) {
 $('#set-theme').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) setTheme(b.dataset.v); };
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
 applyTheme();
+// weekly digest: auto (last week's is written by itself), manual (the Changes button only), off; the server reads the same setting
+const digestMode = () => ['auto', 'manual', 'off'].includes(settings.digest) ? settings.digest : DIR.digest_default || 'auto';
+$('#set-digest').value = digestMode();
+$('#set-digest').onchange = () => { settings.digest = $('#set-digest').value; store.settings = JSON.stringify(settings);
+  if (view === 'changes') loadChanges(); };
 $('#set-homeask').onchange = () => { settings.homeAsk = $('#set-homeask').checked; store.settings = JSON.stringify(settings); $('#homeask').hidden = !settings.homeAsk; };
 $('#homeask').hidden = settings.homeAsk === false;
 $('#homeask').onsubmit = async e => {  // hand the question to the chat view and send it there
