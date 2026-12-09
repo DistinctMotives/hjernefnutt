@@ -253,6 +253,7 @@ Back up the vault folders (especially a local-only private vault) and `FILES_DIR
 ```sh
 uv run python dev/seed.py             # a made-up brain (both vaults) in ~/.local/share/hjernefnutt-dev
 uv run pytest -q                      # needs MEILI_URL and MEILI_MASTER_KEY for the search tests
+uv run --with playwright python dev/screenshots.py   # retake the README screenshots from the seeded brain
 ```
 
 Point `SHARED_VAULT`, `PRIVATE_VAULT` and `FILES_DIR` in your `.env` at the seeded folders to develop against fake notes
