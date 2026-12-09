@@ -35,7 +35,7 @@
   /* header */
   header { display:flex; align-items:center; gap:14px; padding:0 14px 0 18px; border-bottom:1px solid var(--line); background:var(--side); min-width:0; }
   .logo { text-decoration:none; cursor:pointer; display:flex; align-items:center; gap:8px; font-weight:500; color:var(--fg); margin-right:22px; white-space:nowrap; }
-  .logo span { color:var(--mut); }
+  .logo b { font-weight:inherit; } .logo span { color:var(--mut); }  /* one flex item: the gap is for the icon only */
   #crumb { display:flex; align-items:center; gap:10px; min-width:0; flex:0 1 auto; max-width:38%; white-space:nowrap; overflow:hidden; }
   #searchbar { flex:0 1 460px; margin:0 auto; display:flex; align-items:center; gap:10px; height:34px; padding:0 8px 0 12px; cursor:text;
                background:var(--panel); border:1px solid var(--line2); border-radius:9px; color:var(--mut); min-width:180px; }
@@ -325,7 +325,7 @@
     body { grid-template-rows:auto 1fr; }
     header { flex-wrap:wrap; gap:6px 8px; padding:8px 10px 4px; }
     #menubtn { display:inline-flex; }
-    .logo { margin-right:0; } .logo span, #crumb, #searchbar kbd { display:none; }
+    .logo { margin-right:0; } #crumb, #searchbar kbd { display:none; }
     #searchbar { flex:1 1 0; min-width:0; margin:0; height:38px; }
     #idx { order:5; margin:0; font-size:0; } #idx::before { margin:0 4px; }
     .tools { order:10; width:100%; justify-content:space-between; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; }
@@ -388,7 +388,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
 <body>
 <header>
   <button class="ib" id="menubtn" title="Notes and panels" aria-label="Open sidebar" aria-controls="side"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-  <a class="logo" href="#" id="home" title="Home"><svg class="i" viewBox="0 0 24 24"><path d="M8 3H4v18h4M16 3h4v18h-4"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>hjerne<span>fnutt</span></a>
+  <a class="logo" href="#" id="home" title="Home"><svg class="i" viewBox="0 0 24 24"><path d="M8 3H4v18h4M16 3h4v18h-4"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg><b>hjerne<span>fnutt</span></b></a>
   <div id="crumb"></div>
   <button id="searchbar" title="Search (Ctrl+K or /)"><svg class="i sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
     <span>Search notes and documents…</span><kbd>Ctrl K</kbd></button>
@@ -651,12 +651,22 @@ function render(md, side) {
   if (side !== 'private')  // an mcp note (or chat answer) never pulls private text into the page via ![[embed]]
     for (const d of t.content.querySelectorAll('.embed[data-side]:not([data-side="mcp"])')) d.replaceWith(d.textContent);
   for (const bq of t.content.querySelectorAll('blockquote')) {  // > [!tip] Title → callout
-    const p = bq.firstElementChild, mm = p?.tagName === 'P' && p.innerHTML.match(/^\[!(\w+)\][+-]?\s*([^\n<]*)(?:\n|<br>)?/);
+    const p = bq.firstElementChild, first = p?.tagName === 'P' && p.firstChild;
+    const mm = first?.nodeType === Node.TEXT_NODE && first.data.match(/^\[!(\w+)\][+-]?[ \t]*/);
     if (!mm) continue;
+    first.data = first.data.slice(mm[0].length);
     const div = document.createElement('div'); div.className = 'callout ' + mm[1].toLowerCase();
-    div.innerHTML = `<div class="ct">${mm[2] || mm[1][0].toUpperCase() + mm[1].slice(1)}</div>`;  // mm[2] is serialized text: already escaped, no tags
-    p.innerHTML = p.innerHTML.slice(mm[0].length); if (!p.textContent.trim() && !p.children.length) p.remove();
-    div.append(...bq.childNodes); bq.replaceWith(div);
+    const ct = document.createElement('div'); ct.className = 'ct';
+    while (p.firstChild) {  // the title is the rest of the first line, formatting and links included
+      const n = p.firstChild;
+      if (n.nodeName === 'BR') { n.remove(); break; }
+      const i = n.nodeType === Node.TEXT_NODE ? n.data.indexOf('\n') : -1;
+      if (i >= 0) { ct.append(n.data.slice(0, i)); n.data = n.data.slice(i + 1); break; }
+      ct.append(n);
+    }
+    if (!ct.textContent.trim()) ct.textContent = mm[1][0].toUpperCase() + mm[1].slice(1);
+    if (!p.textContent.trim() && !p.querySelector('img, .embed')) p.remove();
+    div.append(ct, ...bq.childNodes); bq.replaceWith(div);
   }
   for (const img of t.content.querySelectorAll('img[src]')) {  // ![](attachments/x.png): relative image paths come from the vault
     const src = img.getAttribute('src'); if (!/^([a-z]+:|\/|#)/i.test(src)) img.src = `/api/attachment/${side}/${src.split('/').map(encodeURIComponent).join('/')}`;

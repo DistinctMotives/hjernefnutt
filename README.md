@@ -50,6 +50,8 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
 
 ## Screenshots
 
+All taken with the made-up brain from `dev/seed.py`.
+
 ![Note editor with live preview, Mermaid diagram and callout](docs/screenshots/note.png)
 
 | | |
@@ -60,6 +62,14 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
 | **Proposals:** nothing private reaches the shared vault without your approval. | **Inbox triage** suggests where each note belongs. |
 | ![Brain health report](docs/screenshots/health.png) | ![Table view of project frontmatter](docs/screenshots/table.png) |
 | **Brain health** finds broken links, orphans and stale notes. | **Table view** shows a folder's frontmatter, sortable. |
+
+**On a phone**, a note and the changes agents made, with a diff:
+
+<p>
+  <img src="docs/screenshots/phone-note.png" alt="A note on a phone, with a callout and a diagram" width="280">
+  &nbsp;
+  <img src="docs/screenshots/phone-changes.png" alt="Changes by agents on a phone, with a diff open" width="280">
+</p>
 
 ## How the private side stays private
 

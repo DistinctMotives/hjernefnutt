@@ -52,6 +52,18 @@ Everything about the machines in the closet.
 
 Six 8 TB disks in RAIDZ2, about 29 TB usable. Lives on VLAN 10 (see [[router]]).
 
+> [!warning] Before upgrading
+> Export the pool config first. The last upgrade renamed two datasets.
+
+## Network
+```mermaid
+flowchart LR
+  internet((Internet)) --> router[Router]
+  router -->|VLAN 10| nas[(NAS)]
+  router -->|VLAN 20| iot[IoT devices]
+  nas -->|nightly| offsite[(Offsite backup)]
+```
+
 ## Shares
 | Share | Used for | Snapshots |
 |---|---|---|
@@ -198,7 +210,7 @@ network.
 
 Dotfiles from the previous laptop. Nothing links here: an orphan for Brain health.
 """,
-    "projects/garden-sensors.md": fm(["project", "iot"], status="active") + """
+    "projects/garden-sensors.md": fm(["project", "iot"], status="active", priority="high", due="2027-03-01") + """
 # Garden sensors
 
 Topic map: [[homelab-moc]]
@@ -209,7 +221,7 @@ Soil moisture sensors on Zigbee reporting to MQTT on the [[nas]]. Watering valve
 - [ ] Calibrate sensor 3, it reads 10% high
 - [x] Pair all four sensors
 """,
-    "projects/photo-archive.md": fm(["project", "photos"], status="active") + """
+    "projects/photo-archive.md": fm(["project", "photos"], status="active", priority="medium", due="2027-06-01") + """
 # Photo archive
 
 Topic map: [[homelab-moc]]
@@ -217,7 +229,7 @@ Topic map: [[homelab-moc]]
 Scan the family albums into the `photos` share on the [[nas]], tag faces, and keep the originals in [[backup-strategy]].
 Progress is tracked in [[photo-scanning-log]].
 """,  # broken link: photo-scanning-log does not exist
-    "projects/website-redesign.md": fm(["project", "web"], status="paused") + """
+    "projects/website-redesign.md": fm(["project", "web"], status="paused", priority="low") + """
 # Website redesign
 
 Topic map: [[network-moc]]
@@ -286,6 +298,7 @@ Long run along Fjellbekk on Sundays, 12 km. Knee felt fine after switching shoes
 # {TODAY}
 
 - Paid the zebracorn transfer for December.
+- Felt good about the backup plan. Need to actually test a restore.
 """,
     "inbox/gift-ideas.md": fm(["personal"]) + """
 # Gift ideas
@@ -310,7 +323,14 @@ tags: [backup]
 """ % (time.strftime("%Y-%m-%dT%H:%M:%S"), TODAY)
 
 
-def write_vault(root: Path, notes: dict[str, str], extra: dict[str, str] = {}):
+# Later edits by agents, committed the way the app records them, so the bell and Changes have something to show
+AGENT_EDITS = {
+    "resources/homelab/router.md": ("coder", "\nNTP is the only thing the IoT VLAN may reach on the internet; added an allow rule for it.\n"),
+    "projects/garden-sensors.md": ("scout", "- [x] Move Zigbee to channel 25 ([[zigbee-channel-interference]])\n"),
+}
+
+
+def write_vault(root: Path, notes: dict[str, str], extra: dict[str, str] = {}, edits: dict[str, tuple] = {}):
     for rel, text in {**notes, **extra}.items():
         p = root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -319,17 +339,28 @@ def write_vault(root: Path, notes: dict[str, str], extra: dict[str, str] = {}):
     for rel in notes:
         if OLD in notes[rel][:60]:
             os.utime(root / rel, (time.mktime(time.strptime(old, "%Y-%m-%dT%H:%M:%S")),) * 2)
-    git = lambda *a: subprocess.run(["git", "-C", str(root), *a], check=True, capture_output=True)
+    git = lambda *a, env=None: subprocess.run(["git", "-C", str(root), *a], check=True, capture_output=True, env=env)
     git("init", "-q")
     git("add", "-A")
-    git("-c", "user.name=seed", "-c", "user.email=seed@localhost", "commit", "-q", "-m", "simulated brain")
+    # written by the owner a few days ago, so only the agents' edits below count as new (bell, blue dots, Changes)
+    then = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 3 * 86400))
+    git("-c", "user.name=owner", "-c", "user.email=owner@localhost", "commit", "-q", "-m", "simulated brain",
+        env={**os.environ, "GIT_AUTHOR_DATE": then, "GIT_COMMITTER_DATE": then})
+    for rel, (actor, text) in edits.items():
+        with open(root / rel, "a") as f:
+            f.write(text)
+    if edits:
+        trailers = "\n".join(f"Changed-by: {rel}\t{actor}" for rel, (actor, _) in sorted(edits.items()))
+        git("add", "-A")
+        git("-c", "user.name=hjernefnutt", "-c", "user.email=hjernefnutt@localhost", "commit", "-q",
+            "-m", f"hjernefnutt: {time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n\n{trailers}")
 
 
 def main():
     base = Path(sys.argv[1] if len(sys.argv) > 1 else Path.home() / ".local/share/hjernefnutt-dev")
     for sub in ("vault", "files"):
         shutil.rmtree(base / sub, ignore_errors=True)
-    write_vault(base / "vault/shared", SHARED)
+    write_vault(base / "vault/shared", SHARED, edits=AGENT_EDITS)
     write_vault(base / "vault/private", PRIVATE, {"outbox/" + time.strftime("%Y%m%d-%H%M%S") + "-seed01.md": PROPOSAL})
     (base / "files").mkdir(parents=True)
     print(json.dumps({"shared": str(base / "vault/shared"), "private": str(base / "vault/private"),
