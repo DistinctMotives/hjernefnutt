@@ -11,7 +11,7 @@ import os
 import re
 import threading
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -26,7 +26,7 @@ from . import chat, clip, digest, mcp_server
 from . import meili as bundled_meili
 from .chats import Chats
 from .auth import ApiKeys, Sessions, _write_private
-from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, LAYOUT, folders, PROJECTS, TEMPLATES, IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, embedder, link_key, search_all
+from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, LAYOUT, folders, PROJECTS, TEMPLATES, IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, embedder, link_key, notifier, search_all
 from .vault import _frontmatter as vault_frontmatter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -38,7 +38,8 @@ OWNER_PASSWORD = env.get("OWNER_PASSWORD", "")
 OWNER_USERNAME = env.get("OWNER_USERNAME", "owner")
 CHAT_BASE_URL = env.get("CHAT_BASE_URL", "")
 CHAT_MODEL = env.get("CHAT_MODEL", "qwen3.6-27b")
-RERANK_MODEL = env.get("RERANK_MODEL", "")  # optional reranker on the chat server (/rerank), e.g. bge-reranker-v2-m3
+RERANK_MODEL = env.get("RERANK_MODEL", "")  # optional reranker (/rerank), e.g. bge-reranker-v2-m3
+RERANK_URL = env.get("RERANK_URL", "") or CHAT_BASE_URL  # unset = the chat server, as before RERANK_URL existed
 if MCP_TOKEN and len(MCP_TOKEN) < 24:
     raise SystemExit("MCP_TOKEN must be at least 24 characters, or left empty (use API keys from Settings instead)")
 
@@ -61,6 +62,7 @@ shared = Vault(prefix + "shared", env.get("SHARED_VAULT", "/vault/shared"), meil
 private = Vault(prefix + "private", env.get("PRIVATE_VAULT", "/vault/private"), meili, files / "private", skip_dirs=("outbox", *(d.rstrip("/") for d in EXCLUDE)), side="private",
                 embedder=embedder("PRIVATE_"))  # never the shared settings: its own, local by default
 vaults = {"mcp": shared, "private": private}
+shared.notify = private.notify = notifier(env.get("NOTIFY_URL", ""), env.get("NOTIFY_TOKEN", ""))  # git trouble, proposals
 OWNER = "owner (web UI)"
 sessions = Sessions(OWNER_USERNAME, OWNER_PASSWORD, PASSWORD_FILE, files / "session-secret.json")
 chats_store = Chats(files / "chats")  # saved conversations; never in the mcp vault
@@ -68,8 +70,10 @@ keys = ApiKeys(Path(env.get("KEYS_FILE", files / "api-keys.json")), MCP_TOKEN)
 COOKIE = "hf_session"
 PUBLIC = {"/login", "/favicon.ico"}
 
-rerank = functools.partial(chat.rerank, CHAT_BASE_URL, RERANK_MODEL) if CHAT_BASE_URL and RERANK_MODEL else None
-mcp = mcp_server.build(shared, rerank, require_key=True,  # the mcp vault only, by construction; writes need a key
+rerank = (functools.partial(chat.rerank, RERANK_URL, RERANK_MODEL, api_key=env.get("RERANK_API_KEY", ""))
+          if RERANK_URL and RERANK_MODEL else None)
+AUDIT = files / "mcp-audit.jsonl"  # one line per MCP tool call (key, tool, compact args; never note text)
+mcp = mcp_server.build(shared, rerank, require_key=True, audit=AUDIT, patterns=mcp_server.load_patterns(files / "secret-patterns.txt"),  # the mcp vault only, by construction; writes need a key
                        # review-mode keys queue proposals in private outbox/: a write-only door, MCP never gets the vault
                        propose=lambda path, content, reason, by, kind, base:
                            chat.propose(private, path, content, reason, shared, by=by, kind=kind, base=base))
@@ -256,11 +260,37 @@ def list_keys():
     writes = Counter(approved(a) for c in shared._log("--since=7 days ago") for acts in c["actors"].values() for a in acts)
     with shared.lock:  # writers add to these sets from other threads
         writes.update(approved(a) for actors in shared.authors.values() for a in actors)
-    out = [k | {"writes_7d": writes.get(k["name"], 0)} for k in keys.list()]
+    reads, searches = audit_counts()
+    out = [k | {"writes_7d": writes.get(k["name"], 0), "reads_7d": reads[k["name"]], "searches_7d": searches[k["name"]]}
+           for k in keys.list()]
     if MCP_TOKEN:  # the legacy shared token, only when one is set
         out.append({"id": "", "name": "MCP_TOKEN", "writes_7d": sum(n for a, n in writes.items()
-                    if not a.startswith(("owner", "hjernefnutt")) and a not in {k["name"] for k in keys.keys})})
+                    if not a.startswith(("owner", "hjernefnutt")) and a not in {k["name"] for k in keys.keys}),
+                    "reads_7d": reads["mcp-token"], "searches_7d": searches["mcp-token"]})
     return out
+
+
+def audit_counts() -> tuple:
+    """Reads and searches per key name in the last 7 days, from the MCP audit log and its rotated .1 file."""
+    from collections import Counter
+    since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds")
+    reads, searches = Counter(), Counter()
+    for p in (AUDIT.with_name(AUDIT.name + ".1"), AUDIT):
+        try:
+            lines = p.read_text(errors="replace").splitlines()
+        except FileNotFoundError:
+            continue
+        for line in lines:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("time", "") >= since:  # ISO UTC strings sort by time
+                c = reads if r.get("tool") in ("read_note", "read_notes") else \
+                    searches if r.get("tool") in ("search", "grep_notes", "list_notes") else None
+                if c is not None:
+                    c[r.get("key")] += 1
+    return reads, searches
 
 
 @app.post("/api/keys")
@@ -561,9 +591,10 @@ def restore(side: str, commit: str, path: str):
 
 
 @app.get("/api/changes")
-def changes(since: str = "7 days ago"):
-    """What agents (anyone but the owner's web UI) changed in both vaults, newest first."""
-    out = [c for v in vaults.values() for c in v.changes(since)]
+def changes(since: str = "7 days ago", actor: str = ""):
+    """What agents (anyone but the owner's web UI) changed in both vaults, newest first. actor: only that agent (part
+    of its name, any case), as MCP list_changes."""
+    out = [c for v in vaults.values() for c in v.changes(since, actor=actor)]
     return sorted(out, key=lambda c: c["date"], reverse=True)
 
 
@@ -1043,5 +1074,5 @@ async def chat_route(body: ChatIn):
             raise HTTPException(400, "invalid chat scope")
         scope = (side, folder)
     messages = [m.model_dump() for m in body.messages]
-    return StreamingResponse(chat.run(messages, shared, private, CHAT_BASE_URL, model, attach, RERANK_MODEL, scope),
+    return StreamingResponse(chat.run(messages, shared, private, CHAT_BASE_URL, model, attach, rerank, scope),
                              media_type="text/event-stream")

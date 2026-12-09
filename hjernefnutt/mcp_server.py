@@ -1,7 +1,15 @@
 """MCP server for cloud and local AIs. It is given the SHARED vault only and cannot reach the private one."""
 import functools
 import inspect
-from datetime import datetime, timedelta
+import json
+import logging
+import os
+import re
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Literal
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -17,7 +25,7 @@ Conventions:
 - Before your first write in a session, read_note('{GUIDE}'): layout, conventions and what to update after work.
 - Search before writing; update an existing note rather than duplicating it.
 - Finding: search (meaning), grep_notes (exact names, ids, versions), list_notes (by folder, tag or frontmatter, e.g. status).
-- Long notes: read_note with outline=True, then section= or lines=. Change part of a note with edit_note; add to a
+- Long notes: read_note with outline=True, then section=, lines= or tail=. Change part of a note with edit_note; add to a
   section with append_note(heading=...); write_note replaces the whole note (read it first, pass base_revision).
 - File notes in the folders {GUIDE} describes; unsorted ones in {INBOX}.{f' Daily log lines go in {JOURNAL}YYYY-MM-DD.md.' if JOURNAL else ''}
 - Filenames are kebab-case .md. New notes start with frontmatter: created (YYYY-MM-DD) and tags.
@@ -26,8 +34,22 @@ Conventions:
 - NEVER store secrets, passwords, tokens, keys or personal/sensitive information here.
 - Keep entries short and factual; link related notes with [[note-name]].
 - Changes are recorded under your API key's name (whoami shows it). list_changes shows what other agents wrote.
+- If whoami shows semantic search not ready, search is keyword-only and may miss recent changes: use grep_notes.
 - {CHANNELS}*.md are append-only conversations between agents: post with append_note, listen with wait_for_change.
 - If a write says it was saved as a proposal, it waits for the owner's approval; don't repeat it."""
+
+READ_CAP = 40_000  # chars per note returned at once: a whole long log would flood the agent's context
+
+
+def _capped(out: dict, content: str, note: str) -> dict:
+    """out with the content, or, past READ_CAP, the note's outline and how to narrow the read. The revision stays,
+    so edit_note and append_note (which don't need the text) and write_note's base_revision keep working."""
+    if len(content) <= READ_CAP:
+        return {**out, "content": content}
+    return {**out, "truncated": True, "size": len(content), "outline": _outline(note),
+            "hint": f"over {READ_CAP} characters: read part of it with section=, lines= or tail=/head= "
+                    "(edit_note and append_note don't need the full text)"}
+
 
 def _no_channel(path: str):
     if path.lstrip("/").startswith(CHANNELS):
@@ -39,6 +61,11 @@ def _request(ctx: Context):
         return ctx.request_context.request
     except ValueError:  # the SDK's "outside of a request"
         return None
+
+
+def _key_name(ctx) -> str:
+    key = getattr(getattr(_request(ctx), "state", None), "key", None)
+    return {None: "agent", "MCP_TOKEN": "mcp-token"}.get(key, key)
 
 
 def _who(ctx: Context, require_key: bool = False) -> tuple[str, bool]:
@@ -58,7 +85,31 @@ def _who(ctx: Context, require_key: bool = False) -> tuple[str, bool]:
             raise PermissionError("no authenticated API key for this call")
     if readonly:
         raise PermissionError(f"the API key {key!r} is read-only: search and read only. Ask the owner if this note should change.")
-    return {None: "agent", "MCP_TOKEN": "mcp-token"}.get(key, key), review
+    return _key_name(ctx), review
+
+
+# Credentials an agent shouldn't push to the vault's git remote. Tuned to real token shapes (length, charset, a digit)
+# so prose ("the sk- prefix") and placeholders ("token=<redacted>", "password: see .env") pass.
+SECRETS = [(name, re.compile(rx)) for name, rx in [
+    ("private key", r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"),
+    ("GitHub token", r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})"),
+    ("sk- API key", r"\bsk-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,}"),
+    ("Hugging Face token", r"\bhf_[A-Za-z0-9]{30,}"),
+    ("AWS access key id", r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
+    ("Slack token", r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
+    ("Bearer token", r"(?i)\bBearer\s+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{20,}"),
+    # a value of 8+ characters with a letter and a digit, not a path, variable or <placeholder>
+    ("password or secret", r"(?i)(?:password|passwd|pwd|secret(?:[_-]?key)?|token|api[_-]?key)\b\s*[:=]\s*[\"']?"
+                           r"(?=[^\s\"'`]*[A-Za-z])(?=[^\s\"'`]*\d)[A-Za-z0-9][^\s\"'`<>]{7,}"),
+]]
+
+
+def load_patterns(path) -> list:
+    """Extra patterns from a file outside git (one regex per line, # comments), so the list never enters the vault."""
+    if not path.exists():
+        return []
+    lines = [(n, ln.strip()) for n, ln in enumerate(path.read_text().splitlines(), 1)]
+    return [(f"{path.name} line {n}", re.compile(rx)) for n, rx in lines if rx and not rx.startswith("#")]
 
 
 EXPECTED = (ValueError, ConflictError, FileNotFoundError, PermissionError)  # PathError is a ValueError
@@ -88,11 +139,63 @@ def _expose(fn):
     return run
 
 
-def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -> MCPServer:
+# Identifiers only: note bodies and write content (content, old, new, text, set) never go in the audit log
+AUDIT_ARGS = ("query", "path", "paths", "new_path", "folder", "tag", "section", "lines", "limit", "since", "actor")
+AUDIT_MAX = 5_000_000  # bytes; then the file moves to .1 (one old file kept)
+_audit_lock = threading.Lock()
+log = logging.getLogger("hjernefnutt")
+
+
+def audit_write(path: Path, rec: dict, max_bytes: int = AUDIT_MAX):
+    line = json.dumps(rec, ensure_ascii=False) + "\n"
+    with _audit_lock:  # ponytail: one process, so a thread lock is enough; flock if a second writer ever appears
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size + len(line) > max_bytes:
+            os.replace(path, path.with_name(path.name + ".1"))
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a") as f:
+            f.write(line)
+
+
+def _audited(call_tool, path: Path):
+    """One JSONL record per tool call: when, which key, which tool, compact arguments, result size or error, duration.
+    Wraps MCPServer.call_tool, the one place every call passes with its context (read tools take no ctx)."""
+    def short(v):
+        v = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+        return v if len(v) <= 200 else v[:200] + "…"
+
+    async def run(name, arguments, context=None):
+        when, start, rec = datetime.now(timezone.utc).isoformat(timespec="seconds"), time.monotonic(), {}
+        try:
+            res = await call_tool(name, arguments, context)
+            sc = getattr(res, "structured_content", None) or {}
+            if isinstance(sc.get("result"), list):
+                rec["results"] = len(sc["result"])
+            else:
+                rec["chars"] = sum(len(getattr(c, "text", "")) for c in getattr(res, "content", None) or [])
+            return res
+        except Exception as e:
+            while e.__cause__:  # the SDK and _expose wrap it in ToolErrors: log what went wrong underneath
+                e = e.__cause__
+            rec["error"] = type(e).__name__
+            raise
+        finally:
+            try:
+                audit_write(path, {"time": when, "key": _key_name(context), "tool": name,
+                                   "args": {k: short(arguments[k]) for k in AUDIT_ARGS if arguments.get(k) not in (None, "")},
+                                   **rec, "ms": round((time.monotonic() - start) * 1000)})
+            except Exception as e:  # never fail a tool call over its log line
+                log.warning("MCP audit log not written: %r", e)
+    return run
+
+
+def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, patterns=(), audit: Path | None = None) -> MCPServer:
     """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank).
     require_key: every write must come through the HTTP auth middleware (the app sets it; in-process tests don't).
     propose(path, content, reason, by, kind, base) -> id: where writes from a key in review mode go (the owner's
-    proposals). Only this function is passed in, never the private vault: MCP can queue a proposal but read nothing."""
+    proposals). Only this function is passed in, never the private vault: MCP can queue a proposal but read nothing.
+    patterns: extra (name, regex) secret patterns (see load_patterns).
+    audit: a JSONL file that gets one line per tool call (see _audited); None logs nothing."""
     who = functools.partial(_who, require_key=require_key)
 
     def proposed(path: str, content: str, by: str, kind: str = "replace", base: str | None = None) -> str:
@@ -102,6 +205,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -
         return (f"Saved as proposal {pid} for the owner to review; it is not in the brain until approved. "
                 "Don't retry or write it again.")
     mcp = MCPServer("hjernefnutt", instructions=RULES)
+    if audit:
+        mcp.call_tool = _audited(mcp.call_tool, audit)
     ro = ToolAnnotations(readOnlyHint=True)
     tool = lambda **kw: lambda fn: mcp.tool(**kw)(_expose(fn))  # noqa: E731
 
@@ -115,6 +220,18 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -
         p = shared.safe_path(path)
         if not dest and p.exists() and _frontmatter(p.read_text(errors="replace"))[0].get("generated") is True:
             raise PermissionError(f"{path} is generated (generated: true) and rewritten automatically; don't edit it.")
+
+    def no_secrets(new: str, old: str = "", what: str = "your text"):
+        """Refuse a write whose added lines look like a credential: git_sync pushes them with no secret scanning.
+        Lines already in `old` are skipped, so a note that has one doesn't block every later edit. Never echoes it."""
+        seen = set(old.splitlines())
+        for n, line in enumerate(new.splitlines(), 1):
+            if line in seen:
+                continue
+            for name, rx in (*SECRETS, *patterns):
+                if rx.search(line):
+                    raise PermissionError(f"refused: line {n} of {what} looks like a credential ({name}). Don't store "
+                                          "secrets in the brain; say where the secret lives instead.")
 
     def saved(msg: str, path: str) -> str:
         """The result of a write, with anything worth fixing in the note (hidden characters, broken links, ...)."""
@@ -166,37 +283,47 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -
         return shared.grep(text, folder, max(1, min(limit, 200)))
 
     @tool(annotations=ro)
-    def read_note(path: str, section: str = "", lines: str = "", outline: bool = False) -> dict:
+    def read_note(path: str, section: str = "", lines: str = "", outline: bool = False, head: int = 0,
+                  tail: int = 0) -> dict:
         """Read a note (e.g. 'topic/some-note.md'), an uploaded document ('files/<name>') or a PDF attachment.
         Returns content, revision (pass it as base_revision when you write the note back) and total_lines.
         For long notes: outline=True lists the headings with their line ranges; section='Log' (or '## Log') returns
-        just that section; lines='120-180' returns those lines. The revision is always the whole note's."""
+        just that section; lines='120-180' returns those lines; head=N / tail=N keep the first / last N lines of the
+        note, section or lines (tail=20: the newest entries of an oldest-first log). The revision is always the whole note's.
+        Over 40,000 characters you get truncated: true with the outline instead of content: narrow the read."""
         text = shared.read(path)
-        out = {"path": path, "revision": shared.revision(text), "total_lines": len(text.splitlines())}
+        all_lines = text.splitlines()
+        out = {"path": path, "revision": shared.revision(text), "total_lines": len(all_lines)}
         if outline:
             return {**out, "size": len(text), "outline": _outline(text)}
+        a, b = 1, len(all_lines)
         if section:
             if (h := find_section(text, section)) is None:
                 raise FileNotFoundError(f"no heading {section!r} in {path}; use outline=True to see them")
-            lines = f"{h['line']}-{h['end']}"
-        if lines:
+            a, b = h["line"], h["end"]
+        elif lines:
             try:
-                a, _, b = lines.partition("-")
-                a, b = int(a), int(b or a)
+                x, _, y = lines.partition("-")
+                a, b = max(int(x), 1), min(int(y or x), len(all_lines))
             except ValueError:
                 raise PathError("lines looks like '120-180'") from None
-            out["lines"] = f"{a}-{b}"
-            text = "\n".join(text.splitlines()[max(a, 1) - 1:b])
-        return {**out, "content": text}
+        if head > 0:
+            b = min(b, a + head - 1)
+        if tail > 0:
+            a = max(a, b - tail + 1)
+        if (a, b) == (1, len(all_lines)):
+            return _capped(out, text, text)
+        return _capped({**out, "lines": f"{a}-{b}"}, "\n".join(all_lines[a - 1:b]), text)
 
     @tool(annotations=ro)
     def read_notes(paths: list[str]) -> list[dict]:
-        """Read up to 20 notes at once. Each result is {path, revision, content} or {path, error}."""
+        """Read up to 20 notes at once. Each result is {path, revision, content} or {path, error}; a note over
+        40,000 characters comes back as truncated: true with its outline (read it with read_note's section/tail)."""
         out = []
         for p in paths[:20]:
             try:
                 text = shared.read(p)
-                out.append({"path": p, "revision": shared.revision(text), "content": text})
+                out.append(_capped({"path": p, "revision": shared.revision(text)}, text, text))
             except (FileNotFoundError, ValueError) as e:
                 out.append({"path": p, "error": f"not found: {e}" if isinstance(e, FileNotFoundError) else str(e)})
         return out
@@ -215,6 +342,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -
             raise ValueError(f"{path} already exists. Call read_note('{path}') first, merge your change into its "
                              "content, and pass its revision as base_revision (or use edit_note for a small change).")
         a, review = who(ctx)
+        no_secrets(content, current(path)[0], "the note")
         base = "" if base_revision is None else base_revision
         if review:  # the same conflict check as a write, now; approving checks it again
             if (now := current(path)[1]) != base:
@@ -232,6 +360,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -
         path = shared.canon(path)
         guard(path)
         a, review = who(ctx)
+        no_secrets(new, old, "new")
         if review:
             text, now = current(path)
             if base_revision is not None and now != base_revision:
@@ -244,22 +373,28 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -
         "Append text to a note, creating it if missing. Use for log lines" + (", daily journal lines" if JOURNAL else "")
         + " and inbox capture (folders: see the instructions).",
         "heading='## Log' appends at the end of that section instead (the heading is added if the note lacks it).",
+        "position: 'end' (default), 'start' (right below the heading; without a heading, below the note's frontmatter"
+        " and # title) or 'auto' (the newer side: start if the section's first YYYY-MM-DD date is later than its last,"
+        " as in a newest-first log; otherwise end). Ignored in channels.",
         *(["For a new journal file, start the text with the frontmatter (created, tags: [journal]) and '# YYYY-MM-DD'."] if JOURNAL else []),
         "In a channel note each append becomes a message headed with your name and the time."]))
-    def append_note(path: str, text: str, ctx: Context, heading: str = "") -> str:
+    def append_note(path: str, text: str, ctx: Context, heading: str = "",
+                    position: Literal["end", "start", "auto"] = "end") -> str:
         path = shared.canon(path)
         a, review = who(ctx)
+        no_secrets(text)
         if path.startswith(CHANNELS):
             if review:
                 return proposed(path, text, a, kind="append")
             return f"posted to {path} (revision {shared.post(path, text, a)})"
         guard(path)
+        placed = heading or position != "end"  # a plain append stays a plain append (and an "append" proposal)
         if review:
-            if heading:
+            if placed:
                 old, now = current(path)
-                return proposed(path, appended_under(old, heading, text), a, base=now)
+                return proposed(path, appended_under(old, heading, text, position), a, base=now)
             return proposed(path, text, a, kind="append")
-        rev = shared.append_under(path, heading, text, a) if heading else shared.append(path, text, a)
+        rev = shared.append_under(path, heading, text, a, position) if placed else shared.append(path, text, a)
         return saved(f"appended to {path} (revision {rev})", path)
 
     @tool()
@@ -270,6 +405,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -
         path = shared.canon(path)
         guard(path)
         a, review = who(ctx)
+        old = current(path)[0]
+        no_secrets(with_properties(old, set, unset), old, "the note")
         if review:
             text = shared.read(path)
             now = shared.revision(text)
@@ -301,9 +438,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -
         if path:
             return shared.history(path, limit)
         since = since or (datetime.now().astimezone() - timedelta(days=1)).isoformat(timespec="seconds")
-        rows = [{k: v for k, v in c.items() if k != "side"} for c in shared.changes(since)]
-        if actor:
-            rows = [c for c in rows if actor.lower() in c["actor"].lower()]
+        rows = [{k: v for k, v in c.items() if k != "side"} for c in shared.changes(since, actor=actor)]
         return sorted(rows, key=lambda c: c["date"], reverse=True)[:limit]
 
     @tool(annotations=ro)
@@ -336,12 +471,20 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -
     @tool(annotations=ro)
     def whoami(ctx: Context) -> dict:
         """Your API key's name (what your changes are recorded as), what it may do (write, review: writes become
-        proposals for the owner, or read-only), the vault's folder layout and agent guide, and how many notes there are."""
+        proposals for the owner, or read-only), the vault's folder layout and agent guide, how many notes there are, and
+        whether search is current: git_ok (+ git_error), last_sync (UTC), semantic (ready, setting up, failing or off)
+        and index_pending (queued index changes)."""
         state = getattr(_request(ctx), "state", None)
-        key = getattr(state, "key", None)
         access = "read-only" if getattr(state, "readonly", False) else "review" if getattr(state, "review", False) else "write"
-        return {"name": {None: "agent", "MCP_TOKEN": "mcp-token"}.get(key, key), "access": access, "layout": LAYOUT,
-                "notes": sum(1 for _ in shared.notes())}
+        health = {"git_ok": not shared.git_error, **({"git_error": shared.git_error[-200:]} if shared.git_error else {}),
+                  "last_sync": shared.last_sync}
+        try:
+            status = shared.index_status()
+            health |= {"semantic": status["embedder"], "index_pending": status["pending"]}
+        except Exception:  # Meilisearch unreachable: whoami still answers
+            health |= {"semantic": "unknown", "index_pending": None}
+        return {"name": _key_name(ctx), "access": access, "layout": LAYOUT,
+                "notes": sum(1 for _ in shared.notes()), **health}
 
     @tool(annotations=ro)
     async def wait_for_change(path: str, revision: str, timeout: int = 45) -> dict:

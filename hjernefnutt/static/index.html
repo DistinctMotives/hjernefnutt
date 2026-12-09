@@ -172,6 +172,9 @@
   .crow .dot { width:7px; height:7px; border-radius:50%; background:transparent; flex:none; } .crow .dot.on { background:var(--acc); }
   .crow .nm .dir { color:var(--mut); } .crow .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .crow .r { margin-left:auto; display:flex; align-items:center; gap:12px; color:var(--mut); font:13px var(--mono); white-space:nowrap; }
+  .achips { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 6px; }
+  .achips .btn { padding:3px 10px; font:12.5px var(--mono); color:var(--mut); }
+  .achips .btn[aria-pressed=true] { background:var(--hover); border-color:var(--mut); color:var(--fg); }
   .badge { font:12.5px var(--mono); border:1px solid var(--line2); border-radius:6px; padding:1px 8px; color:var(--fg); }
   .badge.owner { border-color:transparent; color:var(--mut); padding:0; }
   .new { color:var(--mut); font-size:13px; }
@@ -1340,23 +1343,28 @@ async function showHistory(side, path) {
 // ---------- changes ----------
 const seenAt = () => store.seenAt || new Date(Date.now() - 7 * 864e5).toISOString();
 const isUnseen = c => Date.parse(c.date) > Date.parse(seenAt());
-let changes = [];
+let changes = [], actorFilter = '';  // the chip picked in Changes; '' = all
 async function fetchChanges() {
   const since = new Date(Math.min(Date.parse(seenAt()), Date.now() - 7 * 864e5)).toISOString();
   changes = await api(`/api/changes?since=${encodeURIComponent(since)}`);
   unseen = new Set(changes.filter(isUnseen).map(c => c.side + ':' + c.path));
   $('#ccount').textContent = unseen.size || '';
 }
-async function loadChanges() {
-  await fetchChanges();
+async function loadChanges(refetch = true) {
+  if (refetch) await fetchChanges();
+  // the view already holds the whole window, so the actor chips filter here: chips for every actor stay visible
+  const actors = [...new Set(changes.map(c => c.actor))].sort();
+  if (!actors.includes(actorFilter)) actorFilter = '';
   const groups = [];  // one row per note per day, newest first: a row lists only that day's edits and editors
-  for (const c of changes) { const day = dayLabel(c.date); let g = groups.find(x => x.side === c.side && x.path === c.path && x.day === day);
+  for (const c of changes.filter(c => !actorFilter || c.actor === actorFilter)) { const day = dayLabel(c.date); let g = groups.find(x => x.side === c.side && x.path === c.path && x.day === day);
     if (!g) groups.push(g = {side: c.side, path: c.path, day, edits: []}); g.edits.push(c); }
   let day = '';
   $('#v-changes').innerHTML = `<div class="page"><div class="phead"><div><h1>Changes</h1>
     <div class="sub">${new Set(groups.filter(g => g.edits.some(isUnseen)).map(g => g.side + ':' + g.path)).size} notes changed by agents since you last looked · last 7 days</div></div>
     <span class="pacts">${digestMode() === 'off' ? '' : `<button class="btn" id="digestbtn" title="Writes ${esc(DIR.weekly)}<week>.md in the mcp vault.${digestMode() === 'auto' ? " Last week's is written automatically." : ''}">Weekly digest</button>`}
     <button class="btn p" id="seen">Mark all seen</button></span></div>
+    ${actors.length > 1 ? `<div class="achips" role="group" aria-label="Filter by agent">${['', ...actors].map(a =>
+      `<button class="btn" data-actor="${esc(a)}" aria-pressed="${a === actorFilter}">${a ? esc(a) : 'All'}</button>`).join('')}</div>` : ''}
     ${groups.length ? groups.map((g, gi) => {
       const d = dayLabel(g.edits[0].date), head = d !== day ? `<div class="grp"><div class="day">${esc(day = d)}</div></div>` : '';
       const [dir, name] = split(g.path), actors = [...new Set(g.edits.map(e => e.actor))];
@@ -1378,6 +1386,7 @@ async function loadChanges() {
     const row = e.target.closest('.crow');
     if (row) { row.classList.toggle('open'); $(`#cg-${row.dataset.g}`).hidden ^= 1; return; }
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.actor != null) { actorFilter = b.dataset.actor; return loadChanges(false); }
     if (b.dataset.open) { const g = groups[b.dataset.open]; return openNote(g.side, g.path); }
     if (!b.dataset.diff && !b.dataset.undo) return;  // header buttons have their own handlers
     const [gi, ei] = (b.dataset.diff || b.dataset.undo).split('.'), c = groups[gi].edits[ei], out = $(`#cd-${gi}-${ei}`);
@@ -1455,9 +1464,10 @@ $('#setbtn').onclick = () => {
 };
 async function loadKeys() {
   const all = await api('/api/keys'), when = t => t ? ago(t) : 'never', ks = all.filter(k => k.id), tok = all.find(k => !k.id);
-  const w = n => ` · ${n || 'no'} write${n === 1 ? '' : 's'} in 7 days`;
-  $('#key-list').innerHTML = (tok ? `<div class="krow"><b>MCP_TOKEN</b><code>from .env</code><span class="r">built-in, shared: agents name themselves${w(tok.writes_7d)}</span></div>` : '') +
-    ks.map(k => `<div class="krow">${badge(k.name)}<code>${esc(k.prefix)}…</code><span class="r">created ${ago(k.created)} · last used ${when(k.last_used)}${w(k.writes_7d)}</span>
+  const n = (c, one, many = one + 's') => `${c || 'no'} ${c === 1 ? one : many}`;
+  const w = k => ` · 7 days: ${n(k.writes_7d, 'write')}, ${n(k.reads_7d, 'read')}, ${n(k.searches_7d, 'search', 'searches')}`;
+  $('#key-list').innerHTML = (tok ? `<div class="krow"><b>MCP_TOKEN</b><code>from .env</code><span class="r">built-in, shared: agents name themselves${w(tok)}</span></div>` : '') +
+    ks.map(k => `<div class="krow">${badge(k.name)}<code>${esc(k.prefix)}…</code><span class="r">created ${ago(k.created)} · last used ${when(k.last_used)}${w(k)}</span>
       <select class="ro" data-ro="${esc(k.id)}" aria-label="What ${esc(k.name)} may do" title="Review writes: every write becomes a proposal you approve under Proposals. For agents that read the web or other untrusted text.">
         ${[['write', 'Can write'], ['review', 'Review writes'], ['read', 'Read-only']].map(([v, t]) =>
           `<option value="${v}" ${(k.readonly ? 'read' : k.review ? 'review' : 'write') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>

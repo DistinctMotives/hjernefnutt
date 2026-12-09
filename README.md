@@ -99,6 +99,8 @@ hjernefnutt ──────┼─ web UI + /api (password) ── both vaults
 - **So is semantic search.** By default the embedding model runs inside the bundled Meilisearch. If you point a vault at
   an embedding server (`EMBED_*`, `PRIVATE_EMBED_*`), that server receives all of that vault's text and every search
   query. The private vault has its own settings and never uses the mcp vault's: give it only a server you trust.
+- **And the reranker.** With `RERANK_MODEL` set, the reranker server (`RERANK_URL`, by default `CHAT_BASE_URL`) gets
+  each chat question and MCP search query with the text of the notes found for it, from both vaults for the chat.
 - **The web UI is locked down:** password login with lockout, `SameSite` session cookies signed with a random secret
   (logging out revokes them), a custom-header CSRF check, and a strict Content Security Policy. Every library is bundled
   locally, so the page never loads code from elsewhere.
@@ -252,11 +254,12 @@ All settings are environment variables; [`.env.example`](.env.example) lists and
 |---|---|
 | `OWNER_USERNAME`, `OWNER_PASSWORD` | Web UI login (username defaults to `owner`; password 12+ characters). The password can be changed later in Settings. |
 | `CHAT_BASE_URL`, `CHAT_MODEL` | OpenAI-compatible server for the chat, meant for a local model. Leave empty to turn the chat off. |
-| `RERANK_MODEL` | Optional reranker on the same server (`/rerank`, e.g. bge-reranker-v2-m3) for better chat sources. Empty = off. |
+| `RERANK_MODEL`, `RERANK_URL`, `RERANK_API_KEY` | Optional reranker (`/rerank`, e.g. bge-reranker-v2-m3) for better chat sources and MCP search. `RERANK_URL` defaults to `CHAT_BASE_URL`; the key is sent as a Bearer token. It receives every chat question and MCP search query plus the text of the notes found, private ones included for the chat. Empty model = off. |
 | `TZ` | Time zone for dates the app writes, e.g. `Europe/Berlin`. Containers default to UTC. |
 | `SHARED_VAULT`, `PRIVATE_VAULT` | Paths to the two vaults (in the container: `/vault/shared`, `/vault/private`). |
 | `FILES_DIR` | Uploads, saved chats, API keys, login secrets, settings and the search index (in the container: `/files`). |
 | `GIT_INTERVAL` | Seconds between git commit / pull / push runs (default 60). |
+| `NOTIFY_URL`, `NOTIFY_TOKEN` | Optional. A plain-text POST (with a `Title` header, as ntfy expects) when a vault's git sync has failed 3 rounds in a row and again when it works, and when a proposal waits for review. No note content is sent. `NOTIFY_TOKEN` goes out as a Bearer token. |
 | `INBOX_DIR`, `JOURNAL_DIR`, `ARCHIVE_DIR`, … | Vault layout: the folders hjernefnutt gives a meaning to, for a vault organised differently (e.g. PARA). Defaults are `inbox`, `journal`, `archive` and so on; `.env.example` lists them all, and [`.env.para.example`](.env.para.example) has a set for a PARA vault. `EXCLUDE_DIRS` leaves folders out of search, lists and agent writes. |
 | `MEILI_URL`, `MEILI_MASTER_KEY` | Only to use a Meilisearch you already run; by default the app runs its own. |
 | `EMBED_SOURCE`, `EMBED_URL`, `EMBED_MODEL`, `EMBED_DIMENSIONS`, `EMBED_API_KEY` | The mcp vault's embedding model for semantic search. `huggingFace` (default): bge-m3 inside Meilisearch, on CPU. `openai`: any OpenAI-style `/embeddings` endpoint (llama.cpp, llama-swap, vLLM, OpenRouter…). `ollama`: Ollama's `/api/embed`. `off`: keyword search only. The server receives all of the vault's text and every search query. Changing it re-embeds the vault. |
@@ -276,6 +279,10 @@ sync. What isn't in git lives in `FILES_DIR`:
 - `chats/`: saved chats
 - `shared/` and `private/`: uploaded documents
 - `api-keys.json` (hashed keys), `owner-password.json`, `session-secret.json`, `prefs.json`
+- `secret-patterns.txt` (optional): extra regexes, one per line (`#` comments), that MCP writes may not contain,
+  on top of the built-in token and key patterns. Read at startup.
+- `mcp-audit.jsonl` (and `.1`, the previous 5 MB): one line per MCP tool call (key, tool, paths and queries, result
+  size, time taken; never note text). Settings counts each key's reads and searches from it.
 - `meili/`: the search index and embedding model. No need to back this up: it's rebuilt from the vaults.
 
 Back up the vault folders (especially a local-only private vault) and `FILES_DIR` without `meili/`.

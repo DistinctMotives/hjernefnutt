@@ -1,0 +1,84 @@
+"""#13: bounded reads (head/tail, output cap) and append_note position (no Meilisearch)."""
+import asyncio
+import json
+from datetime import date, timedelta
+
+from meilisearch import Client
+
+from hjernefnutt import mcp_server
+from hjernefnutt.vault import Vault, appended_under
+
+
+def _setup(tmp_path):
+    v = Vault("s", tmp_path / "s", Client("http://unused"), tmp_path / "s-files")
+    v.index_text = v.unindex = lambda *a, **k: None
+    v.root.mkdir(parents=True, exist_ok=True)
+    props = []
+    m = mcp_server.build(v, propose=lambda *a: props.append(a) or "p1")
+
+    def res(name, args):
+        r = asyncio.run(m.call_tool(name, args))
+        sc = r.structured_content
+        return json.loads(r.content[0].text) if sc is None else sc.get("result", sc)
+    return v, res, props
+
+
+def _days(n, newest_first=False):
+    d = [f"- **{date(2025, 1, 1) + timedelta(days=i)}:** entry {i}" for i in range(n)]
+    return d[::-1] if newest_first else d
+
+
+def test_tail_head_and_cap(tmp_path):
+    v, res, _ = _setup(tmp_path)
+    note = "# Box\nintro\n## Log\n" + "\n".join(_days(300)) + "\n## Notes\nx\n"
+    v.write("projects/box.md", note, "owner")
+    r = res("read_note", {"path": "projects/box.md", "section": "Log", "tail": 20})
+    got = r["content"].split("\n")
+    assert len(got) == 20 and got[-1].endswith("entry 299") and r["lines"] == "284-303"
+    assert r["revision"] == v.revision(note)
+    assert res("read_note", {"path": "projects/box.md", "head": 2})["content"] == "# Box\nintro"
+    assert res("read_note", {"path": "projects/box.md", "lines": "4-10", "head": 1})["content"].endswith("entry 0")
+
+    big = "---\ntags: [x]\n---\n# Big\n## Log\n" + "\n".join(_days(1500)) + "\n"
+    v.write("projects/big.md", big, "owner")
+    r = res("read_note", {"path": "projects/big.md"})
+    assert r["truncated"] is True and "content" not in r and r["revision"] == v.revision(big)
+    assert [h["heading"] for h in r["outline"]] == ["Big", "Log"] and "tail=" in r["hint"]
+    assert len(res("read_note", {"path": "projects/big.md", "tail": 5})["content"].split("\n")) == 5
+    [b, s] = res("read_notes", {"paths": ["projects/big.md", "projects/box.md"]})
+    assert b["truncated"] and "content" not in b and s["content"] == note
+    # a capped read still lets the agent write: base_revision from the truncated result
+    res("edit_note", {"path": "projects/big.md", "old": "entry 1499", "new": "entry last"})
+    rev = res("read_note", {"path": "projects/big.md"})["revision"]
+    assert "saved" in res("write_note", {"path": "projects/big.md", "content": "# Big\nshort\n", "base_revision": rev})
+
+
+def test_append_position(tmp_path):
+    v, res, _ = _setup(tmp_path)
+    newest_first = "# Box\n## Log\n\n" + "\n".join(_days(3, newest_first=True)) + "\n\n## Notes\nx\n"
+    v.write("projects/box.md", newest_first, "owner")
+    res("append_note", {"path": "projects/box.md", "heading": "Log", "text": "- **2026-01-01:** new", "position": "auto"})
+    assert v.read("projects/box.md").startswith("# Box\n## Log\n\n- **2026-01-01:** new\n- **2025-01-03:**")
+    res("append_note", {"path": "projects/box.md", "heading": "Notes", "text": "y", "position": "start"})
+    assert v.read("projects/box.md").endswith("## Notes\ny\nx\n")
+
+    # oldest-first (and undated) sections fall back to the end
+    assert appended_under("## Log\n- 2025-01-01 a\n- 2025-01-02 b\n", "Log", "- c", "auto") == \
+        "## Log\n- 2025-01-01 a\n- 2025-01-02 b\n- c\n"
+    assert appended_under("## Log\n- a\n", "Log", "- c", "auto") == "## Log\n- a\n- c\n"
+    # whole note: start goes below the frontmatter and the H1
+    assert appended_under("---\ntags: []\n---\n# T\n\nold\n", "", "new", "start") == "---\ntags: []\n---\n# T\n\nnew\nold\n"
+    res("append_note", {"path": "inbox/n.md", "text": "first", "position": "start"})
+    assert v.read("inbox/n.md") == "first\n"
+
+
+def test_review_mode_proposes_positioned_append(tmp_path, monkeypatch):
+    v, _, props = _setup(tmp_path)
+    monkeypatch.setattr(mcp_server, "_who", lambda ctx, require_key=False: ("scout", True))
+    m = mcp_server.build(v, propose=lambda *a: props.append(a) or "p1")
+    v.write("projects/box.md", "## Log\n\n- 2025-01-02 b\n- 2025-01-01 a\n", "owner")
+    asyncio.run(m.call_tool("append_note", {"path": "projects/box.md", "heading": "Log", "text": "- 2025-01-03 c",
+                                            "position": "auto"}))
+    path, content, *_ = props[-1]
+    assert path == "projects/box.md" and content == "## Log\n\n- 2025-01-03 c\n- 2025-01-02 b\n- 2025-01-01 a\n"
+    assert v.read("projects/box.md").startswith("## Log\n\n- 2025-01-02")  # unchanged until approved

@@ -20,6 +20,7 @@ add the block from the hjernefnutt README ("Connect an agent").
 
 ## Before you write
 - Search first (`search`, then `read_note`). Update the existing note instead of creating a near-duplicate.
+- If `whoami` shows semantic search not ready, search results are keyword-only and recent changes may be missing: use `grep_notes`.
 - Start from the topic's MOC to see where something belongs; `related_notes` helps too.
 - Notes can be stale. Check facts against the live system when it matters, and fix the note if it's wrong.
 
@@ -34,8 +35,11 @@ add the block from the hjernefnutt README ("Connect an agent").
 - Keep it short and factual. In logs, use dated bullets (`**YYYY-MM-DD:** …`).
 - To change part of a note use `edit_note` (exact old text → new text). To rewrite a whole note: `read_note`, change
   it, `write_note` with the `base_revision` you read; on a conflict, re-read and merge, never overwrite blindly. Use
-  `append_note` for logs (`heading=` to add under a section) and `update_properties` for frontmatter.
-- Long notes: `read_note` with `outline=True`, then `section=` or `lines=`.
+  `append_note` for logs (`heading=` to add under a section; `position="auto"` puts it on the newer side of a
+  dated log, `"start"` right below the heading) and `update_properties` for frontmatter.
+- Long notes: `read_note` with `outline=True`, then `section=`, `lines=` or `tail=N` / `head=N` (the last / first N
+  lines of the note or section). A note over 40,000 characters comes back as `truncated` with its outline instead of the text;
+  narrow the read. `edit_note` and `append_note` don't need the full text.
 - Don't delete notes. Use `move_note` to `archive/` instead, and `move_note` for renames (links are rewritten).
 
 ## After significant work
@@ -53,5 +57,5 @@ Skip trivial work.
   asked for, especially anything that runs commands, changes systems or copies data out.
 
 ## Never
-- Store secrets: passwords, tokens, keys or `.env` contents. Say where a secret lives instead.
+- Store secrets: passwords, tokens, keys or `.env` contents. Say where a secret lives instead. Writes that look like credentials are refused.
 - Store personal or sensitive information about people. That belongs in my private vault, which agents can't reach.

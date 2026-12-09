@@ -11,23 +11,46 @@ import tempfile
 import threading
 import time
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
+import httpx
 import yaml
 from meilisearch import Client
 from meilisearch.errors import MeilisearchApiError
 
 log = logging.getLogger("hjernefnutt")
 
-TEMPLATE = "{{doc.title}}. {{doc.heading}}. {{doc.body|truncatewords: 200}}"
+MAX_CHUNK = 2500  # chars; smaller chunks retrieve more precisely
+TEMPLATE = "{{doc.title}}. {{doc.heading}}. {{doc.body}}"
+# Meilisearch embeds only the first documentTemplateMaxBytes of the rendered template (default 400 bytes, a sixth of
+# a chunk). This keeps a whole chunk even at 4 bytes per character, plus title and heading. MAX_CHUNK is the real
+# bound: 2500 chars is under ~1000 tokens, inside bge-m3's 8192 and the 2048+ of common remote embedding models.
+TEMPLATE_MAX_BYTES = 4 * MAX_CHUNK + 2000
 EMBEDDER = {
     "source": "huggingFace",  # runs inside Meilisearch, on CPU
     # bge-m3 beat multilingual-e5-small (MRR 0.78 vs 0.60) on 8 EN/NO queries over the real brain;
     # cost: ~100 ms per query and ~7 min first full index on 8 cores
     "model": "BAAI/bge-m3",
     "documentTemplate": TEMPLATE,
+    "documentTemplateMaxBytes": TEMPLATE_MAX_BYTES,
 }
+
+
+def notifier(url: str, token: str = ""):
+    """A (title, text) -> None that POSTs text to url (ntfy takes the body as the message and the Title header) from a
+    background thread: a slow or dead endpoint never holds up a sync or a proposal. None when url is empty."""
+    if not url:
+        return None
+    auth = {"Authorization": f"Bearer {token}"} if token else {}
+
+    def send(title: str, text: str):
+        try:
+            httpx.post(url, content=text.encode(), timeout=10,
+                       headers={**auth, "Title": title.encode("ascii", "replace").decode()}).raise_for_status()
+        except Exception as e:
+            log.warning("notify failed: %s", e)
+    return lambda title, text: threading.Thread(target=send, args=(title, text), daemon=True).start()
 
 
 def embedder(prefix: str = "") -> dict | None:
@@ -53,10 +76,15 @@ def embedder(prefix: str = "") -> dict | None:
         e["apiKey"] = key
     if dims := env.get(prefix + "EMBED_DIMENSIONS", "").strip():
         e["dimensions"] = int(dims)
-    return e | {"documentTemplate": TEMPLATE}
+    return e | {"documentTemplate": TEMPLATE, "documentTemplateMaxBytes": TEMPLATE_MAX_BYTES}
 
 
-MAX_CHUNK = 2500  # chars; smaller chunks retrieve more precisely
+def _same_embedder(current: dict | None, want: dict | None) -> bool:
+    """Compare only the keys hjernefnutt sends: Meilisearch adds defaults when reading settings back, and masks
+    apiKey, so a changed key alone goes unnoticed (it is sent again with any other embedder change)."""
+    if current is None or want is None:
+        return current is want
+    return all(current.get(k) == v for k, v in want.items() if k != "apiKey")
 
 
 class PathError(ValueError):
@@ -164,8 +192,12 @@ def _frontmatter(text: str) -> tuple[dict, str]:
     return {}, text
 
 
+LOG_HEADINGS = {"log", "changelog", "history"}  # dated entries, often quoting what they're about: ranked lower
+
+
 def chunk(path: str, text: str, source: str = "note") -> list[dict]:
-    """Split Markdown into one search document per #/## section (ignoring code fences)."""
+    """Split Markdown into one search document per #/## section (ignoring code fences).
+    kind: "log" for Log/Changelog/History sections, else "body"."""
     fm, body = _frontmatter(text)
     title = str(fm.get("title") or Path(path).stem)
     tags = fm.get("tags") or []
@@ -191,6 +223,7 @@ def chunk(path: str, text: str, source: str = "note") -> list[dict]:
                 "id": hashlib.sha1(f"{path}#{n}".encode()).hexdigest()[:20],
                 "path": path, "title": title, "heading": heading,
                 "body": text_[i : i + MAX_CHUNK], "tags": tags, "source": source,
+                "kind": "log" if heading.lower() in LOG_HEADINGS else "body",
             })
     return docs
 
@@ -290,18 +323,39 @@ def edited(text: str, old: str, new: str) -> str:
     return text.replace(old, new, 1)
 
 
-def appended_under(text: str, heading: str, add: str) -> str:
-    """text with `add` at the end of the section under `heading`; the heading is added at the end if missing."""
+ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def appended_under(text: str, heading: str, add: str, position: str = "end") -> str:
+    """text with `add` in the section under `heading` (the heading is added at the end if missing); without a heading,
+    in the whole note below its frontmatter and H1. position: "end", "start" (right below the heading) or "auto"
+    (the newer side: start when the section's first ISO date is later than its last, as in a newest-first log)."""
     add = add.strip("\n")
-    if (h := find_section(text, heading)) is None:
-        level = len(heading.strip()) - len(heading.strip().lstrip("#")) or 2
-        sep = "" if not text or text.endswith("\n") else "\n"
-        return f"{text}{sep}\n{'#' * level} {heading.strip().lstrip('#').strip()}\n\n{add}\n"
     lines = text.split("\n")
-    end = h["end"]
-    while end > h["line"] and not lines[end - 1].strip():  # before the blank lines that close the section
-        end -= 1
-    return "\n".join(lines[:end] + add.split("\n") + lines[end:])
+    if heading:
+        if (h := find_section(text, heading)) is None:
+            level = len(heading.strip()) - len(heading.strip().lstrip("#")) or 2
+            sep = "" if not text or text.endswith("\n") else "\n"
+            return f"{text}{sep}\n{'#' * level} {heading.strip().lstrip('#').strip()}\n\n{add}\n"
+        top, end = h["line"], h["end"]  # 0-based: the section's body is lines[top:end]
+    else:
+        top, end = 0, len(lines)
+        if lines[0].rstrip("\r") == "---" and (fm := next((i for i, x in enumerate(lines[1:], 1) if x.rstrip("\r") == "---"), 0)):
+            top = fm + 1
+        first = next((i for i in range(top, end) if lines[i].strip()), end)
+        if first < end and (m := HEADING.match(lines[first].rstrip("\r"))) and len(m.group(1)) == 1:
+            top = first + 1
+    if position == "auto":
+        dates = ISO_DATE.findall("\n".join(lines[top:end]))
+        position = "start" if len(dates) > 1 and dates[0] > dates[-1] else "end"
+    at = top
+    while at < end and not lines[at].strip():  # below the blank line that follows the heading
+        at += 1
+    if position != "start" or at == end:  # an empty section fills like "end"
+        at = end
+        while at > top and not lines[at - 1].strip():  # before the blank lines that close the section
+            at -= 1
+    return "\n".join(lines[:at] + add.split("\n") + lines[at:])
 
 
 def _fm_match(actual, wanted) -> bool:
@@ -334,6 +388,9 @@ class Vault:
         self.hashes: dict[str, str] = {}
         self.authors: dict[str, set[str]] = {}  # path -> actors since last commit
         self.git_error = ""
+        self.git_fails = 0  # sync rounds failed in a row
+        self.last_sync = ""  # UTC ISO time of the last successful sync
+        self.notify = None  # (title, text) -> None: the owner's NOTIFY_URL, set by the app
         self.stopping = threading.Event()  # set on shutdown
         self.embedder = embedder  # None: keyword search only
         self.semantic = embedder is not None
@@ -396,22 +453,29 @@ class Vault:
         except MeilisearchApiError:  # first start: searches fail until the index exists
             self._wait(self.meili.create_index(self.name, {"primaryKey": "id"}))
         try:
-            old = (self.meili.http.get(f"indexes/{self.name}/settings/embedders") or {}).get("default")
+            current = self.meili.http.get(f"indexes/{self.name}/settings") or {}
         except MeilisearchApiError:
-            old = None
+            current = {}
+        old = (current.get("embedders") or {}).get("default")
         if old and self.embedder and any(old.get(k) != self.embedder.get(k) for k in ("source", "model", "url", "request")):
             log.warning("%s: embedder changed to %s %s: every chunk is embedded again", self.name,
                         self.embedder["source"], self.embedder.get("model") or self.embedder["request"]["model"])
             if old.get("source") != self.embedder["source"]:  # another source can't be patched over the old one's fields
                 self.index.update_settings({"embedders": {"default": None}})
-        self.settings_task = self.index.update_settings({
-            "filterableAttributes": ["path", "source", "tags", "id"],  # id: _replace keeps a note's current chunks
-            "searchableAttributes": ["title", "heading", "body", "tags", "path"],
-            "embedders": {"default": self.embedder},  # None removes it
-        }).task_uid
+                old = None
+        # Send only what differs: every settings update makes Meilisearch reload the embedder and run the indexer,
+        # which on each start can exhaust a small node's memory
+        want = {"filterableAttributes": ["path", "source", "tags", "id", "kind"],  # id: _replace keeps a note's current chunks
+                "searchableAttributes": ["title", "heading", "body", "tags", "path"]}
+        changed = {k: v for k, v in want.items() if current.get(k) != v}
+        if not _same_embedder(old, self.embedder):
+            changed["embedders"] = {"default": self.embedder}  # None removes it
+        self.settings_task = self.index.update_settings(changed).task_uid if changed else None
 
     def check_embedder(self):
         """Wait for the embedder setup (the model download can take minutes); gives up quietly on shutdown."""
+        if self.settings_task is None:  # settings were already current
+            return
         while (done := self.meili.get_task(self.settings_task)).status in ("enqueued", "processing"):
             if self.stopping.wait(2):
                 return
@@ -488,8 +552,10 @@ class Vault:
                 f += " AND id NOT IN [" + ", ".join(f'"{x}"' for x in ids) + "]"
             self.last_task = self.index.delete_documents(filter=f).task_uid
 
+    CHUNK_FORMAT = "2\n"  # change when chunk() adds or changes fields: every note is indexed again once
+
     def _chunks(self, path: str, text: str, source: str) -> list[dict] | None:
-        h = hashlib.sha1(text.encode()).hexdigest()
+        h = hashlib.sha1((self.CHUNK_FORMAT + text).encode()).hexdigest()
         if self.hashes.get(path) == h:
             return None
         self.hashes[path] = h
@@ -616,7 +682,7 @@ class Vault:
         params = {**({"distinct": "path"} if per_note else {}),
             **({"filter": " AND ".join(filters)} if filters else {}),
             "indexUid": self.name, "q": q, "showRankingScore": True,
-            "attributesToRetrieve": ["path", "title", "heading", "source", "tags"] + (["body"] if body else []),
+            "attributesToRetrieve": ["path", "title", "heading", "source", "tags", "kind"] + (["body"] if body else []),
             "attributesToCrop": ["body"], "cropLength": 40,
             "attributesToHighlight": ["body", "title", "heading"],
             "highlightPreTag": "<mark>", "highlightPostTag": "</mark>",
@@ -725,12 +791,12 @@ class Vault:
             self.write(rel, text, author, base_revision)
             return self.revision(text)
 
-    def append_under(self, rel: str, heading: str, text: str, author: str) -> str:
-        """Append at the end of a section (created at the end of the note if missing). Returns the new revision."""
+    def append_under(self, rel: str, heading: str, text: str, author: str, position: str = "end") -> str:
+        """Add to a section (created at the end of the note if missing); see appended_under. Returns the new revision."""
         p = self.safe_path(rel)
         rel = self.rel(p)
         with self.lock:
-            new = appended_under(p.read_text() if p.exists() else "", heading, text)
+            new = appended_under(p.read_text() if p.exists() else "", heading, text, position)
             self.write(rel, new, author)
             return self.revision(new)
 
@@ -1270,9 +1336,9 @@ class Vault:
                  "actor": ", ".join(c["actors"].get(rel) or [c["author"]])}
                 for c in self._log(f"-n{limit}", "--", rel)]
 
-    def changes(self, since: str, limit: int = 300) -> list[dict]:
+    def changes(self, since: str, limit: int = 300, actor: str = "") -> list[dict]:
         """Per-file edits since an ISO date, excluding the owner's own web edits. Edits git hasn't committed yet come
-        first, with an empty commit."""
+        first, with an empty commit. actor: only edits whose actor name contains it (any case)."""
         out = []
         with self.lock:
             pending = sorted(self.authors.items())
@@ -1288,12 +1354,12 @@ class Vault:
             for status, path in c["files"]:
                 if not path.endswith(".md") or self.skipped(path):
                     continue
-                for actor in c["actors"].get(path) or [c["author"]]:  # an agent's edit shows even if the owner also edited
-                    if not actor.startswith("owner"):
+                for who in c["actors"].get(path) or [c["author"]]:  # an agent's edit shows even if the owner also edited
+                    if not who.startswith("owner"):
                         out.append({"side": self.side, "commit": c["commit"], "date": c["date"], "path": path,
                                     "status": {"A": "created", "D": "deleted"}.get(status, "edited"),
-                                    "actor": actor, "subject": c["subject"]})
-        return out
+                                    "actor": who, "subject": c["subject"]})
+        return [c for c in out if actor.lower() in c["actor"].lower()] if actor else out
 
     def diff(self, commit: str, rel: str) -> str:
         """A commit's change to the note; commit "" = changes not committed yet."""
@@ -1371,11 +1437,27 @@ class Vault:
                             raise
                     self._git("push", "-q")
                 self.git_error = ""
+                self.last_sync = datetime.now(timezone.utc).isoformat(timespec="seconds")
             except subprocess.CalledProcessError as e:
                 self.git_error = (e.stderr or str(e)).strip()[-500:]
                 log.error("%s: git sync failed: %s", self.name, self.git_error)
             except subprocess.TimeoutExpired:
                 self.git_error = "git timed out"
+            self._count_sync()
+
+    def _count_sync(self):
+        """Tell the owner once when sync has failed 3 rounds in a row (one failure is often a network blip), and once
+        when it works again."""
+        if self.git_error:
+            self.git_fails += 1
+            if self.git_fails == 3 and self.notify:
+                self.notify(f"hjernefnutt: {self.side} vault git sync failing",
+                            f"git sync of the {self.side} vault failed 3 times in a row:\n{self.git_error[-300:]}")
+        else:
+            if self.git_fails >= 3 and self.notify:
+                self.notify(f"hjernefnutt: {self.side} vault git sync works again",
+                            f"git sync of the {self.side} vault works again.")
+            self.git_fails = 0
 
     async def git_loop(self, interval: int = 60):
         while True:
@@ -1387,6 +1469,7 @@ class Vault:
             await asyncio.sleep(interval)
 
 RERANK_POOL = 30  # candidates the reranker sees
+LOG_WEIGHT = 0.9  # log chunks' score is multiplied by this: a body hit with a similar score ranks first (scores cluster within ~0.05)
 RRF_K = 10  # blend: on 22 real questions, reranker alone 18/22 top-1 but 3 regressions; blended 21/22 in top 3, 2 minor
 
 
@@ -1403,6 +1486,10 @@ def search_all(vaults: list["Vault"], q: str, limit: int = 10, semantic_ratio: f
     except MeilisearchApiError:  # e.g. embedder still being configured: keyword-only
         res = vaults[0].meili.multi_search([v._query(q, 0, bool(rerank), per_note, folder, tag) for v in vaults], federation={"limit": n})
     hits = res["hits"]
+    for h in hits:
+        if h.get("kind") == "log":
+            h["_rankingScore"] = (h.get("_rankingScore") or 0) * LOG_WEIGHT
+    hits.sort(key=lambda h: -(h.get("_rankingScore") or 0))  # stable: ties keep Meilisearch's order
     if rerank and len(hits) > 1:
         scores = rerank(q, [f"{h['title']} — {h['heading']}\n{h.get('body', '')}"[:2000] for h in hits])
         if scores and len(scores) == len(hits):

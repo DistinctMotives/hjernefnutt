@@ -72,6 +72,16 @@ def _healthy(proc: subprocess.Popen, addr: str, timeout: float) -> bool:
     return False
 
 
+def _started(proc: subprocess.Popen, addr: str, timeout: float) -> bool:
+    """True once Meilisearch answers, False if it exited. Still running is not a failure: a large index can take
+    minutes to open (longer after a crash); only an exit means this version can't open it."""
+    while not _healthy(proc, addr, timeout):
+        if proc.poll() is not None:
+            return False
+        log.warning("bundled Meilisearch is still starting (a large index takes a while to open); waiting")
+    return True
+
+
 def _stop(proc: subprocess.Popen):
     if proc.poll() is None:
         proc.terminate()
@@ -83,7 +93,8 @@ def _stop(proc: subprocess.Popen):
 
 
 def start(data_dir: Path, binary: str = "meilisearch", timeout: float = 120, addr: str = ADDR):
-    """Start the bundled Meilisearch and wait until it answers. Returns (url, master key, stop)."""
+    """Start the bundled Meilisearch and wait until it answers, logging every `timeout` seconds while it opens
+    its index. Returns (url, master key, stop)."""
     binary = shutil.which(binary) or binary
     if not Path(binary).is_file():
         raise SystemExit("MEILI_URL is not set and no meilisearch binary was found: set MEILI_URL "
@@ -91,7 +102,7 @@ def start(data_dir: Path, binary: str = "meilisearch", timeout: float = 120, add
     data_dir.mkdir(parents=True, exist_ok=True)
     key = _key(data_dir)
     proc = _launch(binary, data_dir, key, addr)
-    if not _healthy(proc, addr, timeout):
+    if not _started(proc, addr, timeout):
         _stop(proc)
         db = data_dir / "data.ms"
         if not db.exists():
@@ -101,7 +112,7 @@ def start(data_dir: Path, binary: str = "meilisearch", timeout: float = 120, add
         db.rename(old)  # e.g. an index this version can't open: start empty, hjernefnutt reindexes the vaults
         log.warning("bundled Meilisearch could not open its index; moved it to %s and starting fresh", old)
         proc = _launch(binary, data_dir, key, addr)
-        if not _healthy(proc, addr, timeout):
+        if not _started(proc, addr, timeout):
             _stop(proc)
             raise SystemExit("bundled Meilisearch did not start; see its output above")
 

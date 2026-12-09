@@ -2,6 +2,26 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.27 (2026-12-09)
+
+**Search**
+- **Whole chunks are embedded now (#12).** Meilisearch embedded only the first 400 bytes of each chunk (its default `documentTemplateMaxBytes`), so most of a long section never reached semantic search. **Updating re-embeds everything once** (about the time of a first index); keyword search works meanwhile.
+- **Log sections rank a little lower (#12).** Chunks under a `Log`, `Changelog` or `History` heading score slightly lower, so the note that actually answers a query beats one that only mentions it in its log.
+- **A reranker without the chat (#12):** `RERANK_URL` and `RERANK_API_KEY`. Unset, `RERANK_URL` is `CHAT_BASE_URL`, as before.
+- **Restarts no longer re-apply index settings (#10).** Only settings that changed are sent, so an unchanged embedder isn't reloaded on every start (that could run a small host out of memory).
+- **A slow start no longer throws the index away (#10).** The bundled Meilisearch gets as long as it needs to open a large index. Only if it exits is the index moved aside, as before.
+
+**For agents (MCP)**
+- **Bounded reads (#13):** `read_note` takes `head=N` and `tail=N`. A result over 40,000 characters returns the outline and a hint instead of the text.
+- **Newest-first logs (#13):** `append_note` takes `position`: `end` (default), `start`, or `auto` (follows the dates in the section).
+- **Writes that look like credentials are refused (#14).** Built-in patterns cover private keys, GitHub, `sk-` API keys, Hugging Face, AWS and Slack tokens, bearer tokens and `password=…`-style values. Add your own in `FILES_DIR/secret-patterns.txt`, one regex per line.
+- **`whoami` reports index and sync health (#17):** `git_ok`, `last_sync`, `semantic` and `index_pending`, so an agent knows when results may be keyword-only or behind.
+
+**For you**
+- **Audit log (#11):** every MCP tool call is logged to `FILES_DIR/mcp-audit.jsonl` with time, key, tool, paths and queries, result size and duration. Note text is never logged. Settings shows each key's reads and searches for the last 7 days.
+- **Changes view filters by agent (#15).** Use the chips above the list; `/api/changes` also takes `actor=`.
+- **Notifications (#16):** set `NOTIFY_URL` (e.g. an ntfy topic, optionally `NOTIFY_TOKEN`) to get a message when git sync has failed 3 times in a row, when it works again, and when a proposal arrives.
+
 ## 0.0.26 (2026-12-09)
 
 - **Choose the embedding model per vault:** `EMBED_SOURCE` (mcp vault) and `PRIVATE_EMBED_SOURCE` (private vault) can be `huggingFace` (default: bge-m3 inside Meilisearch, as before), `openai` (any OpenAI-style `/embeddings` endpoint: llama.cpp, llama-swap, vLLM, OpenRouter…), `ollama`, or `off` (keyword search only), with `EMBED_URL`, `EMBED_MODEL`, `EMBED_DIMENSIONS` and `EMBED_API_KEY`. On a small host this makes the first index take seconds instead of an hour, without the ~3 GB model. The private vault has its own settings and never uses the mcp vault's. An embedding server receives all of a vault's text and every search query, so give the private vault only a server you trust.

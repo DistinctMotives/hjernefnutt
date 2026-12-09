@@ -1,6 +1,5 @@
 """Local-only chat over both vaults, plus the private→mcp proposal gate."""
 import asyncio
-import functools
 import difflib
 import json
 import logging
@@ -79,6 +78,8 @@ def propose(private: Vault, path: str, content: str, reason: str, shared: Vault,
     fm = json.dumps({"target": target, "reason": reason, "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "base": base,
                      "by": by, "kind": kind})
     private.write(f"outbox/{pid}.md", f"---\n{fm}\n---\n{content}", by)
+    if shared.notify:  # who and which mcp note only: no content, nothing from the private vault
+        shared.notify("hjernefnutt: new proposal", f"{by} proposes a change to {target} (mcp vault).")
     return pid
 
 
@@ -232,11 +233,12 @@ async def fix(kind: str, path: str, text: str, options: list[str], target: str, 
     return await ask_json(FIX_SYSTEM.format(task=task), prompt, base_url, model)
 
 
-def rerank(base_url: str, model: str, q: str, docs: list[str]) -> list[float] | None:
+def rerank(base_url: str, model: str, q: str, docs: list[str], api_key: str = "") -> list[float] | None:
     """Relevance score per document from a /rerank endpoint (llama.cpp --reranking, Infinity, vLLM, Jina).
     None on any failure: search then keeps Meilisearch's order."""
     try:
-        r = httpx.post(f"{base_url}/rerank", json={"model": model, "query": q, "documents": docs}, timeout=20)
+        r = httpx.post(f"{base_url.rstrip('/')}/rerank", json={"model": model, "query": q, "documents": docs}, timeout=20,
+                       headers={"Authorization": f"Bearer {api_key}"} if api_key else None)
         r.raise_for_status()
         scores = [0.0] * len(docs)
         for x in r.json()["results"]:
@@ -248,8 +250,9 @@ def rerank(base_url: str, model: str, q: str, docs: list[str]) -> list[float] | 
 
 
 async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str, model: str,
-              attach: list[tuple[str, str]] = (), rerank_model: str = "", scope: tuple[str, str] | None = None):
+              attach: list[tuple[str, str]] = (), rerank=None, scope: tuple[str, str] | None = None):
     """Yield SSE events: sources, token, tool, error, done. `attach` = (side, path) notes the user @-mentioned.
+    `rerank(q, texts) -> scores | None`: optional reranker (see `rerank` above).
     `scope` = (side, folder): every search, the first one and the model's own, stays inside that folder."""
     vaults = {"mcp": shared, "private": private}
     sources: list[dict] = []
@@ -273,13 +276,12 @@ async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str
     q = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
     if (sq := await standalone(messages, q, base_url, model)) != q:
         yield _sse({"type": "tool", "name": "search", "args": {"query": sq}})
-    rr = functools.partial(rerank, base_url, rerank_model) if rerank_model else None
     def where(side: str | None = None) -> tuple[list[Vault], str]:  # the vaults and folder a search may look in
         if scope:
             return [vaults[scope[0]]], scope[1]
         return ([vaults[side]] if side else [shared, private]), ""
     vs, folder = where()
-    hits = await asyncio.to_thread(search_all, vs, sq, 8, 0.5, rr, True, folder)
+    hits = await asyncio.to_thread(search_all, vs, sq, 8, 0.5, rerank, True, folder)
     ctx = numbered(hits)
     yield _sse({"type": "sources", "items": attached + ctx})
 
@@ -302,7 +304,7 @@ async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str
     def call_tool(name, args):
         if name == "search":
             vs, folder = where(args["side"])
-            new = numbered(search_all(vs, args["query"], 8, 0.5, rr, True, folder))
+            new = numbered(search_all(vs, args["query"], 8, 0.5, rerank, True, folder))
             return json.dumps(new, ensure_ascii=False), new
         if name == "read_note":
             side, path = args["side"], args["path"]
