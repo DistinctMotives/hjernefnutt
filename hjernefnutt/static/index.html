@@ -49,7 +49,7 @@
   #saved::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--ok); }
   #idx { display:flex; align-items:center; gap:7px; color:var(--mut); font-size:12.5px; white-space:nowrap; margin-right:8px; background:none; border:0; cursor:pointer; }
   #idx::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--warn); animation:pulse 1.2s infinite; }
-  #idx-info { margin-top:8px; display:grid; gap:4px; font-size:13px; }
+  #idx-info { margin-top:8px; display:grid; grid-template-columns:auto auto 1fr; align-items:center; gap:4px 8px; font-size:13px; } #idx-info > div { display:contents; }
   #saved.busy::before { background:var(--warn); } #saved.bad::before { background:var(--bad); } #saved:empty { display:none; }
   .sep { width:1px; height:22px; background:var(--line2); margin:0 6px; }
   #menubtn, #scrim { display:none; }
@@ -285,8 +285,10 @@
   #ask-up .body, #mv .body, #settings .body { padding:22px; } #settings .row { display:flex; justify-content:flex-end; margin-top:18px; }
   .setrow { display:flex; align-items:center; gap:24px; justify-content:space-between; padding:14px 0; border-top:1px solid var(--line); }
   .setrow .mut { font-size:13px; } #settings { width:min(760px, 94vw); }
-  .krow { display:flex; align-items:center; gap:12px; padding:9px 2px; border-bottom:1px solid var(--line); } .krow:last-child { border:0; }
-  .krow code { font:12.5px var(--mono); color:var(--mut); } .krow .r { margin-left:auto; color:var(--mut); font-size:12.5px; white-space:nowrap; }
+  .krow { display:grid; grid-template-columns:12rem minmax(0,1fr) auto auto auto; align-items:center; gap:4px 14px; padding:9px 2px;
+    border-bottom:1px solid var(--line); } .krow:last-child { border:0; }
+  .krow > :first-child { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .krow code { font:12.5px var(--mono); color:var(--mut); } .krow .r { color:var(--mut); font-size:12.5px; grid-column:1 / -1; grid-row:2; }  /* details under the name */
   #key-fresh { margin:12px 0 6px; padding:12px 14px; border:1px solid var(--ok); border-radius:10px; background:rgb(62 207 142 / .07); }
   #key-fresh pre { margin:8px 0 0; font:12.5px var(--mono); white-space:pre-wrap; word-break:break-all; user-select:all; } #set-start { max-width:360px; } #mv .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
   select.txt { background:var(--panel); border:1px solid var(--line2); border-radius:9px; padding:9px 10px; color:var(--fg); font:inherit; }
@@ -327,6 +329,7 @@
     #menubtn { display:inline-flex; }
     .logo { margin-right:0; } #crumb, #searchbar kbd { display:none; }
     #searchbar { flex:1 1 0; min-width:0; margin:0; height:38px; }
+    .krow { grid-template-columns:auto auto 1fr; } .krow code { display:none; } .krow > :first-child { grid-column:1 / -1; } .krow .r { grid-row:3; }
     #idx { order:5; margin:0; font-size:0; } #idx::before { margin:0 4px; }
     .tools { order:10; width:100%; justify-content:space-between; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; }
     .tools .ib { padding:8px; }
@@ -377,6 +380,8 @@
   pre.brain span.r3 { color:color-mix(in srgb, var(--spark) 30%, var(--acc)); }
   pre.brain span.r4 { color:color-mix(in srgb, var(--spark) 15%, var(--acc)); }
   @media (prefers-reduced-motion: reduce) { pre.brain.busy { animation:none; } }
+  #ptr { position:fixed; top:6px; left:50%; z-index:50; transform:translate(-50%, -48px); padding:4px 12px; border-radius:99px; font-size:12.5px;
+    background:var(--panel); border:1px solid var(--line2); color:var(--mut); pointer-events:none; } #ptr.go { color:var(--fg); }
 </style>
 <script id="prefs" type="application/json">{}</script>
 <script>  // theme before first paint: settings.theme is 'light' | 'dark' | missing (= follow the system)
@@ -530,7 +535,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
   <input class="txt" id="ask-in" aria-labelledby="ask-t" spellcheck="false" hidden>
   <div class="row"><button type="button" class="btn" data-close>Cancel</button><button class="btn p" id="ask-ok" value="ok">OK</button></div>
 </form></dialog>
-<div id="toasts" role="status" aria-live="polite"></div>
+<div id="toasts" role="status" aria-live="polite"></div><div id="ptr" aria-hidden="true"></div>
 <dialog id="mv" aria-label="Rename or move"><form method="dialog" class="body" id="mvform">
   <div style="font-size:16px;margin-bottom:14px" id="mvtitle">Rename / move</div>
   <div style="display:flex;gap:8px"><select id="mvside" class="txt" style="flex:none" aria-label="Vault"><option>mcp</option><option>private</option></select>
@@ -610,7 +615,7 @@ const dayLabel = d => { const x = new Date(d), t = new Date(); const diff = Math
 const isOwner = a => a.startsWith('owner');
 const hue = a => [...a].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const badge = a => isOwner(a) ? `<span class="badge owner">you</span>`
-  : `<span class="badge" style="color:hsl(${hue(a)} 70% 72%);border-color:hsl(${hue(a)} 50% 45% / .6);background:hsl(${hue(a)} 60% 50% / .1)">${esc(a)}</span>`;
+  : `<span class="badge" title="${esc(a)}" style="color:hsl(${hue(a)} 70% 72%);border-color:hsl(${hue(a)} 50% 45% / .6);background:hsl(${hue(a)} 60% 50% / .1)">${esc(a)}</span>`;
 const split = p => { const i = p.lastIndexOf('/'); return [i >= 0 ? p.slice(0, i + 1) : '', p.slice(i + 1).replace(/\.md$/, '')]; };
 
 // ---------- markdown rendering: frontmatter, [[wikilinks]], callouts ----------
@@ -825,6 +830,17 @@ async function leaveOk() {  // notes autosave, so leaving just saves first
   await save(); return !dirty;  // a failed save keeps you on the note; the header says why
 }
 window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
+// pull down to reload: the page itself never scrolls (only its panes do) and an installed app has no browser pull-to-refresh
+{ let y0 = null, dy = 0; const ptr = $('#ptr'), PULL = 90;
+  addEventListener('touchstart', e => { y0 = null;
+    if (e.touches.length !== 1 || e.target.closest('dialog, canvas, .cm-editor')) return;
+    for (let el = e.target; el; el = el.parentElement) if (el.scrollTop > 0) return;  // only when every pane under the finger is at its top
+    y0 = e.touches[0].clientY; dy = 0; }, {passive: true});
+  addEventListener('touchmove', e => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0);
+    ptr.textContent = dy > PULL ? 'Release to refresh' : 'Pull to refresh'; ptr.classList.toggle('go', dy > PULL);
+    ptr.style.transform = `translate(-50%, ${Math.min(dy, PULL + 20) / 2 - 48}px)`; }, {passive: true});
+  addEventListener('touchend', async () => { if (y0 === null) return; y0 = null; ptr.style.transform = '';
+    if (dy > PULL && await leaveOk()) location.reload(); }); }
 const text = () => cmView ? cmView.state.doc.toString() : current?.content ?? '';
 function setSaved(s, cls = '') { $('#saved').textContent = s; $('#saved').className = cls; }
 async function loadCM() {
@@ -1455,7 +1471,7 @@ async function pollIndex() {
     const prog = sides.map(([, v]) => v.progress).find(Boolean);  // Meilisearch's own progress for the current batch
     $('#idx').textContent = (setup ? 'Setting up semantic search' : `Indexing ${pending} change${pending === 1 ? '' : 's'}`) + (prog ? ` · ${prog.percent}%` : '…');
     $('#idx').title = prog ? `${prog.stage}${prog.total ? ` (${prog.done} of ${prog.total})` : ''}. Click for details.` : 'Click for details.';
-    $('#idx-info').innerHTML = sides.map(([side, v]) => `<div>${side === 'private' ? I.lock + ' ' : ''}<b>${esc(side)}</b>
+    $('#idx-info').innerHTML = sides.map(([side, v]) => `<div>${side === 'private' ? I.lock : I.server}<b>${esc(side)}</b>
       <span class="mut">${v.notes} notes · ${v.chunks} chunks · semantic ${esc(v.embedder)} · ${v.pending ? `${v.pending} queued` : 'up to date'}${v.progress ? ` · ${v.progress.percent}%, ${esc(v.progress.stage)}${v.progress.total ? ` ${v.progress.done}/${v.progress.total}` : ''}` : ''}</span></div>`).join('');
   } catch { $('#idx').hidden = true; $('pre.brain').classList.remove('busy'); }
   idxTimer = setTimeout(pollIndex, busy ? 2000 : 10000);
@@ -1970,6 +1986,7 @@ $('#chatform').onsubmit = async e => {
   const q = $('#ask').value.trim(); if (!q) return;
   if (chatBusy) return toast('Wait for the answer to finish first.');
   $('#ask').value = '';
+  if (matchMedia('(pointer: coarse)').matches) $('#ask').blur();  // on a phone, put the keyboard away so the answer has the screen
   history.push({role: 'user', content: q}); chatBusy = true; const ctl = chatCtl = new AbortController();
   addMsg('user', userHtml(q, history.length - 1));
   const out = addMsg('md', '<span class="mut">thinking…</span>'), srcs = addMsg('srcs', '');
