@@ -384,11 +384,13 @@ def test_readonly_keys_cannot_write(tmp_path):
     assert ks.check(k["key"]) == "reader" and ks.readonly("reader") and ks.list()[0]["last_used"]
     ks.set_readonly(k["id"], False)
     assert not ks.readonly("reader")
-    ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(state=SimpleNamespace(key="reader", readonly=True))))
+    ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(state=SimpleNamespace(key="reader", readonly=True, review=True))))
     with pytest.raises(PermissionError):
         mcp_server._who(ctx, "")
-    ctx.request_context.request.state.readonly = False
-    assert mcp_server._who(ctx, "") == "reader"
+    ctx.request_context.request.state.readonly = False  # read-only wins over review; without it, review applies
+    assert mcp_server._who(ctx, "") == ("reader", True)
+    ctx.request_context.request.state.review = False
+    assert mcp_server._who(ctx, "") == ("reader", False)
 
 
 def test_clip_refuses_non_public_urls_and_builds_note():

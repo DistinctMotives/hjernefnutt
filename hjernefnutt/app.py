@@ -67,7 +67,10 @@ COOKIE = "hf_session"
 PUBLIC = {"/login", "/favicon.ico"}
 
 rerank = functools.partial(chat.rerank, CHAT_BASE_URL, RERANK_MODEL) if CHAT_BASE_URL and RERANK_MODEL else None
-mcp = mcp_server.build(shared, rerank, require_key=True)  # the mcp vault only, by construction; writes need a key
+mcp = mcp_server.build(shared, rerank, require_key=True,  # the mcp vault only, by construction; writes need a key
+                       # review-mode keys queue proposals in private outbox/: a write-only door, MCP never gets the vault
+                       propose=lambda path, content, reason, by, kind, base:
+                           chat.propose(private, path, content, reason, shared, by=by, kind=kind, base=base))
 mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp", host="0.0.0.0")
 
 
@@ -120,7 +123,7 @@ async def auth(request: Request, call_next):
         who = keys.lookup(h.removeprefix("Bearer ")) if h.startswith("Bearer ") else None
         if not who:
             return JSONResponse({"error": "unauthorized"}, 401)
-        request.state.key, request.state.readonly = who  # always set here: the MCP tools refuse writes without them
+        request.state.key, request.state.readonly, request.state.review = who  # always set here: the MCP tools refuse writes without them
         return await call_next(request)
     if path in PUBLIC or path.startswith("/pwa/"):  # install manifest + icons: nothing private, Android fetches them without the cookie
         return await call_next(request)
@@ -247,9 +250,10 @@ class KeyIn(BaseModel):
 def list_keys():
     """Keys plus what each agent wrote to the mcp vault in the last 7 days (from git, plus not yet committed)."""
     from collections import Counter
-    writes = Counter(a for c in shared._log("--since=7 days ago") for acts in c["actors"].values() for a in acts)
+    approved = lambda a: a.removesuffix(" (approved by owner)")  # a review-mode key's approved proposal is its write
+    writes = Counter(approved(a) for c in shared._log("--since=7 days ago") for acts in c["actors"].values() for a in acts)
     with shared.lock:  # writers add to these sets from other threads
-        writes.update(a for actors in shared.authors.values() for a in actors)
+        writes.update(approved(a) for actors in shared.authors.values() for a in actors)
     out = [k | {"writes_7d": writes.get(k["name"], 0)} for k in keys.list()]
     if MCP_TOKEN:  # the legacy shared token, only when one is set
         out.append({"id": "", "name": "MCP_TOKEN", "writes_7d": sum(n for a, n in writes.items()
@@ -267,6 +271,7 @@ def create_key(body: KeyIn):
 
 class KeyPatch(BaseModel):
     readonly: bool | None = None
+    review: bool | None = None
     name: str | None = None
 
 
@@ -275,8 +280,8 @@ def patch_key(kid: str, body: KeyPatch):
     try:
         if body.name is not None:
             keys.rename(kid, body.name)
-        if body.readonly is not None:
-            keys.set_readonly(kid, body.readonly)
+        if body.readonly is not None or body.review is not None:
+            keys.set_access(kid, body.readonly, body.review)
     except FileNotFoundError:
         raise HTTPException(404, "no such key")
     except ValueError as e:
@@ -575,7 +580,8 @@ def get_file(side: str, name: str):
 
 @app.get("/api/status")
 def status():
-    return {s: {"git_error": v.git_error, "semantic": v.semantic} for s, v in vaults.items()} | {"chat": bool(CHAT_BASE_URL)}
+    return ({s: {"git_error": v.git_error, "semantic": v.semantic, "hidden": len(v.hidden())} for s, v in vaults.items()}
+            | {"chat": bool(CHAT_BASE_URL)})
 
 
 @app.get("/api/index")

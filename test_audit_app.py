@@ -69,10 +69,10 @@ def test_key_lookup_returns_name_and_readonly_together(tmp_path):
     from hjernefnutt.auth import ApiKeys
     ks = ApiKeys(tmp_path / "k.json", "")
     k = ks.create("reader", readonly=True)
-    assert ks.lookup(k["key"]) == ("reader", True) and ks.lookup("nope") is None and ks.lookup("") is None
+    assert ks.lookup(k["key"]) == ("reader", True, False) and ks.lookup("nope") is None and ks.lookup("") is None
     ks.set_readonly(k["id"], False)
-    assert ks.lookup(k["key"]) == ("reader", False)
-    assert ApiKeys(tmp_path / "k2.json", "t" * 24).lookup("t" * 24) == ("MCP_TOKEN", False)
+    assert ks.lookup(k["key"]) == ("reader", False, False)
+    assert ApiKeys(tmp_path / "k2.json", "t" * 24).lookup("t" * 24) == ("MCP_TOKEN", False, False)
 
 
 def test_meili_key_not_in_argv_and_app_secrets_not_inherited(tmp_path, monkeypatch):

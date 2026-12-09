@@ -155,13 +155,20 @@ class ApiKeys:
                 raise FileNotFoundError(kid)
             self._save()
 
-    def set_readonly(self, kid: str, readonly: bool):
+    def set_access(self, kid: str, readonly: bool | None = None, review: bool | None = None):
+        """Both flags in one step, so switching review → read-only never passes through "can write".
+        Review mode: the key's writes become proposals the owner approves. Read-only wins over it."""
         with self.lock:
             k = next((k for k in self.keys if k["id"] == kid), None)
             if not k:
                 raise FileNotFoundError(kid)
-            k["readonly"] = bool(readonly)
+            for f, v in (("readonly", readonly), ("review", review)):
+                if v is not None:
+                    k[f] = bool(v)
             self._save()
+
+    def set_readonly(self, kid: str, readonly: bool):
+        self.set_access(kid, readonly=readonly)
 
     def rename(self, kid: str, name: str):
         """New writes are recorded under the new name; earlier commits keep the old one."""
@@ -174,7 +181,7 @@ class ApiKeys:
 
     @staticmethod
     def public(k: dict) -> dict:
-        return {x: k.get(x) for x in ("id", "name", "prefix", "created", "last_used")} | {"readonly": bool(k.get("readonly"))}
+        return {x: k.get(x) for x in ("id", "name", "prefix", "created", "last_used")} | {"readonly": bool(k.get("readonly")), "review": bool(k.get("review"))}
 
     def list(self) -> list[dict]:
         with self.lock:
@@ -184,11 +191,11 @@ class ApiKeys:
         with self.lock:
             return any(k["name"] == name and k.get("readonly") for k in self.keys)
 
-    def lookup(self, raw: str) -> tuple[str, bool] | None:
-        """(name, read-only) of the key, ("MCP_TOKEN", False) for the env token, or None. One lookup under the lock,
+    def lookup(self, raw: str) -> tuple[str, bool, bool] | None:
+        """(name, read-only, review) of the key, ("MCP_TOKEN", False, False) for the env token, or None. One lookup under the lock,
         so a rename or read-only switch can't land between finding the key and reading its flag."""
         if self.env_token and hmac.compare_digest(raw.encode(), self.env_token.encode()):  # unset: no shared token
-            return "MCP_TOKEN", False
+            return "MCP_TOKEN", False, False
         h = self._hash(raw)
         with self.lock:
             for k in self.keys:
@@ -197,7 +204,7 @@ class ApiKeys:
                     if k["last_used"] - (k.get("last_saved") or 0) > 600:
                         k["last_saved"] = k["last_used"]
                         self._save()
-                    return k["name"], bool(k.get("readonly"))
+                    return k["name"], bool(k.get("readonly")), bool(k.get("review"))
         return None
 
     def check(self, raw: str) -> str | None:

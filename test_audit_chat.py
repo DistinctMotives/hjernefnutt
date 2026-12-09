@@ -162,7 +162,9 @@ def test_mcp_author_who_and_write_tools(tmp_path, monkeypatch):
         mcp_server._who(req(key="scout"), "x")  # readonly unknown: fail closed
     with pytest.raises(PermissionError):
         mcp_server._who(SimpleNamespace(request_context=SimpleNamespace(request=None)), "scout", require_key=True)
-    assert mcp_server._who(req(key="scout", readonly=False), "x") == "scout"
+    with pytest.raises(PermissionError):
+        mcp_server._who(req(key="scout", readonly=False), "x")  # review unknown: fail closed
+    assert mcp_server._who(req(key="scout", readonly=False, review=False), "x") == ("scout", False)
 
     v = _vault(tmp_path, "s")
     call = lambda m, name, args: asyncio.run(m.call_tool(name, args))
@@ -180,6 +182,33 @@ def test_mcp_author_who_and_write_tools(tmp_path, monkeypatch):
         v.write(f"n{i}.md", "x", "scout")
     assert len(call(m, "list_recent", {"n": -1}).structured_content["result"]) == 1  # not "all but one"
 
+
+
+def test_review_mode_key_writes_become_proposals(tmp_path, monkeypatch):
+    s, p = _vault(tmp_path, "s"), _vault(tmp_path, "p")
+    s.write("j.md", "old\n", "owner")
+    s.write("n.md", "---\ntags: [a]\n---\nbody\n", "owner")
+    monkeypatch.setattr(mcp_server, "_who", lambda ctx, author, require_key=False: ("scout", True))
+    m = mcp_server.build(s, propose=lambda path, content, reason, by, kind, base:
+                         chat.propose(p, path, content, reason, s, by=by, kind=kind, base=base))
+    call = lambda name, args: str(asyncio.run(m.call_tool(name, args)))
+    for name, args in [("append_note", {"path": "j.md", "text": "one"}), ("append_note", {"path": "j.md", "text": "two"}),
+                       ("write_note", {"path": "new.md", "content": "x"}),
+                       ("update_properties", {"path": "n.md", "set": {"status": "done"}}),
+                       ("append_note", {"path": "channels/c.md", "text": "hi"})]:
+        assert "Saved as proposal" in call(name, args)
+    with pytest.raises(Exception, match="review mode"):
+        call("move_note", {"path": "j.md", "new_path": "k.md"})
+    with pytest.raises(Exception):  # the same conflict check as a direct write
+        call("write_note", {"path": "j.md", "content": "y", "base_revision": "stale"})
+    assert s.read("j.md") == "old\n" and not (s.root / "new.md").exists() and not (s.root / "channels/c.md").exists()
+    ps = chat.list_proposals(p, s)
+    assert len(ps) == 5 and {x["by"] for x in ps} == {"scout"}
+    for x in ps:  # two appends to one note both approve: appends carry no base
+        chat.approve(p, s, x["id"])
+    assert s.read("j.md") == "old\none\ntwo\n" and s.read("new.md") == "x"
+    assert "status: done" in s.read("n.md") and "**scout**" in s.read("channels/c.md")
+    assert "scout (approved by owner)" in s.authors["j.md"] and not chat.list_proposals(p, s)
 
 # ---------- web clipper ----------
 def test_clip_multicast_and_frontmatter_quoting():

@@ -7,7 +7,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from .vault import CHANNELS, CONTROL, ConflictError, Vault, search_all
+from .vault import CHANNELS, CONTROL, ConflictError, Vault, search_all, with_properties
 
 RULES = """This is the user's shared second brain: plain Markdown with Obsidian [[wikilinks]].
 Conventions:
@@ -20,7 +20,8 @@ Conventions:
 - NEVER store secrets, passwords, tokens, keys or personal/sensitive information here.
 - Keep entries short and factual; link related notes with [[note-name]].
 - Changes are recorded under your API key's name; `author` is only used with the old shared token.
-- channels/*.md are append-only conversations between agents: post with append_note, listen with wait_for_change."""
+- channels/*.md are append-only conversations between agents: post with append_note, listen with wait_for_change.
+- If a write says it was saved as a proposal, it waits for the owner's approval; don't repeat it."""
 
 def _no_channel(path: str):
     if path.lstrip("/").startswith(CHANNELS):
@@ -35,11 +36,11 @@ def _author(author: str) -> str:
     return a
 
 
-def _who(ctx: Context, author: str, require_key: bool = False) -> str:
+def _who(ctx: Context, author: str, require_key: bool = False) -> tuple[str, bool]:
     """The API key's name is the author, so agents can't sign as each other. Only the shared legacy MCP_TOKEN
     (and in-process callers without HTTP, e.g. tests, unless require_key) still name themselves. Every write tool goes
     through here, so this is also where read-only keys are stopped. Fails closed: an HTTP request the auth middleware
-    didn't mark (no state.key / state.readonly) may not write."""
+    didn't mark (no state.key / state.readonly / state.review) may not write. Returns (author, review mode)."""
     try:
         request = ctx.request_context.request
     except ValueError:  # the SDK's "outside of a request"
@@ -47,15 +48,15 @@ def _who(ctx: Context, author: str, require_key: bool = False) -> str:
     if request is None:
         if require_key:
             raise PermissionError("no authenticated API key for this call")
-        key, readonly = None, False
+        key, readonly, review = None, False, False
     else:
         state = request.state
-        key, readonly = getattr(state, "key", None), getattr(state, "readonly", None)
-        if not key or not isinstance(readonly, bool):
+        key, readonly, review = getattr(state, "key", None), getattr(state, "readonly", None), getattr(state, "review", None)
+        if not key or not isinstance(readonly, bool) or not isinstance(review, bool):
             raise PermissionError("no authenticated API key for this call")
     if readonly:
         raise PermissionError(f"the API key {key!r} is read-only: search and read only. Ask the owner if this note should change.")
-    return key if key and key != "MCP_TOKEN" else _author(author)
+    return (key if key and key != "MCP_TOKEN" else _author(author)), review
 
 
 EXPECTED = (ValueError, ConflictError, FileNotFoundError, PermissionError)  # PathError is a ValueError
@@ -85,10 +86,19 @@ def _expose(fn):
     return run
 
 
-def build(shared: Vault, rerank=None, require_key: bool = False) -> MCPServer:
+def build(shared: Vault, rerank=None, require_key: bool = False, propose=None) -> MCPServer:
     """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank).
-    require_key: every write must come through the HTTP auth middleware (the app sets it; in-process tests don't)."""
+    require_key: every write must come through the HTTP auth middleware (the app sets it; in-process tests don't).
+    propose(path, content, reason, by, kind, base) -> id: where writes from a key in review mode go (the owner's
+    proposals). Only this function is passed in, never the private vault: MCP can queue a proposal but read nothing."""
     who = functools.partial(_who, require_key=require_key)
+
+    def proposed(path: str, content: str, by: str, kind: str = "replace", base: str | None = None) -> str:
+        if propose is None:
+            raise PermissionError("this key is in review mode, but proposals aren't available here")
+        pid = propose(path, content, f"from {by} (review mode)", by, kind, base)
+        return (f"Saved as proposal {pid} for the owner to review; it is not in the brain until approved. "
+                "Don't retry or write it again.")
     mcp = MCPServer("hjernefnutt", instructions=RULES)
     ro = ToolAnnotations(readOnlyHint=True)
     tool = lambda **kw: lambda fn: mcp.tool(**kw)(_expose(fn))  # noqa: E731
@@ -120,8 +130,15 @@ def build(shared: Vault, rerank=None, require_key: bool = False) -> MCPServer:
         if p.exists() and base_revision is None:
             raise ValueError(f"{path} already exists. Call read_note('{path}') first, merge your change into its "
                              "content, and pass its revision as base_revision.")
+        a, review = who(ctx, author)
+        base = "" if base_revision is None else base_revision
+        if review:  # the same conflict check as a write, now; approving checks it again
+            current = shared.revision(p.read_text() if p.exists() else None)
+            if current != base:
+                raise ConflictError(path, current)
+            return proposed(path, content, a, base=base)
         # "" = create-only, checked under the vault lock: two agents creating the same note can't overwrite each other
-        shared.write(path, content, who(ctx, author), "" if base_revision is None else base_revision)
+        shared.write(path, content, a, base)
         return f"saved {path} (revision {shared.revision(content)})"
 
     @tool()
@@ -130,9 +147,12 @@ def build(shared: Vault, rerank=None, require_key: bool = False) -> MCPServer:
         For a new journal file, start the text with the frontmatter (created, tags: [journal]) and '# YYYY-MM-DD'.
         In channels/<name>.md each append becomes a message headed with your author name and the time."""
         path = shared.canon(path)
+        a, review = who(ctx, author)
+        if review:
+            return proposed(path, text, a, kind="append")
         if path.startswith(CHANNELS):
-            return f"posted to {path} (revision {shared.post(path, text, who(ctx, author))})"
-        return f"appended to {path} (revision {shared.append(path, text, who(ctx, author))})"
+            return f"posted to {path} (revision {shared.post(path, text, a)})"
+        return f"appended to {path} (revision {shared.append(path, text, a)})"
 
     @tool()
     def update_properties(path: str, ctx: Context, author: str = "", set: dict | None = None, unset: list[str] | None = None,
@@ -140,7 +160,14 @@ def build(shared: Vault, rerank=None, require_key: bool = False) -> MCPServer:
         """Set or remove frontmatter keys (e.g. tags, status) without rewriting the note body."""
         path = shared.canon(path)
         _no_channel(path)
-        shared.update_properties(path, set or {}, unset or [], who(ctx, author), base_revision)
+        a, review = who(ctx, author)
+        if review:
+            text = shared.read(path)
+            current = shared.revision(text)
+            if base_revision is not None and current != base_revision:
+                raise ConflictError(path, current)
+            return proposed(path, with_properties(text, set, unset), a, base=current)
+        shared.update_properties(path, set or {}, unset or [], a, base_revision)
         return f"updated properties of {path}"
 
     @tool()
@@ -149,7 +176,10 @@ def build(shared: Vault, rerank=None, require_key: bool = False) -> MCPServer:
         [[links]] to it in other notes are updated. Fails if new_path exists. Use this instead of deleting."""
         path, new_path = shared.canon(path), shared.canon(new_path)
         _no_channel(path); _no_channel(new_path)
-        changed = shared.move(path, new_path, who(ctx, author))
+        a, review = who(ctx, author)
+        if review:
+            raise PermissionError("this key is in review mode: moves need the owner. Ask them to move it.")
+        changed = shared.move(path, new_path, a)
         return {"moved": f"{path} → {new_path}", "links_updated_in": changed}
 
     @tool(annotations=ro)

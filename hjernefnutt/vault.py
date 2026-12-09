@@ -134,6 +134,21 @@ def chunk(path: str, text: str, source: str = "note") -> list[dict]:
     return docs
 
 
+
+# invisible to a reader, read by an AI: zero-width, bidi controls, word joiners, BOM and Unicode tag characters
+HIDDEN = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]")
+
+
+def with_properties(text: str, set_: dict | None, unset: list[str] | None) -> str:
+    """The note with frontmatter keys set or removed."""
+    fm, body = _frontmatter(text)
+    fm.update(set_ or {})
+    for k in unset or []:
+        fm.pop(k, None)
+    # ponytail: re-dumps the whole frontmatter (key order kept, formatting may normalise)
+    head = yaml.safe_dump(fm, sort_keys=False, allow_unicode=True, default_flow_style=None).strip()
+    return f"---\n{head}\n---\n\n{body}" if fm else body
+
 class Vault:
     def __init__(self, name: str, root: str | Path, meili: Client, files_dir: str | Path,
                  skip_dirs: tuple[str, ...] = (), side: str = ""):
@@ -433,13 +448,7 @@ class Vault:
             text = p.read_text() if p.exists() else None
             if text is None:
                 raise FileNotFoundError(rel)
-            fm, body = _frontmatter(text)
-            fm.update(set_ or {})
-            for k in unset or []:
-                fm.pop(k, None)
-            # ponytail: re-dumps the whole frontmatter (key order kept, formatting may normalise)
-            head = yaml.safe_dump(fm, sort_keys=False, allow_unicode=True, default_flow_style=None).strip()
-            self.write(rel, (f"---\n{head}\n---\n\n{body}" if fm else body), author, base_revision)
+            self.write(rel, with_properties(text, set_, unset), author, base_revision)
 
     def delete(self, rel: str, author: str):
         p = self.safe_path(rel)
@@ -708,7 +717,19 @@ class Vault:
         words = {r: re.findall(r"\w+", "\n".join(l for l in _frontmatter(t)[1].splitlines() if not l.startswith("#"))) for r, t in live.items()}
         thin = [{"path": r, "words": len(w)} for r, w in sorted(words.items()) if len(w) < THIN_WORDS]
         return {"broken": broken, "orphans": sorted(orphans), "no_status": sorted(no_status), "stale": stale, "thin": thin,
+                "hidden": self.hidden(),
                 "duplicates": self.duplicates({r: w for r, w in words.items() if len(w) >= THIN_WORDS})}
+
+    def hidden(self) -> list[dict]:
+        """Notes with invisible characters (HIDDEN) that can hide text from the owner but not from an AI; archive left out.
+        A BOM at the very start doesn't count."""
+        # ponytail: reads every note on each call (the header polls it once a minute); cache by mtime if vaults get huge
+        out = []
+        for p in self.notes():
+            r = self.rel(p)
+            if not r.startswith("archive/") and (n := len(HIDDEN.findall(p.read_text(errors="replace").removeprefix("\ufeff")))):
+                out.append({"path": r, "count": n})
+        return sorted(out, key=lambda x: x["path"])
 
     def combine_candidates(self) -> list[tuple[str, str]]:
         """Pairs of semantic neighbours in the same folder: what the "could be combined" scan asks the model about.

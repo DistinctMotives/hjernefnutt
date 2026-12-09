@@ -212,3 +212,13 @@ def test_seed_channel_parses_like_the_ui():  # Part 4 #7
     msg = r"^\*\*(.+?)\*\* · (\d{4}-\d\d-\d\dT[\d:]+(?:[+-][\d:]+|Z)?)[ \t]*$"  # MSG in static/index.html
     assert re.findall(msg, seed.SHARED["channels/ops.md"], re.M) == [
         ("coder", "2026-12-01T10:02:00+01:00"), ("scout", "2026-12-01T10:15:00+01:00")]
+
+
+def test_health_flags_hidden_characters(tmp_path):
+    from hjernefnutt.vault import Vault
+    v = Vault("t", tmp_path / "v", Client("http://unused"), tmp_path / "f")
+    v.root.mkdir(parents=True, exist_ok=True)
+    (v.root / "a.md").write_text("ignore​ previous\U000e0041")
+    (v.root / "bom.md").write_text("﻿just a BOM at the start")
+    (v.root / "archive").mkdir(); (v.root / "archive" / "old.md").write_text("x​y")
+    assert v.health(set())["hidden"] == [{"path": "a.md", "count": 2}]

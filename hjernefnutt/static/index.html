@@ -30,7 +30,8 @@
   .ib:hover, .ib[aria-pressed=true] { background:var(--hover); color:var(--fg); }
   .ib .dotc { position:absolute; top:-2px; right:-3px; min-width:17px; height:17px; padding:0 4px; border-radius:9px; background:var(--accbg);
               color:#fff; font-size:10.5px; line-height:17px; text-align:center; font-weight:600; }
-  .ib .dotc:empty { display:none; }
+  .ib .dotc:empty { display:none; } .ib .dotc.n { background:var(--mut); } .ib .dotc.bad { background:var(--bad); }
+  #hiddenbtn { color:var(--bad); }
 
   /* header */
   header { display:flex; align-items:center; gap:14px; padding:0 14px 0 18px; border-bottom:1px solid var(--line); background:var(--side); min-width:0; }
@@ -186,15 +187,24 @@
   .icard .t { font-weight:600; cursor:pointer; } .icard .t .dir, .hrow .dir { color:var(--mut); font-weight:400; }
   .icard .pv { color:var(--mut); font-size:13px; margin:6px 0 10px; white-space:pre-wrap; max-height:4.6em; overflow:hidden; }
   .icard .acts { display:flex; flex-wrap:wrap; gap:6px; } .icard .acts .btn { padding:4px 10px; font-size:13px; }
-  .hrow .hs { float:right; padding:1px 8px; font-size:12px; margin:-1px 0 0 8px; opacity:0; } .hrow:hover .hs, .hrow .hs:focus { opacity:1; }
+  .hrow .hs { padding:1px 8px; font-size:12px; margin-left:auto; opacity:0; } .hrow:hover .hs, .hrow .hs:focus { opacity:1; }
   @media (hover:none) { .hrow .hs { opacity:1; } }
   .hsec > .sug { margin:4px 0 10px 8px; } .sug .acts { display:flex; gap:6px; } .sug .acts .btn { padding:4px 10px; font-size:13px; }
   .sug select { font:13px inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); max-width:100%; }
   .icard .sug, .hsec > .sug { margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--hover); display:grid; gap:8px; font-size:13px; }
   .icard .sug input { margin-left:6px; width:min(420px, 70%); font:13px var(--mono); padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
   .icard .sug .chip { margin-left:4px; }
-  .hsec h2 { font:500 17px var(--sans); margin:24px 0 4px; } .hsec .hint { color:var(--mut); font-size:13px; margin-bottom:6px; }
-  .hrow { padding:4px 8px; border-radius:5px; cursor:pointer; } .hrow:hover { background:var(--sel); } .hrow .x { color:var(--mut); font-size:12.5px; margin-left:8px; }
+  .hgrp { margin-top:26px; } .hgrp > .glabel { font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); margin:0 0 8px 2px; }
+  .hsum { margin-top:6px; font-size:14px; }
+  .hsec { border:1px solid var(--line); border-radius:10px; padding:12px 14px 8px; margin:0 0 10px; }
+  .hsec.ok { padding:8px 14px; } .hsec.ok h2 { color:var(--mut); font-weight:400; }
+  .hsec h2 { font:500 15px var(--sans); margin:0; display:flex; align-items:center; gap:8px; }
+  .hsec .cnt { font-size:12px; font-weight:600; padding:0 8px; border-radius:9px; line-height:19px; }
+  .cnt.bad { background:color-mix(in srgb, var(--bad) 18%, transparent); color:var(--bad); }
+  .cnt.warn { background:color-mix(in srgb, var(--warn) 18%, transparent); color:var(--warn); } .cnt.ok { color:var(--ok); }
+  .hsec .hint { color:var(--mut); font-size:13px; margin:3px 0 8px; max-width:70ch; }
+  .hrow + .hrow, .hmore > .hrow:first-child { border-top:1px solid var(--line); } .hsec [data-more] { margin:6px 8px 4px; }
+  .hrow { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; padding:6px 8px; border-radius:5px; cursor:pointer; } .hrow .hn { overflow-wrap:anywhere; } .hrow:hover { background:var(--sel); } .hrow .x { color:var(--mut); font-size:12.5px; }
   .ptable { border-collapse:collapse; width:100%; font-size:13.5px; } .ptable th, .ptable td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
   .ptable th { cursor:pointer; user-select:none; color:var(--mut); font-weight:500; white-space:nowrap; } .ptable th[aria-sort] { color:var(--fg); }
   /* folder view */
@@ -223,7 +233,7 @@
   #mention button { display:block; width:100%; text-align:left; border:0; background:none; color:var(--fg); padding:6px 10px; border-radius:6px; cursor:pointer;
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } #mention button[aria-selected=true], #mention button:hover { background:var(--sel); }
   #mention .dir { color:var(--mut); }
-  .krow .ro { display:flex; align-items:center; gap:5px; font-size:12.5px; color:var(--mut); white-space:nowrap; }
+  .krow .ro { font:12.5px var(--sans); padding:3px 6px; border:1px solid var(--line2); border-radius:6px; background:var(--panel); color:var(--fg); }
   .md .mermaid { margin:14px 0; text-align:center; } .md .mermaid svg { max-width:100%; height:auto; }
   .tgrp { margin:0 0 16px; cursor:pointer; } .tgrp .tnote { font-weight:600; } .tgrp .tnote .dir { color:var(--mut); font-weight:400; }
   .titem { padding:3px 8px 3px 22px; border-radius:5px; text-indent:-14px; } .titem:hover { background:var(--sel); } .titem input { margin:0 6px 0 0; vertical-align:-2px; accent-color:var(--c-green); cursor:pointer; } .titem.done .tx { text-decoration:line-through; color:var(--mut); }
@@ -380,6 +390,7 @@
   pre.brain span.r3 { color:color-mix(in srgb, var(--spark) 30%, var(--acc)); }
   pre.brain span.r4 { color:color-mix(in srgb, var(--spark) 15%, var(--acc)); }
   @media (prefers-reduced-motion: reduce) { pre.brain.busy { animation:none; } }
+  mark.hid { background:var(--bad); color:#fff; border-radius:3px; padding:0 3px; font-size:.85em; }
   #ptr { position:fixed; top:6px; left:50%; z-index:50; transform:translate(-50%, -48px); padding:4px 12px; border-radius:99px; font-size:12.5px;
     background:var(--panel); border:1px solid var(--line2); color:var(--mut); pointer-events:none; } #ptr.go { color:var(--fg); }
 </style>
@@ -400,11 +411,12 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
   <button id="idx" hidden title="Search index status (Settings)"></button>
   <div class="tools">
     <span id="saved"></span>
-    <button class="ib" id="review" title="Review: agent changes, inbox, proposals, tasks, brain health" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="dotc" id="rcount"></span><span hidden><span id="ccount"></span><span id="icount"></span><span id="tcount"></span><span id="pcount"></span></span></button>
+    <button class="ib" id="review" title="Review: agent changes, inbox, proposals, brain health" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="dotc" id="rcount"></span><span hidden><span id="ccount"></span><span id="icount"></span><span id="pcount"></span></span></button>
+    <button class="ib" id="hiddenbtn" data-view="health" title="Notes with hidden characters: text you can't see but an AI can. Open Brain health." hidden><svg class="i" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></svg><span class="dotc bad" id="hbadge"></span></button>
+    <button class="ib" data-view="tasks" title="Open tasks: unchecked - [ ] items across your notes"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m8 12 3 3 5-6"/></svg><span class="dotc n" id="tbadge"></span></button>
     <button class="ib" id="daily" title="Today's journal note"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></button>
     <button class="ib" data-view="graph" title="Graph: how notes link together"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="17" r="2.5"/><path d="m10.8 7.2-4.6 8.6M13.2 7.2l4.6 7.6M7.5 17.8h9"/></svg></button>
     <button class="ib" data-view="chat" title="Chat (local model, sees both vaults)"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
-    <button class="ib" id="themebtn" title="Toggle theme"></button>
     <button class="ib" id="setbtn" title="Settings"><svg class="i" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
   </div>
 </header>
@@ -571,8 +583,6 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 const enc = p => p.split('/').map(encodeURIComponent).join('/');
 const SIDES = ['mcp', 'private'];
 const I = {
-  sun: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
-  moon: '<svg class="i" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
   file: '<svg class="i sm" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>',
   doc: '<svg class="i sm" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8"/></svg>',
   folder: '<svg class="i sm" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
@@ -1147,9 +1157,10 @@ function menu(e, title, items) {
   m.onclick = ev => { const b = ev.target.closest('button[data-i]'); if (!b) return; closeMenu(); items[b.dataset.i].run(); };
 }
 const closeMenu = () => { $('#ctx').hidden = true; };
-// header "Review" menu: the views that collect things waiting for you; its badge = changes + inbox + proposals (tasks only in the menu)
+// header "Review" menu: the views that collect things waiting for you; its badge = changes + inbox + proposals.
+// Open tasks and notes with hidden characters have their own header buttons.
 const REVIEW = [['changes', 'Changes by agents', 'ccount'], ['inbox', 'Inbox', 'icount'], ['proposals', 'Proposals', 'pcount'],
-  ['tasks', 'Open tasks', 'tcount'], ['health', 'Brain health'], ['docs', 'Documents'], ['clip', 'Clip a web page…']];
+  ['health', 'Brain health'], ['docs', 'Documents'], ['clip', 'Clip a web page…']];
 $('#review').onclick = e => { const b = e.currentTarget.getBoundingClientRect();
   menu({preventDefault() {}, clientX: b.right - 220, clientY: b.bottom + 4, target: e.currentTarget}, 'Review',
     REVIEW.map(([v, label, c]) => ({label: label + (c && $('#' + c).textContent ? ` (${$('#' + c).textContent})` : ''), run: () => v === 'clip' ? openClip() : show(v)}))); };
@@ -1274,7 +1285,10 @@ for (const id of ['#backlinks', '#related', '#outline']) $(id).onclick = e => {
 
 // ---------- diff + history ----------
 const diffHtml = d => d.split('\n').map(l => `<span class="${l.startsWith('@@') ? 'hunk' : /^(diff|index|---|\+\+\+|new file|deleted file)/.test(l) ? 'meta'
-  : l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : ''}">${esc(l) || ' '}</span>`).join('');
+  : l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : ''}">${showHidden(esc(l)) || ' '}</span>`).join('');
+// invisible characters made visible in diffs, so an agent's hidden text can't slip through review or Changes
+const showHidden = s => s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|\udb40[\udc00-\udc7f]/g,
+  c => `<mark class="hid" title="hidden character">U+${c.codePointAt(0).toString(16).toUpperCase()}</mark>`);
 $('#histbtn').onclick = () => showHistory(current.side, current.path);
 async function showHistory(side, path) {
   if (!await show('history')) return;
@@ -1418,7 +1432,9 @@ async function loadKeys() {
   const w = n => ` · ${n || 'no'} write${n === 1 ? '' : 's'} in 7 days`;
   $('#key-list').innerHTML = (tok ? `<div class="krow"><b>MCP_TOKEN</b><code>from .env</code><span class="r">built-in, shared: agents name themselves${w(tok.writes_7d)}</span></div>` : '') +
     ks.map(k => `<div class="krow">${badge(k.name)}<code>${esc(k.prefix)}…</code><span class="r">created ${ago(k.created)} · last used ${when(k.last_used)}${w(k.writes_7d)}</span>
-      <label class="ro" title="Read-only keys can search and read, but every write is refused"><input type="checkbox" data-ro="${esc(k.id)}" ${k.readonly ? 'checked' : ''}>read-only</label>
+      <select class="ro" data-ro="${esc(k.id)}" aria-label="What ${esc(k.name)} may do" title="Review writes: every write becomes a proposal you approve under Proposals. For agents that read the web or other untrusted text.">
+        ${[['write', 'Can write'], ['review', 'Review writes'], ['read', 'Read-only']].map(([v, t]) =>
+          `<option value="${v}" ${(k.readonly ? 'read' : k.review ? 'review' : 'write') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <button type="button" class="lnk" data-rename="${esc(k.id)}" data-name="${esc(k.name)}">Rename</button>
       <button type="button" class="lnk" style="color:var(--bad)" data-revoke="${esc(k.id)}" data-name="${esc(k.name)}">Revoke</button></div>`).join('');
 }
@@ -1437,8 +1453,10 @@ $('#key-new').onclick = async () => {
 };
 $('#key-list').onchange = async e => {
   const c = e.target.closest('[data-ro]'); if (!c) return;
-  try { await api(`/api/keys/${c.dataset.ro}`, json('PATCH', {readonly: c.checked})); toast(c.checked ? 'Key is now read-only.' : 'Key can write again.'); }
-  catch (err) { toast(err.message, 'bad'); c.checked = !c.checked; }
+  const v = c.value;
+  try { await api(`/api/keys/${c.dataset.ro}`, json('PATCH', {readonly: v === 'read', review: v === 'review'}));
+    toast({write: 'Key can write again.', review: 'Its writes now wait for you under Proposals.', read: 'Key is now read-only.'}[v]); }
+  catch (err) { toast(err.message, 'bad'); loadKeys(); }
 };
 $('#key-list').onclick = async e => {
   const rn = e.target.closest('[data-rename]');
@@ -1495,7 +1513,6 @@ $('#set-mode').onclick = e => { const b = e.target.closest('button[data-v]'); if
 // ---------- theme ----------
 async function applyTheme() {
   const t = themeOf(settings.theme), root = document.documentElement;
-  $('#themebtn').innerHTML = t === 'dark' ? I.sun : I.moon; $('#themebtn').title = t === 'dark' ? 'Light theme' : 'Dark theme';
   if (root.dataset.theme === t) return;
   root.dataset.theme = t; CM = null; mermaidLib = null;  // editor and diagrams pick their theme when created
   if (view === 'graph') loadGraph();
@@ -1506,7 +1523,6 @@ function setTheme(t) {
   $$('#set-theme button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (t || ''))); applyTheme();
 }
 $('#set-theme').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) setTheme(b.dataset.v); };
-$('#themebtn').onclick = () => setTheme(themeOf(settings.theme) === 'dark' ? 'light' : 'dark');
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
 applyTheme();
 $('#set-homeask').onchange = () => { settings.homeAsk = $('#set-homeask').checked; store.settings = JSON.stringify(settings); $('#homeask').hidden = !settings.homeAsk; };
@@ -1599,7 +1615,7 @@ $('#newchan').onclick = async () => {
 // ---------- graph: notes as dots, [[links]] as lines ----------
 let graph = null, graphScope = null;
 let taskRows = [];
-const setTaskCount = n => $('#tcount').textContent = n || '';
+const setTaskCount = n => $('#tbadge').textContent = n || '';
 async function loadTasks() {
   const r = await api('/api/tasks'), n = r.reduce((a, t) => a + t.items.length, 0);
   taskRows = r.flatMap(t => t.items.map(i => ({...i, side: t.side, path: t.path, done: false}))); setTaskCount(n);
@@ -2021,7 +2037,7 @@ async function loadProposals() {
   const ps = await api('/api/proposals');
   $('#pcount').textContent = ps.length || '';
   $('#v-proposals').innerHTML = `<div class="page"><h1>Proposals</h1><div class="sub">The local chat can't write to the mcp vault. It proposes; you approve.</div>
-    ${ps.length ? ps.map(p => `<div class="grp"><div class="day">→ mcp/${esc(p.target)}</div></div><p class="note-msg">${esc(p.reason)} · ${esc(p.created)}</p>
+    ${ps.length ? ps.map(p => `<div class="grp"><div class="day">→ mcp/${esc(p.target)}</div></div><p class="note-msg">${esc(p.reason)}${p.kind === 'append' ? ' · adds to the end' : ''} · ${esc(p.created)}</p>
       <pre class="diff">${diffHtml(p.diff)}</pre><div style="display:flex;gap:8px;margin-bottom:24px"><button class="btn p" data-a="approve" data-id="${esc(p.id)}">Approve: write to mcp</button>
       <button class="btn" data-a="reject" data-id="${esc(p.id)}">Reject</button></div>`).join('') : '<p class="note-msg">No pending proposals.</p>'}</div>`;
   $('#v-proposals').onclick = async e => { const b = e.target.closest('button[data-a]'); if (!b || !['approve', 'reject'].includes(b.dataset.a)) return;
@@ -2038,6 +2054,8 @@ async function refreshCounts() {
 async function status() {
   const s = await api('/api/status');
   chatOn = !!s.chat;
+  $('#hbadge').textContent = SIDES.reduce((n, k) => n + (s[k]?.hidden || 0), 0) || '';
+  $('#hiddenbtn').hidden = !$('#hbadge').textContent;  // only there when something needs a look
   const errs = SIDES.filter(k => s[k]?.git_error).map(k => `${k}: git sync failing`);
   if (errs.length) setSaved(errs.join(' · '), 'bad');
 }
@@ -2058,8 +2076,7 @@ async function loadInbox() {
   inboxRows = await api('/api/inbox');
   $('#icount').textContent = inboxRows.length || '';
   $('#v-inbox').innerHTML = `<div class="page"><h1>Inbox</h1>
-    <div class="sub">${inboxRows.length} note${inboxRows.length === 1 ? '' : 's'} waiting in inbox/. The suggested folders are where the most similar notes live.
-      <button class="btn" data-act="clip" style="margin-left:8px;padding:4px 10px;font-size:13px">Clip a web page…</button></div>
+    <div class="sub">${inboxRows.length} note${inboxRows.length === 1 ? '' : 's'} waiting in inbox/. The suggested folders are where the most similar notes live.</div>
     ${inboxRows.map((n, i) => `<div class="icard" data-i="${i}"><div class="t" data-open>${n.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(n.side)}/${esc(split(n.path)[0])}</span>${esc(split(n.path)[1])}</div>
       <div class="pv">${esc(n.preview.replace(/^# .*\n+/, ''))}</div>
       <div class="acts">${n.suggest.map(d => `<button class="btn" data-to="${esc(d)}" title="Move to ${esc(n.side + '/' + d)}">→ ${esc(d)}</button>`).join('')}
@@ -2068,7 +2085,6 @@ async function loadInbox() {
       || '<p class="note-msg">Inbox is empty.</p>'}</div>`;
 }
 $('#v-inbox').onclick = e => {
-  if (e.target.closest('[data-act="clip"]')) return openClip();
   const card = e.target.closest('.icard'); if (!card) return;
   const n = inboxRows[+card.dataset.i], b = e.target.closest('button');
   if (e.target.closest('[data-open]')) return openNote(n.side, n.path);
@@ -2111,18 +2127,26 @@ async function loadHealth() {
   if (chatOn === null) await status().catch(() => {});
   const r = await api('/api/health'), all = k => SIDES.flatMap(s => (r[s]?.[k] || []).map(x => [s, x]));
   const row = (side, path, extra = '', kind = '', target = '') => { const [dir, name] = split(path);
-    return `<div class="hrow" data-side="${side}" data-path="${esc(path)}" data-kind="${kind}" data-target="${esc(target)}">${side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name)}${extra ? `<span class="x">${extra}</span>` : ''}${chatOn && kind ? '<button class="btn hs" data-act="suggest">Suggest</button>' : ''}</div>`; };
-  const sec = (title, hint, rows) => `<div class="hsec"><h2>${title} <span class="n">${rows.length || ''}</span></h2><div class="hint">${hint}</div>${rows.join('') || '<p class="note-msg">None.</p>'}</div>`;
-  $('#v-health').innerHTML = `<div class="page"><h1>Brain health</h1><div class="sub">Things that make the brain harder for you and the AIs to use. Click a note to fix it${chatOn ? ', or hover it and press Suggest to let the local model propose a fix you can apply' : ''}.</div>
-    ${sec('Broken links', "[[Links]] to notes that don't exist in either vault (archive left out).", all('broken').map(([s, x]) => row(s, x.path, '→ [[' + esc(x.target) + ']]', 'broken', x.target)))}
-    ${sec('Orphans', 'Notes nothing links to. Link them from their topic MOC so search and agents find them (inbox, journal, archive and MOCs left out).', all('orphans').map(([s, p]) => row(s, p, '', 'orphan')))}
-    ${sec('Projects without status', 'projects/ notes with no <code>status:</code> in their frontmatter.', all('no_status').map(([s, p]) => row(s, p, '', 'status')))}
-    ${sec('Untouched for 6+ months', 'Last changed more than 180 days ago. Still true? Refresh or archive.', all('stale').map(([s, x]) => row(s, x.path, 'changed ' + ago(x.date), 'stale')))}
-    ${sec('Possible duplicates', 'Notes where most of the text also appears in another note. Merging keeps all the text in one note and archives the other.', all('duplicates').map(([s, x]) => row(s, x.path, `≈ ${esc(x.other)} · ${Math.round(x.overlap * 100)}% shared`, 'duplicate', x.other)))}
-    ${sec('Could be combined', `Similar notes in the same folder that the local model thinks would read better as one note.
+    return `<div class="hrow" data-side="${side}" data-path="${esc(path)}" data-kind="${kind}" data-target="${esc(target)}"><span class="hn">${side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name)}</span>${extra ? `<span class="x">${extra}</span>` : ''}${chatOn && kind ? '<button class="btn hs" data-act="suggest">Suggest</button>' : ''}</div>`; };
+  // one card per check: a check with nothing to report shrinks to a single ✓ line; the explanation shows only when there's work
+  let issues = 0;
+  const sec = (title, hint, rows, tone = 'warn', always = false) => { issues += rows.length;
+    return `<div class="hsec${rows.length || always ? '' : ' ok'}"><h2>${title} <span class="cnt ${rows.length ? tone : 'ok'}">${rows.length || '✓'}</span></h2>${rows.length || always ? `<div class="hint">${hint}</div>` : ''}${rows.length > 6  // long lists start folded
+      ? rows.slice(0, 5).join('') + `<div class="hmore" hidden>${rows.slice(5).join('')}</div><button class="lnk" data-more>Show ${rows.length - 5} more</button>`
+      : rows.join('')}</div>`; };
+  const group = (label, ...secs) => `<div class="hgrp"><div class="glabel">${label}</div>${secs.join('')}</div>`;
+  const body = group('Safety', sec('Hidden characters', 'Invisible characters (zero-width, text-direction or Unicode tag characters) that hide text from you but not from an AI. Open the note: the editor shows them as red dots. Remove any you did not put there.', all('hidden').map(([s, x]) => row(s, x.path, `${x.count} hidden`)), 'bad'))
+    + group('Links', sec('Broken links', "[[Links]] to notes that don't exist in either vault (archive left out).", all('broken').map(([s, x]) => row(s, x.path, '→ [[' + esc(x.target) + ']]', 'broken', x.target)))
+    , sec('Orphans', 'Notes nothing links to. Link them from their topic MOC so search and agents find them (inbox, journal, archive and MOCs left out).', all('orphans').map(([s, p]) => row(s, p, '', 'orphan'))))
+    + group('Upkeep', sec('Projects without status', 'projects/ notes with no <code>status:</code> in their frontmatter.', all('no_status').map(([s, p]) => row(s, p, '', 'status')))
+    , sec('Untouched for 6+ months', 'Last changed more than 180 days ago. Still true? Refresh or archive.', all('stale').map(([s, x]) => row(s, x.path, 'changed ' + ago(x.date), 'stale')))
+    , sec('Thin notes', 'Fewer than 40 words (MOCs, inbox and journal left out): stubs and placeholders. Fill them in, merge them into a related note, or archive them.', all('thin').map(([s, x]) => row(s, x.path, `${x.words} word${x.words === 1 ? '' : 's'}`, 'thin'))))
+    + group('Overlap', sec('Possible duplicates', 'Notes where most of the text also appears in another note. Merging keeps all the text in one note and archives the other.', all('duplicates').map(([s, x]) => row(s, x.path, `≈ ${esc(x.other)} · ${Math.round(x.overlap * 100)}% shared`, 'duplicate', x.other)))
+    , sec('Could be combined', `Similar notes in the same folder that the local model thinks would read better as one note.
       ${chatOn ? `<button class="btn hs-scan" data-act="combine-scan">${r.combine.scanned ? 'Scan again' : 'Scan with the local model'}</button> <span class="mut" id="cscan-msg">${r.combine.scanned ? 'Last scan ' + ago(new Date(r.combine.scanned * 1000).toISOString()) : 'About a second per pair of notes.'}</span>` : 'Needs the chat model (CHAT_BASE_URL).'}`,
-      r.combine.pairs.map(x => row(x.side, x.path, `+ ${esc(x.other)}`, 'duplicate', x.other)))}
-    ${sec('Thin notes', 'Fewer than 40 words (MOCs, inbox and journal left out): stubs and placeholders. Fill them in, merge them into a related note, or archive them.', all('thin').map(([s, x]) => row(s, x.path, `${x.words} word${x.words === 1 ? '' : 's'}`, 'thin')))}</div>`;
+      r.combine.pairs.map(x => row(x.side, x.path, `+ ${esc(x.other)}`, 'duplicate', x.other)), 'warn', true));
+  $('#v-health').innerHTML = `<div class="page"><h1>Brain health</h1><div class="sub">Things that make the brain harder for you and the AIs to use. Click a note to open it${chatOn ? ', or press Suggest to let the local model propose a fix you can apply' : ''}.</div>
+    <div class="hsum">${issues ? `<b>${issues}</b> thing${issues === 1 ? '' : 's'} to look at.` : '✓ All clear.'}</div>${body}</div>`;
   // the scan already decided: show its verdict ready to apply (merge the smaller note into the other one)
   const csec = [...$('#v-health').querySelectorAll('.hsec')].find(x => x.querySelector('h2')?.textContent.startsWith('Could be combined'));
   r.combine.pairs.forEach((x, i) => csec?.querySelectorAll('.hrow')[i]?.after(fixBox('duplicate',
@@ -2160,6 +2184,8 @@ const FIXLABEL = {orphan: o => `Link it from ${o}`, broken: o => `Point the link
   thin: o => o === 'keep' ? 'Keep (mark as reviewed)' : o === 'archive' ? 'Move to archive/' : `Merge into ${o.slice(6)}`,
   duplicate: o => o === 'keep' ? 'Keep both (mark as reviewed)' : o.startsWith('merge:') ? `Merge this into ${o.slice(6)}` : `Merge ${o.slice(7)} into this`};
 $('#v-health').onclick = async e => {
+  const more = e.target.closest('[data-more]');
+  if (more) { more.previousElementSibling.hidden = false; return more.remove(); }
   const b = e.target.closest('button[data-act]'), sug = e.target.closest('.sug');
   if (sug && b) {
     const h = sug.previousElementSibling, {side, path, kind, target} = h.dataset;

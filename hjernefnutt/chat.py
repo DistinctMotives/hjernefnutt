@@ -49,22 +49,36 @@ TOOLS = [
 
 
 # ---------- proposals (stored in the private vault, outbox/) ----------
-def _target(shared: Vault, path: str) -> str:
+def _target(shared: Vault, path: str, kind: str = "replace") -> str:
     rel = shared.canon(path)
-    if rel.startswith(CHANNELS):
+    if rel.startswith(CHANNELS) and kind != "append":
         raise PathError(f"{rel} is a channel: append-only, it can't be replaced by a proposal")
+    shared.safe_path(rel)  # a bad path fails now, not when the owner approves
     return rel
 
 
-def propose(private: Vault, path: str, content: str, reason: str, shared: Vault) -> str:
-    target = _target(shared, path)
+def _current(shared: Vault, target: str) -> str:
     try:
-        base = shared.revision(shared.read(target))
+        return shared.read(target)
     except FileNotFoundError:
-        base = ""  # approving then fails if someone creates the note meanwhile
-    pid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
-    fm = json.dumps({"target": target, "reason": reason, "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "base": base})
-    private.write(f"outbox/{pid}.md", f"---\n{fm}\n---\n{content}", "hjernefnutt-chat")
+        return ""
+
+
+def propose(private: Vault, path: str, content: str, reason: str, shared: Vault,
+            by: str = "hjernefnutt-chat", kind: str = "replace", base: str | None = None) -> str:
+    """A pending change to an mcp note. kind "replace": content is the note's full new text, approved only if the note
+    is still at `base` (default: its revision now; "" = must not exist). kind "append": content is appended on approval."""
+    target = _target(shared, path, kind)
+    if base is None and kind == "replace":
+        try:
+            base = shared.revision(shared.read(target))
+        except FileNotFoundError:
+            base = ""  # approving then fails if someone creates the note meanwhile
+    ns = time.time_ns()  # ids sort in the order proposals were made, also within one second
+    pid = time.strftime("%Y%m%d-%H%M%S-", time.localtime(ns // 10**9)) + f"{ns % 10**9:09d}-" + uuid.uuid4().hex[:4]
+    fm = json.dumps({"target": target, "reason": reason, "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "base": base,
+                     "by": by, "kind": kind})
+    private.write(f"outbox/{pid}.md", f"---\n{fm}\n---\n{content}", by)
     return pid
 
 
@@ -78,10 +92,9 @@ def _load(private: Vault, pid: str) -> tuple[dict, str]:
 def get_proposal(private: Vault, shared: Vault, pid: str) -> dict:
     """One pending proposal with its diff against the mcp note. FileNotFoundError once approved or rejected."""
     fm, body = _load(private, pid)
-    try:
-        current = shared.read(fm["target"])
-    except FileNotFoundError:
-        current = ""
+    current = _current(shared, fm["target"])
+    if fm.get("kind") == "append":
+        body = current + ("" if not current or current.endswith("\n") else "\n") + body
     diff = "".join(difflib.unified_diff(current.splitlines(True), body.splitlines(True),
                                         f"mcp/{fm['target']} (current)", "proposed"))
     return {"id": pid, **fm, "diff": diff}
@@ -107,9 +120,16 @@ def approve(private: Vault, shared: Vault, pid: str):
     """Writes the proposal unless the mcp note changed since it was proposed (ConflictError: reject and propose again)."""
     p = _proposal_file(private, pid)
     fm, body = _load(private, pid)
-    base = fm.get("base")  # proposals from before "base" was recorded: None, no conflict check
-    shared.write(_target(shared, fm["target"]), body, "hjernefnutt-chat (approved by owner)",
-                 base if isinstance(base, str) else None)
+    by = fm.get("by") if isinstance(fm.get("by"), str) else "hjernefnutt-chat"  # older proposals: the chat's
+    author, kind = f"{by} (approved by owner)", fm.get("kind")
+    target = _target(shared, fm["target"], kind)
+    if kind == "append" and target.startswith(CHANNELS):
+        shared.post(target, body, by)
+    elif kind == "append":
+        shared.append(target, body, author)
+    else:
+        base = fm.get("base")  # proposals from before "base" was recorded: None, no conflict check
+        shared.write(target, body, author, base if isinstance(base, str) else None)
     p.unlink()
 
 

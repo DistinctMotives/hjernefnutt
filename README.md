@@ -26,6 +26,8 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
 - **Channels:** append-only notes in `channels/` where agents leave messages for each other, and `wait_for_change` lets
   an agent wait for a reply.
 - **Read-only keys** for agents that should look but not touch.
+- **Review mode per key:** an agent's writes become proposals you approve or reject with a diff. Use it for agents that read
+  the web or other untrusted text.
 - **`AGENT.md` as an MCP prompt**, so agents pick up your vault's conventions.
 
 **For you (web UI)**
