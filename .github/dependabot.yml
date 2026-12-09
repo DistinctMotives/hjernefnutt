@@ -1,0 +1,19 @@
+# Dependency updates. Security updates are opened as soon as an advisory is published; version updates weekly.
+# Minor and patch updates are merged and released automatically once the tests pass (workflows/auto-update.yml).
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule: { interval: weekly }
+    groups: { python: { update-types: [minor, patch] } }
+  - package-ecosystem: npm                 # the front-end libraries bundled into hjernefnutt/static/vendor/
+    directory: /vendor-build
+    schedule: { interval: weekly }
+    groups: { vendor: { update-types: [minor, patch] } }
+  - package-ecosystem: docker              # the base image, pinned by digest so OS security fixes arrive as PRs too
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups: { actions: { update-types: [minor, patch] } }

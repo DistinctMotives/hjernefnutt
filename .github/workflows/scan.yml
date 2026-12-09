@@ -1,0 +1,25 @@
+# Weekly CVE scan of the published image. Catches what Dependabot can't update, such as the bundled Meilisearch
+# binary; findings show up under Security > Code scanning.
+name: Image scan
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scan ghcr.io/${{ github.repository }}:latest
+        run: |
+          docker run --rm -v "$PWD:/out" aquasec/trivy:latest image --quiet --ignore-unfixed \
+            --severity HIGH,CRITICAL --format sarif --output /out/trivy.sarif "ghcr.io/${{ github.repository }}:latest"
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy.sarif
+          category: image

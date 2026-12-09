@@ -1,0 +1,57 @@
+# Dependabot PRs: rebuild the vendored front end if needed, run the tests, then merge minor/patch updates and release.
+# Major updates get a comment and wait for a human.
+name: Auto-update
+
+on: pull_request
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  vendor:
+    if: github.actor == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/npm_and_yarn/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm run build
+        working-directory: vendor-build
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add hjernefnutt/static/vendor
+          git diff --cached --quiet || { git commit -q -m "Rebuild the vendored front-end libraries"; git push; }
+
+  test:
+    if: github.actor == 'dependabot[bot]'
+    uses: ./.github/workflows/test.yml
+
+  merge:
+    needs: [vendor, test]
+    if: always() && github.actor == 'dependabot[bot]' && needs.test.result == 'success' && needs.vendor.result != 'failure'
+    runs-on: ubuntu-latest
+    outputs:
+      merged: ${{ steps.merge.outcome == 'success' }}
+    env:
+      PR: ${{ github.event.pull_request.html_url }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@v2
+      - if: steps.meta.outputs.update-type == 'version-update:semver-major'
+        run: |
+          gh pr comment "$PR" --body "Major update: tests pass, but this needs a human review before merging."
+      - id: merge
+        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+        run: gh pr merge --squash --delete-branch "$PR"
+
+  release:
+    needs: merge
+    if: needs.merge.outputs.merged == 'true'
+    uses: ./.github/workflows/release.yml

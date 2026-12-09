@@ -1,0 +1,44 @@
+# Patch release for dependency updates: bump the version, tag, publish a release and build the image.
+# Only releases when every commit since the last tag came from Dependabot (or this workflow), so it never ships
+# unreleased work of yours; that waits for your next release.
+name: Release
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - name: Release a patch version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(git describe --tags --abbrev=0)
+          others=$(git log "$last"..HEAD --format='%an' | grep -v -x -e 'dependabot\[bot\]' -e 'github-actions\[bot\]' | sort -u | paste -sd, -)
+          if [ -z "$(git log "$last"..HEAD --format=%H)" ]; then echo "::notice::Nothing new since $last."; exit 0; fi
+          if [ -n "$others" ]; then echo "::notice::main has unreleased changes by $others since $last; not releasing automatically."; exit 0; fi
+          uv version --bump patch --no-sync
+          uv lock
+          v=$(uv version --short)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -am "Version $v"
+          git tag "v$v"
+          git push origin main "v$v"
+          gh release create "v$v" --title "$v" --generate-notes --notes "Automatic release: dependency and security updates."
+          gh workflow run container.yml --ref "v$v"   # a tag pushed by this token doesn't trigger workflows by itself
