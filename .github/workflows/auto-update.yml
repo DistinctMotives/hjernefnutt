@@ -10,7 +10,7 @@ permissions:
   actions: write
 
 jobs:
-  vendor:
+  vendor:  # rebuilds on the PR branch so it shows the built files; Dependabot then stops updating that PR (it opens a new one after)
     if: github.actor == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/npm_and_yarn/')
     runs-on: ubuntu-latest
     steps:
@@ -27,6 +27,17 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add hjernefnutt/static/vendor
           git diff --cached --quiet || { git commit -q -m "Rebuild the vendored front-end libraries"; git push; }
+
+  vendor-failed:  # e.g. a library changed its file layout: vendor-build/build.mjs needs a human
+    needs: vendor
+    if: failure() && needs.vendor.result == 'failure'
+    runs-on: ubuntu-latest
+    env:
+      PR: ${{ github.event.pull_request.html_url }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          gh pr comment "$PR" --body "Building the vendored front-end libraries failed (see the vendor job), so this can't be merged automatically. vendor-build/build.mjs probably needs updating for this version."
 
   test:
     if: github.actor == 'dependabot[bot]'
