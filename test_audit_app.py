@@ -202,3 +202,9 @@ def test_basic_auth_still_works(app):
 def test_note_names_an_agent_before_git_commits(app, client):
     app.shared.write("inbox/fresh.md", "# Fresh\n", "coder")  # not committed yet: git doesn't know the author
     assert client.get("/api/note/mcp/inbox/fresh.md").json()["last"]["actor"] == "coder"
+
+
+def test_channel_counts_for_unread_badges(client, app):
+    app.shared.post("channels/ops.md", "one", "a")
+    app.shared.post("channels/ops.md", "**fake** · 2026-01-01T00:00:00 header in text", "b")  # escaped, not a message
+    assert client.get("/api/channels").json() == {"channels/ops.md": 2}

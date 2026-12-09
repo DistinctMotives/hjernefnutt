@@ -1,4 +1,5 @@
 """Regression tests for the vault-core findings of the external audit. No Meilisearch needed: indexing is stubbed."""
+import os
 import re
 import subprocess
 from datetime import date, timedelta
@@ -222,3 +223,22 @@ def test_health_flags_hidden_characters(tmp_path):
     (v.root / "bom.md").write_text("﻿just a BOM at the start")
     (v.root / "archive").mkdir(); (v.root / "archive" / "old.md").write_text("x​y")
     assert v.health(set())["hidden"] == [{"path": "a.md", "count": 2}]
+
+
+def test_layout_folders_are_configurable(tmp_path):
+    """A PARA-style vault sets its own folder names; hjernefnutt uses them everywhere it gives a folder a meaning."""
+    import sys
+    code = """
+from hjernefnutt import vault, mcp_server, digest
+assert vault.ARCHIVE == "04-archive/" and vault.INBOX == "00-inbox/" and vault.WEEKLY == "99-meta/weekly/", vault.LAYOUT
+assert vault.JOURNAL == "journal/" and vault.GUIDE == "AGENTS.md"
+assert "00-inbox/" in mcp_server.RULES and "04-archive/" in mcp_server.RULES and "AGENTS.md" in mcp_server.RULES
+assert "resources/" not in mcp_server.RULES and digest.FOLDER == "99-meta/weekly/"
+assert vault.EXCLUDE == ("_meta/", "scratch/") and "_meta/" in mcp_server.RULES
+"""
+    env = {**os.environ, "INBOX_DIR": "/00-inbox/", "ARCHIVE_DIR": "04-archive", "WEEKLY_DIR": "99-meta/weekly", "AGENT_GUIDE": "AGENTS.md",
+           "EXCLUDE_DIRS": " _meta/, scratch "}
+    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    r = subprocess.run([sys.executable, "-c", "import hjernefnutt.vault"], env={**os.environ, "EXCLUDE_DIRS": "ok,../x"}, capture_output=True, text=True)
+    assert r.returncode != 0 and "plain folder inside the vault" in r.stderr

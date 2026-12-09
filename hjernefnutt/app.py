@@ -26,7 +26,7 @@ from . import chat, clip, digest, mcp_server
 from . import meili as bundled_meili
 from .chats import Chats
 from .auth import ApiKeys, Sessions, _write_private
-from .vault import IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, link_key, search_all
+from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, LAYOUT, PROJECTS, TEMPLATES, IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, link_key, search_all
 from .vault import _frontmatter as vault_frontmatter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -56,8 +56,8 @@ else:  # the bundled one (the container image ships it): index, key and embeddin
     meili = Client(meili_url, meili_key)
 # side "mcp" = the vault exposed over MCP (index uid stays "shared" so a rename needs no re-embedding)
 prefix = env.get("INDEX_PREFIX", "")  # lets a second instance (e.g. a sandbox) share one Meilisearch
-shared = Vault(prefix + "shared", env.get("SHARED_VAULT", "/vault/shared"), meili, files / "shared", skip_dirs=("templates",), side="mcp")
-private = Vault(prefix + "private", env.get("PRIVATE_VAULT", "/vault/private"), meili, files / "private", skip_dirs=("outbox",), side="private")
+shared = Vault(prefix + "shared", env.get("SHARED_VAULT", "/vault/shared"), meili, files / "shared", skip_dirs=(TEMPLATES.rstrip("/"), *(d.rstrip("/") for d in EXCLUDE)), side="mcp")
+private = Vault(prefix + "private", env.get("PRIVATE_VAULT", "/vault/private"), meili, files / "private", skip_dirs=("outbox", *(d.rstrip("/") for d in EXCLUDE)), side="private")
 vaults = {"mcp": shared, "private": private}
 OWNER = "owner (web UI)"
 sessions = Sessions(OWNER_USERNAME, OWNER_PASSWORD, PASSWORD_FILE, files / "session-secret.json")
@@ -340,6 +340,8 @@ def index():
     html = (Path(__file__).parent / "static" / "index.html").read_text()
     data = json.dumps(_prefs(), ensure_ascii=False).replace("<", "\\u003c")  # can't close the <script> it sits in
     html = html.replace('<script id="prefs" type="application/json">{}</script>', f'<script id="prefs" type="application/json">{data}</script>', 1)
+    layout = json.dumps(LAYOUT).replace("<", "\\u003c")
+    html = html.replace('<script id="layout" type="application/json">{}</script>', f'<script id="layout" type="application/json">{layout}</script>', 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
@@ -374,10 +376,11 @@ def search(q: str, side: str = "both", semantic: float = 0.5, limit: int = 20, f
 def get_note(side: str, path: str):
     v = vault(side)
     content = v.read(path)
-    p = v.files_dir / Path(path).name if path.startswith("files/") else v.safe_path(path)
+    doc = path.startswith("files/") or v.is_pdf(path)  # read-only text of a document or PDF attachment
+    p = v.files_dir / Path(path).name if path.startswith("files/") else v.root / path if doc else v.safe_path(path)
     mtime = int(p.stat().st_mtime) if p.exists() else None
     last = None
-    if not path.startswith("files/"):
+    if not doc:
         if pending := v.pending_authors(path):  # changed since the last commit: git doesn't know the author yet
             last = {"actor": ", ".join(pending), "date": datetime.fromtimestamp(mtime or time.time()).astimezone().isoformat()}
         elif h := v.history(path, limit=1):
@@ -407,6 +410,16 @@ class PostIn(BaseModel):
 @app.post("/api/channel/{path:path}")
 def post_channel(path: str, body: PostIn):
     return {"revision": shared.post(path, body.text, OWNER)}
+
+
+CHANNEL_MSG = re.compile(r"^\*\*.+?\*\* · \d{4}-\d\d-\d\dT", re.M)  # same header the UI parses
+
+
+@app.get("/api/channels")
+def channels():
+    """Message count per channel, for the sidebar's unread badges."""
+    return {CHANNELS + p.name: len(CHANNEL_MSG.findall(p.read_text(encoding="utf-8", errors="replace")))
+            for p in sorted((shared.root / CHANNELS).glob("*.md")) if shared.inside(p)}
 
 
 @app.get("/api/wait/{side}/{path:path}")
@@ -643,7 +656,7 @@ class ChatIn(BaseModel):
 
 
 # ---------- inbox triage, brain health, table views, unlinked mentions ----------
-FOLDER_SKIP = ("inbox/", "archive/", "journal/", "channels/", "templates/", "attachments/")
+FOLDER_SKIP = (INBOX, ARCHIVE, JOURNAL, CHANNELS, TEMPLATES, ATTACHMENTS)
 
 
 @app.get("/api/inbox")
@@ -653,7 +666,7 @@ def inbox():
     for side, v in vaults.items():
         for p in v.notes():
             rel = v.rel(p)
-            if not rel.startswith("inbox/"):
+            if not rel.startswith(INBOX):
                 continue
             text = p.read_text(errors="replace")
             body = re.sub(r"^---\n.*?\n---\n", "", text, flags=re.S).strip()
@@ -794,7 +807,7 @@ def _fix_options(v: Vault, kind: str, path: str, target: str) -> list[str]:
         hits = [Path(h["path"]).stem for h in v.search(target, 6) if not h["path"].startswith("files/")]
         return list(dict.fromkeys(difflib.get_close_matches(link_key(target), names, 8, 0.4) + [h for h in hits if h in names]))[:10]
     if kind == "status":
-        seen = {str(vault_frontmatter(p.read_text(errors="replace"))[0].get("status") or "") for p in v.notes() if v.rel(p).startswith("projects/")}
+        seen = {str(vault_frontmatter(p.read_text(errors="replace"))[0].get("status") or "") for p in v.notes() if v.rel(p).startswith(PROJECTS)}
         return sorted((set(STATUSES) | seen) - {""})
     if kind == "stale":
         return ["keep", "archive"]
@@ -865,7 +878,7 @@ def health_apply(body: FixIn):
         how, _, other = c.partition(":")
         if how in ("merge", "absorb") and body.kind != "stale":
             other = v.canon(other)
-            if not v.safe_path(other).exists() or other.startswith(("archive/", "channels/")):
+            if not v.safe_path(other).exists() or other.startswith((ARCHIVE, CHANNELS)):
                 raise HTTPException(400, f"{other} is not a note to merge with")
             src, dst = (body.path, other) if how == "merge" else (other, body.path)
             arch = v.merge(src, dst, OWNER)
@@ -924,6 +937,8 @@ async def upload_attachment(side: str, file: UploadFile):
 @app.get("/api/attachment/{side}/{ref:path}")
 def get_attachment(side: str, ref: str):
     p = vault(side).attachment(ref)
+    if p.suffix.lower() == ".pdf":  # a download, never shown inline
+        return FileResponse(p, media_type="application/pdf", filename=p.name, headers={"Cache-Control": "private, max-age=3600"})
     return FileResponse(p, media_type=IMAGE_TYPES[p.suffix.lower()], headers={"Cache-Control": "private, max-age=3600"})
 
 

@@ -1,4 +1,4 @@
-"""Weekly digest of the mcp vault, written by hjernefnutt itself from git history: journal/weekly/YYYY-Www.md.
+"""Weekly digest of the mcp vault, written by hjernefnutt itself from git history: <WEEKLY_DIR>/YYYY-Www.md.
 
 Last week's digest is written automatically (hourly check); "this week so far" can be written on demand and is
 marked `complete: false` until the automatic run replaces it after the week ends."""
@@ -8,12 +8,12 @@ import re
 import subprocess
 from datetime import date, datetime, timedelta
 
-from .vault import Vault
+from .vault import ARCHIVE, CHANNELS, WEEKLY, Vault
 
 log = logging.getLogger("hjernefnutt")
 AUTHOR = "hjernefnutt digest"
-FOLDER = "journal/weekly/"
-SKIP = ("archive/", "channels/", FOLDER)
+FOLDER = WEEKLY
+SKIP = (ARCHIVE, CHANNELS, FOLDER)
 BOX = re.compile(r"^\s*[-*+] \[([ xX])\] (.+?)\s*$")
 BULLET = re.compile(r"^\s*[-*+] (?:\[[ xX]\] )?(.+?)\s*$")
 
@@ -66,7 +66,7 @@ def build(v: Vault, monday: date, today: date | None = None) -> str:
             if not path.endswith(".md") or path.startswith(FOLDER):
                 continue
             actors = ["you" if a.startswith("owner") else a for a in c["actors"].get(path) or [c["author"]]]
-            if path.startswith("archive/") and status == "A":
+            if path.startswith(ARCHIVE) and status == "A":
                 archived.add(path)
             elif status == "A" and not path.startswith(SKIP):
                 created.setdefault(path, ", ".join(actors))
@@ -84,7 +84,7 @@ def build(v: Vault, monday: date, today: date | None = None) -> str:
     link = lambda p: f"[[{p.removesuffix('.md')}]]"
     y, w, _ = monday.isocalendar()
     rng = f"{monday:%b %-d} – {end - timedelta(days=1):%b %-d}"
-    lines = ["---", f"created: {today.isoformat()}", "tags: [journal, digest]", f"complete: {str(complete).lower()}", "---", "",
+    lines = ["---", f"created: {today.isoformat()}", "tags: [journal, digest]", "generated: true", f"complete: {str(complete).lower()}", "---", "",
              f"# Week {y}-W{w:02d} ({rng})", "",
              "Written by hjernefnutt from the vault's git history." + ("" if complete else " **Week in progress**: rewritten when it ends."), "",
              "## Summary",

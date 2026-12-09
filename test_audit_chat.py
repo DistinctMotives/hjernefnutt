@@ -152,19 +152,17 @@ def test_chats_private_files_bad_input_and_roundtrip(tmp_path):
 
 # ---------- MCP tools ----------
 def test_mcp_author_who_and_write_tools(tmp_path, monkeypatch):
-    for a in ("hjernefnutt digest", "Hjernefnutt", "MCP_TOKEN", "owner2"):
-        with pytest.raises(ValueError):
-            mcp_server._author(a)
     req = lambda **st: SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(state=SimpleNamespace(**st))))
     with pytest.raises(PermissionError):
-        mcp_server._who(req(), "scout")  # an HTTP request the auth middleware didn't mark: no writes
+        mcp_server._who(req())  # an HTTP request the auth middleware didn't mark: no writes
     with pytest.raises(PermissionError):
-        mcp_server._who(req(key="scout"), "x")  # readonly unknown: fail closed
+        mcp_server._who(req(key="scout"))  # readonly unknown: fail closed
     with pytest.raises(PermissionError):
-        mcp_server._who(SimpleNamespace(request_context=SimpleNamespace(request=None)), "scout", require_key=True)
+        mcp_server._who(SimpleNamespace(request_context=SimpleNamespace(request=None)), require_key=True)
     with pytest.raises(PermissionError):
-        mcp_server._who(req(key="scout", readonly=False), "x")  # review unknown: fail closed
-    assert mcp_server._who(req(key="scout", readonly=False, review=False), "x") == ("scout", False)
+        mcp_server._who(req(key="scout", readonly=False))  # review unknown: fail closed
+    assert mcp_server._who(req(key="scout", readonly=False, review=False)) == ("scout", False)
+    assert mcp_server._who(req(key="MCP_TOKEN", readonly=False, review=False)) == ("mcp-token", False)  # legacy shared token
 
     v = _vault(tmp_path, "s")
     call = lambda m, name, args: asyncio.run(m.call_tool(name, args))
@@ -188,7 +186,7 @@ def test_review_mode_key_writes_become_proposals(tmp_path, monkeypatch):
     s, p = _vault(tmp_path, "s"), _vault(tmp_path, "p")
     s.write("j.md", "old\n", "owner")
     s.write("n.md", "---\ntags: [a]\n---\nbody\n", "owner")
-    monkeypatch.setattr(mcp_server, "_who", lambda ctx, author, require_key=False: ("scout", True))
+    monkeypatch.setattr(mcp_server, "_who", lambda ctx, require_key=False: ("scout", True))
     m = mcp_server.build(s, propose=lambda path, content, reason, by, kind, base:
                          chat.propose(p, path, content, reason, s, by=by, kind=kind, base=base))
     call = lambda name, args: str(asyncio.run(m.call_tool(name, args)))
@@ -273,3 +271,85 @@ def test_clip_removes_its_images_when_the_note_fails(tmp_path, monkeypatch):
     with pytest.raises(PathError):
         clip.clip("https://ex.test/page", v, "owner")
     assert [p.name for p in (v.root / "attachments").iterdir()] == ["keep.png"]
+
+
+def test_mcp_finding_reading_and_surgical_edits(tmp_path, monkeypatch):
+    v = _vault(tmp_path, "s")
+    m = mcp_server.build(v)
+    def res(name, args):
+        r = asyncio.run(m.call_tool(name, args))
+        sc = r.structured_content
+        return json.loads(r.content[0].text) if sc is None else sc.get("result", sc)
+    big = "---\ntags: [ops]  # keep this comment\nstatus: 'active'\n---\n# Box\nintro\n## Log\n- one\n\n## Notes\nhost lysoob-01 runs vyos\n"
+    v.write("projects/box.md", big, "owner")
+    v.write("projects/old.md", "---\nstatus: done\ntags:\n- ops\n- legacy\n---\nx\n", "owner")
+    v.write("archive/gone.md", "---\ntags: []\n---\nold\n", "owner")
+    v.write("journal/weekly/2026-W49.md", "---\ngenerated: true\n---\ndigest\n", "owner")
+
+    # finding: exact frontmatter filters, tags, exact text
+    assert [n["path"] for n in res("list_notes", {"folder": "projects", "where": {"status": "active"}})["notes"]] == ["projects/box.md"]
+    assert [n["path"] for n in res("list_notes", {"tag": "legacy"})["notes"]] == ["projects/old.md"]
+    assert res("list_notes", {"where": {"status": None}})["total"] == 2  # archive note and digest have no status
+    assert res("grep_notes", {"text": "LYSOOB-01"}) == [{"path": "projects/box.md", "line": 11, "text": "host lysoob-01 runs vyos"}]
+
+    # bounded reads
+    o = res("read_note", {"path": "projects/box.md", "outline": True})
+    assert [(h["heading"], h["line"], h["end"]) for h in o["outline"]] == [("Box", 5, 11), ("Log", 7, 9), ("Notes", 10, 11)]
+    assert res("read_note", {"path": "projects/box.md", "section": "## Log"})["content"] == "## Log\n- one\n"
+    r = res("read_note", {"path": "projects/box.md", "lines": "10-11"})
+    assert r["content"] == "## Notes\nhost lysoob-01 runs vyos" and r["revision"] == v.revision(big)
+    assert [x.get("error", "ok")[:9] for x in res("read_notes", {"paths": ["projects/box.md", "nope.md"]})] == ["ok", "not found"]
+
+    # surgical edits and appending under a heading
+    assert "edited" in res("edit_note", {"path": "projects/box.md", "old": "runs vyos", "new": "runs VyOS 1.5"})
+    for old, err in [("nothing like this", "not found"), ("o", "occurs")]:
+        with pytest.raises(Exception, match=err):
+            res("edit_note", {"path": "projects/box.md", "old": old, "new": "x"})
+    res("append_note", {"path": "projects/box.md", "heading": "Log", "text": "- two"})
+    res("append_note", {"path": "projects/box.md", "heading": "## Decisions", "text": "- keep it"})
+    assert v.read("projects/box.md").endswith("## Log\n- one\n- two\n\n## Notes\nhost lysoob-01 runs VyOS 1.5\n\n## Decisions\n\n- keep it\n")
+
+    # frontmatter edits keep comments and quoting of the other keys
+    res("update_properties", {"path": "projects/box.md", "set": {"status": "paused", "area": "home"}})
+    assert v.read("projects/box.md").startswith("---\ntags: [ops]  # keep this comment\nstatus: paused\narea: home\n---\n# Box\n")
+    res("update_properties", {"path": "projects/old.md", "set": {"tags": ["ops"]}, "unset": ["status"]})
+    assert v.read("projects/old.md") == "---\ntags: [ops]\n---\nx\n"
+
+    # write guards: archive, generated notes; retiring a note into the archive still works
+    for name, args in [("edit_note", {"path": "archive/gone.md", "old": "old", "new": "new"}),
+                       ("append_note", {"path": "journal/weekly/2026-W49.md", "text": "x"}),
+                       ("write_note", {"path": "archive/new.md", "content": "x"})]:
+        with pytest.raises(Exception, match="agents can't change|generated"):
+            res(name, args)
+    assert res("move_note", {"path": "projects/old.md", "new_path": "archive/old.md"})["moved"]
+    monkeypatch.setattr(mcp_server, "EXCLUDE", ("_meta/",))  # EXCLUDE_DIRS
+    with pytest.raises(Exception, match="agents can't change"):
+        res("write_note", {"path": "_meta/x.md", "content": "x"})
+
+    # health hints on write
+    out = res("write_note", {"path": "notes/n.md", "content": "see [[box]] and [[missing-note]]​"})
+    assert "invisible character" in out and "[[missing-note]]" in out and "[[box]]" not in out and "no frontmatter" in out
+
+    # who am I, and what changed
+    assert res("whoami", {})["access"] == "write" and res("whoami", {})["layout"]["archive"] == "archive/"
+    changes = res("list_changes", {"actor": "agent"})
+    assert {c["path"] for c in changes} >= {"projects/box.md", "notes/n.md"} and all(c["actor"] == "agent" for c in changes)
+    assert res("list_changes", {"actor": "hermes"}) == []
+
+    # review mode: a surgical edit becomes a proposal with the whole new text
+    p = _vault(tmp_path, "p")
+    monkeypatch.setattr(mcp_server, "_who", lambda ctx, require_key=False: ("scout", True))
+    mr = mcp_server.build(v, propose=lambda path, content, reason, by, kind, base:
+                          chat.propose(p, path, content, reason, v, by=by, kind=kind, base=base))
+    before = v.read("projects/box.md")
+    out = str(asyncio.run(mr.call_tool("edit_note", {"path": "projects/box.md", "old": "intro", "new": "intro!"})))
+    assert "Saved as proposal" in out and v.read("projects/box.md") == before
+
+
+def test_get_diff_shows_uncommitted_changes(tmp_path):
+    v = _vault(tmp_path, "s")
+    v.write("a.md", "one\n", "owner")
+    v._commit_all()
+    v.write("a.md", "two\n", "scout")
+    d = str(asyncio.run(mcp_server.build(v).call_tool("get_diff", {"path": "a.md"})))
+    assert "-one" in d and "+two" in d

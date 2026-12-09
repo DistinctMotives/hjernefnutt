@@ -11,6 +11,8 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from .vault import INBOX
+
 MAX_BYTES = 10 * 1024 * 1024
 MAX_IMAGES = 30
 NAT64 = ipaddress.ip_network("64:ff9b::/96")  # "global", but on a NAT64 network it reaches internal IPv4 addresses
@@ -125,9 +127,9 @@ def clip(url: str, vault, author: str) -> str:
     added: list[str] = []
     text = save_images(text, url, vault, added)
     slug = re.sub(r"[^\w]+", "-", title.lower()).strip("-")[:60] or "clip"
-    path, i = f"inbox/{date.today()}-{slug}.md", 2
+    path, i = f"{INBOX}{date.today()}-{slug}.md", 2
     while vault.safe_path(path).exists():
-        path, i = f"inbox/{date.today()}-{slug}-{i}.md", i + 1
+        path, i = f"{INBOX}{date.today()}-{slug}-{i}.md", i + 1
     try:
         vault.write(path, text, author, base_revision="")
     except Exception:  # e.g. too large: don't leave its images behind in attachments/

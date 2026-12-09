@@ -1,8 +1,10 @@
 """One Markdown vault: files on disk + its own Meilisearch index + git sync."""
 import asyncio
+import difflib
 import glob
 import hashlib
 import logging
+import os
 import re
 import subprocess
 import tempfile
@@ -44,7 +46,31 @@ OPEN_ITEMS = re.compile(r"open items|todo|to do|next steps", re.I)
 WIKILINK = re.compile(r"\[\[([^\[\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]")
 
 
-CHANNELS = "channels/"  # append-only conversation notes
+def _plain(var: str, d: str) -> str:
+    if any(x in ("", ".", "..") or x.startswith(".") for x in d.split("/")):
+        raise ValueError(f"{var}={d!r} must be a plain folder inside the vault")
+    return d
+
+
+def _folder(var: str, default: str) -> str:
+    """A layout folder from the environment, as 'name/' relative to the vault (e.g. ARCHIVE_DIR=04-archive)."""
+    return _plain(var, os.environ.get(var, "").strip().strip("/") or default) + "/"
+
+
+# Folders hjernefnutt gives a meaning to. Defaults match the docs; a vault with another layout (e.g. PARA) sets them.
+INBOX = _folder("INBOX_DIR", "inbox")  # unsorted capture: the Inbox page
+JOURNAL = _folder("JOURNAL_DIR", "journal")  # daily notes YYYY-MM-DD.md
+WEEKLY = _folder("WEEKLY_DIR", JOURNAL + "weekly")  # weekly digests written by hjernefnutt
+ARCHIVE = _folder("ARCHIVE_DIR", "archive")  # retired notes: left out of health checks, suggestions and the digest
+CHANNELS = _folder("CHANNELS_DIR", "channels")  # append-only conversation notes
+TEMPLATES = _folder("TEMPLATES_DIR", "templates")  # not indexed
+ATTACHMENTS = _folder("ATTACHMENTS_DIR", "attachments")  # pasted and clipped images
+PROJECTS = _folder("PROJECTS_DIR", "projects")  # notes that should carry status:
+GUIDE = os.environ.get("AGENT_GUIDE", "").strip() or "AGENT.md"  # the vault's instructions for agents
+# folders left out entirely (e.g. _meta): not indexed or listed, and agents can't write there. Comma-separated.
+EXCLUDE = tuple(_plain("EXCLUDE_DIRS", d.strip().strip("/")) + "/" for d in os.environ.get("EXCLUDE_DIRS", "").split(",") if d.strip())
+LAYOUT = {"inbox": INBOX, "journal": JOURNAL, "weekly": WEEKLY, "archive": ARCHIVE, "channels": CHANNELS,
+          "templates": TEMPLATES, "attachments": ATTACHMENTS, "projects": PROJECTS, "guide": GUIDE, "exclude": list(EXCLUDE)}
 # a channel message starts with a line "**author** · <ISO time>"; text that looks like one would fake a new message
 MSG_HEADER = re.compile(r"^([ \t]*)(\*\*[^\n]*\*\*\s*·)", re.M)
 
@@ -139,15 +165,124 @@ def chunk(path: str, text: str, source: str = "note") -> list[dict]:
 HIDDEN = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]")
 
 
+def _yaml(s: str):
+    try:
+        return yaml.load(s, Loader=_NoAliases)
+    except yaml.YAMLError:
+        return None
+
+
 def with_properties(text: str, set_: dict | None, unset: list[str] | None) -> str:
-    """The note with frontmatter keys set or removed."""
-    fm, body = _frontmatter(text)
-    fm.update(set_ or {})
-    for k in unset or []:
-        fm.pop(k, None)
-    # ponytail: re-dumps the whole frontmatter (key order kept, formatting may normalise)
-    head = yaml.safe_dump(fm, sort_keys=False, allow_unicode=True, default_flow_style=None).strip()
-    return f"---\n{head}\n---\n\n{body}" if fm else body
+    """The note with frontmatter keys set or removed. Only the lines of those keys change: comments, quoting and the
+    formatting of every other key stay as they were."""
+    set_, unset = dict(set_ or {}), [k for k in (unset or []) if k not in (set_ or {})]
+    if not set_ and not unset:
+        return text
+    def dump(k, v):  # "key: value", a list of plain values inline ("tags: [a, b]")
+        flow = None if isinstance(v, (list, dict)) else False  # None alone would write a plain value as "{k: v}"
+        return yaml.safe_dump({k: v}, sort_keys=False, allow_unicode=True, default_flow_style=flow,
+                              width=10**6).rstrip("\n").split("\n")
+    start = text.index("\n") + 1 if text.startswith(("---\n", "---\r\n")) else 0
+    end = text.find("\n---", start - 1) if start else -1
+    if end == -1:  # no frontmatter yet
+        return "---\n" + "\n".join(line for k, v in set_.items() for line in dump(k, v)) + "\n---\n\n" + text if set_ else text
+    old = _yaml(text[start:end])
+    if not isinstance(old, dict) and text[start:end].strip():
+        raise PathError("the frontmatter isn't valid YAML; fix it with edit_note first")
+    want = {**(old or {}), **set_}
+    for k in unset:
+        want.pop(k, None)
+    lines = text[start:end].replace("\r\n", "\n").split("\n") if text[start:end] else []
+
+    def block(key):  # the key's line and its continuation lines (indented, or a block list's "- " items)
+        for i, line in enumerate(lines):
+            if re.match(rf"""(?:{re.escape(key)}|"{re.escape(key)}"|'{re.escape(key)}')\s*:""", line):
+                j = i + 1
+                while j < len(lines) and (lines[j][:1] in (" ", "\t") or lines[j].startswith("- ") or lines[j] == "-"):
+                    j += 1
+                return i, j
+        return None
+
+    for k in unset:
+        if b := block(k):
+            del lines[b[0]:b[1]]
+    for k, v in set_.items():
+        if b := block(k):
+            lines[b[0]:b[1]] = dump(k, v)
+        else:
+            lines += dump(k, v)
+    head = "\n".join(lines)
+    if _yaml(head) != (want or None):  # an unusual layout the line edit can't handle: write the whole block anew
+        head = yaml.safe_dump(want, sort_keys=False, allow_unicode=True, default_flow_style=None).strip() if want else ""
+    rest = text[end + 4:]
+    return f"---\n{head}\n---{rest}" if head.strip() else rest.lstrip("\r\n")
+
+
+HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
+
+
+def outline(text: str) -> list[dict]:
+    """Headings with their line ranges: [{heading, level, line, end}], 1-based, end = last line of the section."""
+    lines, out, fence = text.split("\n"), [], False
+    for i, line in enumerate(lines, 1):
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        elif not fence and (m := HEADING.match(line.rstrip("\r"))):
+            out.append({"heading": m.group(2), "level": len(m.group(1)), "line": i})
+    n = len(lines) - (1 if text.endswith("\n") else 0)
+    for j, h in enumerate(out):
+        h["end"] = next((o["line"] - 1 for o in out[j + 1:] if o["level"] <= h["level"]), n)
+    return out
+
+
+def find_section(text: str, heading: str) -> dict | None:
+    """The section under a heading, given as "Log" or "## Log" (case doesn't matter)."""
+    name = heading.strip().lstrip("#").strip().lower()
+    level = len(heading.strip()) - len(heading.strip().lstrip("#"))
+    hits = [h for h in outline(text) if h["heading"].lower() == name and (not level or h["level"] == level)]
+    if len(hits) > 1:
+        raise PathError(f"{len(hits)} headings match {heading!r} (lines {', '.join(str(h['line']) for h in hits)}); "
+                        "use read_note with lines instead")
+    return hits[0] if hits else None
+
+
+def edited(text: str, old: str, new: str) -> str:
+    """text with `old` replaced by `new`; `old` must occur exactly once."""
+    n = text.count(old) if old else 0
+    if n != 1:
+        raise PathError("old text not found: read the note again and copy it exactly" if n == 0 else
+                        f"old text occurs {n} times: include more of the surrounding text so it is unique")
+    return text.replace(old, new, 1)
+
+
+def appended_under(text: str, heading: str, add: str) -> str:
+    """text with `add` at the end of the section under `heading`; the heading is added at the end if missing."""
+    add = add.strip("\n")
+    if (h := find_section(text, heading)) is None:
+        level = len(heading.strip()) - len(heading.strip().lstrip("#")) or 2
+        sep = "" if not text or text.endswith("\n") else "\n"
+        return f"{text}{sep}\n{'#' * level} {heading.strip().lstrip('#').strip()}\n\n{add}\n"
+    lines = text.split("\n")
+    end = h["end"]
+    while end > h["line"] and not lines[end - 1].strip():  # before the blank lines that close the section
+        end -= 1
+    return "\n".join(lines[:end] + add.split("\n") + lines[end:])
+
+
+def _fm_match(actual, wanted) -> bool:
+    """A frontmatter value matches a filter value: equal as text (case-insensitive), or contained in a list.
+    None as the filter value means the key is missing."""
+    if wanted is None:
+        return actual is None
+    norm = lambda x: str(x).strip().lower()  # noqa: E731
+    want = [norm(w) for w in wanted] if isinstance(wanted, list) else [norm(wanted)]
+    have = [norm(a) for a in actual] if isinstance(actual, list) else [] if actual is None else [norm(actual)]
+    return any(w in have for w in want)
+
+
+def _tags(fm: dict) -> list[str]:
+    t = fm.get("tags") or []
+    return [str(x) for x in t] if isinstance(t, list) else [str(t)]
 
 class Vault:
     def __init__(self, name: str, root: str | Path, meili: Client, files_dir: str | Path,
@@ -205,10 +340,14 @@ class Vault:
         """A real file in this vault: a symlink (e.g. committed to the shared repo) could point at private notes or keys."""
         return not p.is_symlink() and p.resolve().is_relative_to(self.root)
 
+    def skipped(self, rel: str) -> bool:
+        """In a folder that isn't indexed (skip_dirs may be nested, e.g. _meta/templates)."""
+        return any(rel == d or rel.startswith(d + "/") for d in self.skip_dirs)
+
     def notes(self):
         for p in self.root.rglob("*.md"):
             parts = p.relative_to(self.root).parts
-            if not any(x.startswith(".") for x in parts) and parts[0] not in self.skip_dirs and self.inside(p):
+            if not any(x.startswith(".") for x in parts) and not self.skipped("/".join(parts)) and self.inside(p):
                 yield p
 
     # ---------- index ----------
@@ -296,6 +435,11 @@ class Vault:
         self.hashes.pop(path, None)
 
     def _sync_one(self, rel: str, p: Path):
+        if rel.lower().endswith(".pdf"):
+            text = self.pdf_text(p) if self.is_pdf(rel) and p.exists() else None
+            with self.lock:
+                self.index_text(rel, text, "attachment") if text is not None else self.unindex(rel)
+            return
         with self.lock:
             if p.exists():
                 self.index_text(rel, p.read_text(errors="replace"))
@@ -304,8 +448,40 @@ class Vault:
 
     def reindex(self):
         """Sync the index with disk in one batch: only changed notes and documents are re-embedded."""
+        for p in self.pdfs():  # extract new PDFs first, outside the lock: that can take a while
+            self.pdf_text(p)
         with self.lock:
             self._reindex()
+
+    # PDFs dropped into the attachments folder (e.g. from Obsidian) are searchable and readable like documents
+    def pdfs(self) -> list[Path]:
+        d = self.root / ATTACHMENTS
+        return sorted(p for p in d.rglob("*.pdf") if self.inside(p) and not any(
+            x.startswith(".") for x in p.relative_to(self.root).parts)) if d.is_dir() else []
+
+    def is_pdf(self, rel: str) -> bool:
+        return rel.startswith(ATTACHMENTS) and rel.lower().endswith(".pdf")
+
+    def pdf_text(self, p: Path) -> str | None:
+        """A PDF attachment's text, extracted once and cached in files_dir by path, size and mtime."""
+        st = p.stat()
+        if st.st_size > 50 * 1024 * 1024:
+            return None
+        key = hashlib.sha1(self.rel(p).encode()).hexdigest()[:16]
+        cache = self.files_dir / ".pdf-text" / f"{key}-{st.st_size}-{int(st.st_mtime)}.txt"
+        if cache.is_file():
+            return cache.read_text()
+        try:
+            from markitdown import MarkItDown
+            text = MarkItDown().convert(str(p)).text_content
+        except Exception:
+            log.warning("%s: can't read %s", self.name, self.rel(p))
+            return None
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        for old in cache.parent.glob(key + "-*"):
+            old.unlink(missing_ok=True)
+        cache.write_text(text)
+        return text
 
     def _reindex(self):
         self.hashes = {}
@@ -326,6 +502,13 @@ class Vault:
             if new is not None:
                 changed.append(rel)
                 docs += new
+        for p in self.pdfs():
+            if (text := self.pdf_text(p)) is not None:
+                rel = self.rel(p)
+                on_disk.add(rel)
+                if (new := self._chunks(rel, text, "attachment")) is not None:
+                    changed.append(rel)
+                    docs += new
         for f in self.list_files():  # uploaded documents: their extracted text sidecars
             side = self.files_dir / (f["name"] + ".txt")
             if side.is_file():
@@ -341,23 +524,26 @@ class Vault:
 
     async def watch(self):
         from watchfiles import awatch
-        async for changes in awatch(self.root, watch_filter=lambda c, p: p.endswith(".md") and "/.git/" not in p):
+        async for changes in awatch(self.root, watch_filter=lambda c, p: p.endswith((".md", ".pdf")) and "/.git/" not in p):
             for change, p in changes:
                 p = Path(p)
                 try:
                     rel = self.rel(p)
-                    if (rel.split("/")[0] in self.skip_dirs or any(x.startswith(".") for x in Path(rel).parts)
+                    if (self.skipped(rel) or any(x.startswith(".") for x in Path(rel).parts)
                             or (p.exists() and not self.inside(p))):
                         continue
                     await asyncio.to_thread(self._sync_one, rel, p)
                 except Exception:
                     log.exception("%s: reindex of %s failed", self.name, p)
 
-    def _query(self, q: str, semantic_ratio: float, body: bool = False, per_note: bool = False, folder: str = "") -> dict:
+    def _query(self, q: str, semantic_ratio: float, body: bool = False, per_note: bool = False, folder: str = "",
+               tag: str = "") -> dict:
+        filters = ([f'path STARTS WITH "{_q(folder.strip("/") + "/")}"'] if folder.strip("/") else []) + (
+            [f'tags = "{_q(tag.strip().lstrip("#"))}"'] if tag.strip() else [])
         params = {**({"distinct": "path"} if per_note else {}),
-            **({"filter": f'path STARTS WITH "{_q(folder.strip("/") + "/")}"'} if folder.strip("/") else {}),
-            "indexUid": self.name, "q": q,
-            "attributesToRetrieve": ["path", "title", "heading", "source"] + (["body"] if body else []),
+            **({"filter": " AND ".join(filters)} if filters else {}),
+            "indexUid": self.name, "q": q, "showRankingScore": True,
+            "attributesToRetrieve": ["path", "title", "heading", "source", "tags"] + (["body"] if body else []),
             "attributesToCrop": ["body"], "cropLength": 40,
             "attributesToHighlight": ["body", "title", "heading"],
             "highlightPreTag": "<mark>", "highlightPostTag": "</mark>",
@@ -371,6 +557,11 @@ class Vault:
 
     # ---------- notes ----------
     def read(self, rel: str) -> str:
+        if self.is_pdf(rel):
+            p = (self.root / rel).resolve()
+            if p not in self.pdfs() or (text := self.pdf_text(p)) is None:
+                raise FileNotFoundError(rel)
+            return text
         if rel.startswith("files/"):
             p = (self.files_dir / (Path(rel).name + ".txt"))
             if p.exists():
@@ -398,7 +589,7 @@ class Vault:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(content)
             self.authors.setdefault(rel, set()).add(author)
-            if rel.split("/")[0] not in self.skip_dirs:  # under the lock: index updates queue in write order
+            if not self.skipped(rel):  # under the lock: index updates queue in write order
                 self.index_text(rel, content)
 
     def append(self, rel: str, text: str, author: str) -> str:
@@ -450,6 +641,77 @@ class Vault:
                 raise FileNotFoundError(rel)
             self.write(rel, with_properties(text, set_, unset), author, base_revision)
 
+    def edit(self, rel: str, old: str, new: str, author: str, base_revision: str | None = None) -> str:
+        """Replace one exact piece of a note (it must occur once). Returns the new revision."""
+        p = self.safe_path(rel)
+        rel = self.rel(p)
+        with self.lock:
+            if not p.exists():
+                raise FileNotFoundError(rel)
+            text = edited(p.read_text(), old, new)
+            self.write(rel, text, author, base_revision)
+            return self.revision(text)
+
+    def append_under(self, rel: str, heading: str, text: str, author: str) -> str:
+        """Append at the end of a section (created at the end of the note if missing). Returns the new revision."""
+        p = self.safe_path(rel)
+        rel = self.rel(p)
+        with self.lock:
+            new = appended_under(p.read_text() if p.exists() else "", heading, text)
+            self.write(rel, new, author)
+            return self.revision(new)
+
+    def list_notes(self, folder: str = "", where: dict | None = None, tag: str = "", limit: int = 200) -> dict:
+        """Notes by folder, tag and frontmatter values (e.g. where={"status": "active"}), read from the files."""
+        folder, tag = folder.strip().strip("/"), tag.strip().lstrip("#").lower()
+        out = []
+        for p in self.notes():
+            rel = self.rel(p)
+            if folder and not rel.startswith(folder + "/"):
+                continue
+            fm = _frontmatter(p.read_text(errors="replace"))[0]
+            if tag and tag not in (t.lower() for t in _tags(fm)):
+                continue
+            if where and not all(_fm_match(fm.get(k), v) for k, v in where.items()):
+                continue
+            out.append({"path": rel, "title": str(fm.get("title") or p.stem), "tags": _tags(fm),
+                        **{k: str(fm[k]) for k in ("type", "status", "area", "created", "updated") if fm.get(k) is not None},
+                        "mtime": int(p.stat().st_mtime)})
+        out.sort(key=lambda x: x["path"])
+        return {"total": len(out), "notes": out[:limit]}
+
+    def grep(self, text: str, folder: str = "", limit: int = 50) -> list[dict]:
+        """Lines containing `text` exactly (case-insensitive): for names, ids and versions semantic search blurs.
+        Plain text, not a regex: an agent's pattern can't hang the server."""
+        needle, folder = text.strip().lower(), folder.strip().strip("/")
+        if not needle or len(needle) > 200:
+            raise PathError("give 1-200 characters to look for")
+        out = []
+        for p in sorted(self.notes()):
+            rel = self.rel(p)
+            if folder and not rel.startswith(folder + "/"):
+                continue
+            for i, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
+                if needle in line.lower():
+                    out.append({"path": rel, "line": i, "text": line.strip()[:240]})
+                    if len(out) >= limit:
+                        return out
+        return out
+
+    def check(self, rel: str, text: str) -> list[str]:
+        """Things worth fixing in a note just written: shown to the agent, never blocking."""
+        out = []
+        if n := len(HIDDEN.findall(text.removeprefix("\ufeff"))):
+            out.append(f"{n} invisible character(s) (zero-width, bidi or tag characters): remove them unless intended")
+        if not rel.startswith((JOURNAL, CHANNELS, INBOX)) and not _frontmatter(text)[0]:
+            out.append("no frontmatter: new notes start with created (YYYY-MM-DD) and tags")
+        names = {link_key(self.rel(p)) for p in self.notes()} | {link_key(f["name"]) for f in self.list_files()}
+        missing = sorted({t.strip() for t in WIKILINK.findall(re.sub(r"`[^`\n]*`", "", text))
+                          if link_key(t) not in names and not Path(t.strip()).suffix.lower() in IMAGE_TYPES})
+        if missing:
+            out.append("links to notes that don't exist (yet): " + ", ".join(f"[[{t}]]" for t in missing[:10]))
+        return out
+
     def delete(self, rel: str, author: str):
         p = self.safe_path(rel)
         rel = self.rel(p)
@@ -476,15 +738,15 @@ class Vault:
             changed = self._rewrite_links(rel, new_rel, author) if update_links else []
             self._prune_dirs(src.parent)
             self.unindex(rel)
-            if new_rel.split("/")[0] not in self.skip_dirs:
+            if not self.skipped(new_rel):
                 self.index_text(new_rel, dst.read_text())
         return changed
 
     def archive_path(self, rel: str) -> str:
         rel = self.canon(rel)
-        dest, i = "archive/" + rel, 2
+        dest, i = ARCHIVE + rel, 2
         while self.safe_path(dest).exists():
-            dest, i = f"archive/{rel[:-3]}-{i}.md", i + 1
+            dest, i = f"{ARCHIVE}{rel[:-3]}-{i}.md", i + 1
         return dest
 
     def merge(self, rel: str, into: str, author: str) -> str:
@@ -623,7 +885,7 @@ class Vault:
         out = []
         for p in self.notes():
             rel = self.rel(p)
-            if rel.startswith(("archive/", "channels/", "templates/")):
+            if rel.startswith((ARCHIVE, CHANNELS, TEMPLATES)):
                 continue
             items, section, fence = [], "", False
             for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
@@ -687,7 +949,7 @@ class Vault:
     def health(self, known: set[str], stale_days: int = 180) -> dict:
         """Broken [[links]] (digests and archive left out: they name old paths), notes nothing links to, projects without status, notes untouched for stale_days.
         known = every link key (name and path) that resolves in any vault."""
-        skip = ("archive/", "channels/", "journal/", "templates/")
+        skip = (ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, WEEKLY)
         texts = {self.rel(p): p.read_text(errors="replace") for p in self.notes()}
         broken, linked = [], set()
         for rel, text in texts.items():
@@ -698,11 +960,11 @@ class Vault:
                     continue
                 k = link_key(t)
                 linked.add(k)
-                if k not in known and t.lower().removesuffix(".md") not in known and not rel.startswith(("archive/", "journal/weekly/")):
+                if k not in known and t.lower().removesuffix(".md") not in known and not rel.startswith((ARCHIVE, WEEKLY)):
                     broken.append({"path": rel, "target": t})
-        orphans = [r for r in texts if not r.startswith(skip + ("inbox/",)) and "/" in r
+        orphans = [r for r in texts if not r.startswith(skip + (INBOX,)) and "/" in r
                    and link_key(r) not in linked and not r.endswith("-moc.md")]
-        no_status = [r for r, t in texts.items() if r.startswith("projects/") and "status" not in _frontmatter(t)[0]]
+        no_status = [r for r, t in texts.items() if r.startswith(PROJECTS) and "status" not in _frontmatter(t)[0]]
         cutoff = datetime.now().astimezone().timestamp() - stale_days * 86400
         dates = self.last_commit_dates()
         since = datetime.fromtimestamp(cutoff).date().isoformat()
@@ -712,7 +974,7 @@ class Vault:
                         and str(_frontmatter(texts[r])[0].get("reviewed") or "")[:10] < since),
                        key=lambda x: x["date"])
         # notes that add little: near-empty ones, and ones mostly repeating another ("keep" sets reviewed: to silence them)
-        live = {r: t for r, t in texts.items() if "/" in r and not r.startswith(skip + ("inbox/",)) and not r.endswith("-moc.md")
+        live = {r: t for r, t in texts.items() if "/" in r and not r.startswith(skip + (INBOX,)) and not r.endswith("-moc.md")
                 and "reviewed" not in _frontmatter(t)[0]}
         words = {r: re.findall(r"\w+", "\n".join(l for l in _frontmatter(t)[1].splitlines() if not l.startswith("#"))) for r, t in live.items()}
         thin = [{"path": r, "words": len(w)} for r, w in sorted(words.items()) if len(w) < THIN_WORDS]
@@ -727,14 +989,14 @@ class Vault:
         out = []
         for p in self.notes():
             r = self.rel(p)
-            if not r.startswith("archive/") and (n := len(HIDDEN.findall(p.read_text(errors="replace").removeprefix("\ufeff")))):
+            if not r.startswith(ARCHIVE) and (n := len(HIDDEN.findall(p.read_text(errors="replace").removeprefix("\ufeff")))):
                 out.append({"path": r, "count": n})
         return sorted(out, key=lambda x: x["path"])
 
     def combine_candidates(self) -> list[tuple[str, str]]:
         """Pairs of semantic neighbours in the same folder: what the "could be combined" scan asks the model about.
         MOCs, top-level notes and notes marked reviewed: are left out."""
-        skip = ("archive/", "channels/", "journal/", "templates/", "inbox/")
+        skip = (ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, INBOX, WEEKLY)
         live = {self.rel(p) for p in self.notes()}
         live = {r for r in live if "/" in r and not r.startswith(skip) and not r.endswith("-moc.md")
                 and "reviewed" not in _frontmatter(self.read(r))[0]}
@@ -779,7 +1041,7 @@ class Vault:
         out = []
         for p in self.notes():
             rel = self.rel(p)
-            if rel == exclude or rel.startswith(("archive/", "channels/")):
+            if rel == exclude or rel.startswith((ARCHIVE, CHANNELS)):
                 continue
             text = p.read_text(errors="replace")
             if any(link_key(t) == target_key for t in WIKILINK.findall(text)):
@@ -825,17 +1087,17 @@ class Vault:
         stem = re.sub(r"[^\w-]+", "-", Path(filename).stem).strip("-")[:40] or "image"
         base, i = f"{datetime.now():%Y%m%d-%H%M%S}-{stem}", 1
         name = base + ext
-        d = self.root / "attachments"
+        d = self.root / ATTACHMENTS
         with self.lock:
-            d.mkdir(exist_ok=True)
+            d.mkdir(parents=True, exist_ok=True)
             if not self.inside(d):
-                raise PathError("attachments/ is a link out of the vault")
+                raise PathError(f"{ATTACHMENTS} is a link out of the vault")
             while (d / name).exists():  # two pastes in the same second
                 i += 1
                 name = f"{base}-{i}{ext}"
             (d / name).write_bytes(data)
-            self.authors.setdefault(f"attachments/{name}", set()).add("owner (web UI)")
-        return f"attachments/{name}"
+            self.authors.setdefault(f"{ATTACHMENTS}{name}", set()).add("owner (web UI)")
+        return f"{ATTACHMENTS}{name}"
 
     def attachment(self, ref: str) -> Path:
         """An image in the vault by path, or by bare file name (Obsidian ![[name.png]]) anywhere in it."""
@@ -844,7 +1106,7 @@ class Vault:
                         if not any(x.startswith(".") for x in p.relative_to(self.root).parts)), None)
             ref = self.rel(hit) if hit else ref
         p = (self.root / ref).resolve()
-        if (not p.is_relative_to(self.root) or p.suffix.lower() not in IMAGE_TYPES or not p.is_file()
+        if (not p.is_relative_to(self.root) or p.suffix.lower() not in (*IMAGE_TYPES, ".pdf") or not p.is_file()
                 or any(x.startswith(".") for x in p.relative_to(self.root).parts)):
             raise FileNotFoundError(ref)
         return p
@@ -942,7 +1204,7 @@ class Vault:
         with self.lock:
             pending = sorted(self.authors.items())
         for path, actors in pending:
-            if not path.endswith(".md") or path.split("/")[0] in self.skip_dirs:
+            if not path.endswith(".md") or self.skipped(path):
                 continue
             p = self.root / path
             status = "deleted" if not p.exists() else "created" if self.content_at("HEAD", path) is None else "edited"
@@ -951,7 +1213,7 @@ class Vault:
                      "actor": a, "subject": "not committed yet"} for a in sorted(actors) if not a.startswith("owner")]
         for c in self._log(f"--since={since}", f"-n{limit}"):
             for status, path in c["files"]:
-                if not path.endswith(".md") or path.split("/")[0] in self.skip_dirs:
+                if not path.endswith(".md") or self.skipped(path):
                     continue
                 for actor in c["actors"].get(path) or [c["author"]]:  # an agent's edit shows even if the owner also edited
                     if not actor.startswith("owner"):
@@ -961,7 +1223,12 @@ class Vault:
         return out
 
     def diff(self, commit: str, rel: str) -> str:
+        """A commit's change to the note; commit "" = changes not committed yet."""
         rel = self.canon(rel)
+        if not commit:  # against the last commit; a note git doesn't track yet shows as all new
+            p = self.root / rel
+            old, new = self.content_at("HEAD", rel) or "", p.read_text() if p.exists() else ""
+            return "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), f"a/{rel}", f"b/{rel}"))
         return self._git("show", "--format=", _commit(commit), "--", rel)
 
     def content_at(self, rev: str, rel: str) -> str | None:
@@ -1047,7 +1314,7 @@ RRF_K = 10  # blend: on 22 real questions, reranker alone 18/22 top-1 but 3 regr
 
 
 def search_all(vaults: list["Vault"], q: str, limit: int = 10, semantic_ratio: float = 0.5, rerank=None,
-               per_note: bool = False, folder: str = "") -> list[dict]:
+               per_note: bool = False, folder: str = "", tag: str = "") -> list[dict]:
     """Federated search: hits from several vaults ranked together by Meilisearch. With `rerank(q, texts) -> scores | None`
     a larger pool is fetched and the reranker's order is blended with Meilisearch's (reciprocal rank fusion).
     per_note: only the best chunk of each note, so one long note can't fill every slot (chat, 22 test questions:
@@ -1055,9 +1322,9 @@ def search_all(vaults: list["Vault"], q: str, limit: int = 10, semantic_ratio: f
     by_name = {v.name: v for v in vaults}
     n = max(limit, RERANK_POOL) if rerank else limit
     try:
-        res = vaults[0].meili.multi_search([v._query(q, semantic_ratio, bool(rerank), per_note, folder) for v in vaults], federation={"limit": n})
+        res = vaults[0].meili.multi_search([v._query(q, semantic_ratio, bool(rerank), per_note, folder, tag) for v in vaults], federation={"limit": n})
     except MeilisearchApiError:  # e.g. embedder still being configured: keyword-only
-        res = vaults[0].meili.multi_search([v._query(q, 0, bool(rerank), per_note, folder) for v in vaults], federation={"limit": n})
+        res = vaults[0].meili.multi_search([v._query(q, 0, bool(rerank), per_note, folder, tag) for v in vaults], federation={"limit": n})
     hits = res["hits"]
     if rerank and len(hits) > 1:
         scores = rerank(q, [f"{h['title']} — {h['heading']}\n{h.get('body', '')}"[:2000] for h in hits])
@@ -1065,7 +1332,8 @@ def search_all(vaults: list["Vault"], q: str, limit: int = 10, semantic_ratio: f
             by_score = {i: r for r, i in enumerate(sorted(range(len(hits)), key=lambda i: -scores[i]))}
             hits = [hits[i] for i in sorted(range(len(hits)), key=lambda i: -(1 / (RRF_K + i) + 1 / (RRF_K + by_score[i])))]
     return [{"side": by_name[h["_federation"]["indexUid"]].side, "path": h["path"], "title": h["title"],
-             "heading": h["heading"], "source": h["source"], "snippet": h["_formatted"].get("body", "")}
+             "heading": h["heading"], "source": h["source"], "snippet": h["_formatted"].get("body", ""),
+             "tags": h.get("tags") or [], "score": round(h.get("_rankingScore") or 0, 3)}
             for h in hits[:limit]]
 
 

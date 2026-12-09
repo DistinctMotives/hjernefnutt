@@ -32,8 +32,10 @@ add the block from the hjernefnutt README ("Connect an agent").
 - Link related notes with `[[note-name]]`. Links resolve by name, so moving a note doesn't break them.
 - Diagrams: use ```` ```mermaid ```` blocks; they render in hjernefnutt and on GitHub.
 - Keep it short and factual. In logs, use dated bullets (`**YYYY-MM-DD:** …`).
-- To edit an existing note: `read_note`, change it, `write_note` with the `base_revision` you read. On a conflict,
-  re-read and merge; never overwrite blindly. Prefer `append_note` for logs and `update_properties` for frontmatter.
+- To change part of a note use `edit_note` (exact old text → new text). To rewrite a whole note: `read_note`, change
+  it, `write_note` with the `base_revision` you read; on a conflict, re-read and merge, never overwrite blindly. Use
+  `append_note` for logs (`heading=` to add under a section) and `update_properties` for frontmatter.
+- Long notes: `read_note` with `outline=True`, then `section=` or `lines=`.
 - Don't delete notes. Use `move_note` to `archive/` instead, and `move_note` for renames (links are rewritten).
 
 ## After significant work

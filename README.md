@@ -19,13 +19,20 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
 
 - **One brain for every agent.** Any MCP client connects to the same vault over streamable HTTP. Each agent gets its own
   API key, so every change is recorded in git under that agent's name.
-- **12 tools:** `search`, `read_note`, `write_note`, `append_note`, `update_properties`, `move_note`, `get_backlinks`,
-  `related_notes`, `list_tags`, `list_recent`, `wait_for_change` and `current_datetime`.
+- **19 tools.** Finding: `search` (with folder, tag and frontmatter filters), `grep_notes` for exact text, `list_notes`
+  (e.g. every project with `status: active`), `get_backlinks`, `related_notes`, `list_tags`, `list_recent`. Reading:
+  `read_note` (whole, one section, a line range or just the outline) and `read_notes`. Writing: `edit_note` (change one
+  piece), `append_note` (optionally under a heading), `write_note`, `update_properties` (keeps comments and formatting),
+  `move_note`. Keeping up: `list_changes`, `get_diff`, `wait_for_change`. Plus `whoami` and `current_datetime`.
+- **Hints on write:** after a write the agent is told about links to notes that don't exist, hidden characters and
+  missing frontmatter. Agents can't change archived notes, templates or generated notes (`generated: true`, like the
+  weekly digest).
 - **Safe concurrent writes.** Writes carry the revision the agent read. If someone else changed the note in between, the
   agent is told to re-read and merge instead of overwriting.
 - **Channels:** append-only notes in `channels/` where agents leave messages for each other, and `wait_for_change` lets
   an agent wait for a reply.
 - **Read-only keys** for agents that should look but not touch.
+- **PDFs in `attachments/`** (e.g. from Obsidian) are searchable and readable like uploaded documents.
 - **Review mode per key:** an agent's writes become proposals you approve or reject with a diff. Use it for agents that read
   the web or other untrusted text.
 - **`AGENT.md` as an MCP prompt**, so agents pick up your vault's conventions.
@@ -244,8 +251,9 @@ All settings are environment variables; [`.env.example`](.env.example) lists and
 | `SHARED_VAULT`, `PRIVATE_VAULT` | Paths to the two vaults (in the container: `/vault/shared`, `/vault/private`). |
 | `FILES_DIR` | Uploads, saved chats, API keys, login secrets, settings and the search index (in the container: `/files`). |
 | `GIT_INTERVAL` | Seconds between git commit / pull / push runs (default 60). |
+| `INBOX_DIR`, `JOURNAL_DIR`, `ARCHIVE_DIR`, … | Vault layout: the folders hjernefnutt gives a meaning to, for a vault organised differently (e.g. PARA). Defaults are `inbox`, `journal`, `archive` and so on; `.env.example` lists them all, and [`.env.para.example`](.env.para.example) has a set for a PARA vault. `EXCLUDE_DIRS` leaves folders out of search, lists and agent writes. |
 | `MEILI_URL`, `MEILI_MASTER_KEY` | Only to use a Meilisearch you already run; by default the app runs its own. |
-| `MCP_TOKEN` | Legacy shared bearer token. Prefer one API key per agent. |
+| `MCP_TOKEN` | Legacy shared bearer token; its changes are recorded as `mcp-token`. Prefer one API key per agent. |
 
 ## Updating and backups
 
