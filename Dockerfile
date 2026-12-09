@@ -1,5 +1,6 @@
 FROM ghcr.io/astral-sh/uv:python3.14-trixie-slim
-RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client tzdata && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client tzdata && rm -rf /var/lib/apt/lists/* \
+ && useradd -u 1000 -U -M -d /tmp -s /usr/sbin/nologin hjernefnutt  # ssh (git push) needs a passwd entry for its uid
 # Bundled Meilisearch (used when MEILI_URL is unset): the official glibc build, pinned and checksum-verified
 ARG TARGETARCH
 ARG MEILI_VERSION=v1.60.0
