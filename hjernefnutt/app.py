@@ -21,6 +21,7 @@ from meilisearch import Client
 from pydantic import BaseModel
 
 from . import chat, clip, digest, mcp_server
+from . import meili as bundled_meili
 from .chats import Chats
 from .auth import ApiKeys, Sessions
 from .vault import IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, link_key, search_all
@@ -39,8 +40,11 @@ RERANK_MODEL = env.get("RERANK_MODEL", "")  # optional reranker on the chat serv
 if len(MCP_TOKEN) < 24 or len(OWNER_PASSWORD) < 12:
     raise SystemExit("MCP_TOKEN must be >= 24 chars and OWNER_PASSWORD >= 12 chars")
 
-meili = Client(env.get("MEILI_URL", "http://meilisearch:7700"), env.get("MEILI_MASTER_KEY"))
 files = Path(env.get("FILES_DIR", "/files"))
+if env.get("MEILI_URL"):  # an external Meilisearch
+    meili = Client(env["MEILI_URL"], env.get("MEILI_MASTER_KEY"))
+else:  # the bundled one (the container image ships it): index, key and embedding model live in files/meili
+    meili = Client(*bundled_meili.start(files / "meili")[:2])
 # side "mcp" = the vault exposed over MCP (index uid stays "shared" so a rename needs no re-embedding)
 prefix = env.get("INDEX_PREFIX", "")  # lets a second instance (e.g. a sandbox) share one Meilisearch
 shared = Vault(prefix + "shared", env.get("SHARED_VAULT", "/vault/shared"), meili, files / "shared", skip_dirs=("templates",), side="mcp")

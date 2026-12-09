@@ -67,7 +67,7 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
                   ┌─ /mcp  (API keys) ──── mcp vault only ──── your AI agents
 hjernefnutt ──────┼─ web UI + /api (password) ── both vaults, chat, uploads
                   ├─ chat ── OpenAI-compatible server you run (llama.cpp, llama-swap, Ollama…)
-                  ├─ Meilisearch: one index per vault
+                  ├─ Meilisearch (bundled): one index per vault
                   └─ git sync per vault (pull / commit / push), separate remotes
 ```
 
@@ -89,7 +89,7 @@ hjernefnutt ──────┼─ web UI + /api (password) ── both vaults
 ### Docker Compose
 
 ```sh
-mkdir -p data/{vault,files,meili,ssh}
+mkdir -p data/{vault,files,ssh}
 ssh-keygen -t ed25519 -N "" -f data/ssh/id_ed25519        # add the .pub as a write deploy key on both repos
 ssh-keyscan github.com > data/ssh/known_hosts
 git clone <shared repo>  data/vault/shared
@@ -99,14 +99,16 @@ cp .env.example .env                                     # then fill it in
 docker compose up -d                                     # pulls ghcr.io/distinctmotives/hjernefnutt
 ```
 
-The image is built for amd64 and arm64 on every release. Use `docker compose up -d --build` to build it from source instead.
+It's a single container: the image bundles Meilisearch, which keeps its index and the embedding model (about 2 GB) in
+`data/files/meili`. The image is built for amd64 and arm64 on every release. Use `docker compose up -d --build` to build it from source instead.
 
 Open `http://<host>:8765`. The first start downloads the embedding model, so semantic search takes a few minutes to
 become ready (keyword search works right away).
 
 ### Without Docker
 
-Needs Python 3.14, [uv](https://docs.astral.sh/uv/), git and a running Meilisearch.
+Needs Python 3.14, [uv](https://docs.astral.sh/uv/), git, and either a running Meilisearch (set `MEILI_URL`) or the
+`meilisearch` binary on your `PATH`.
 
 ```sh
 uv sync
@@ -130,7 +132,7 @@ All settings are environment variables; [`.env.example`](.env.example) lists and
 |---|---|
 | `OWNER_PASSWORD` | Web UI password (12+ characters). Can be changed later in Settings. |
 | `MCP_TOKEN` | Legacy shared bearer token. Prefer one API key per agent. |
-| `MEILI_URL`, `MEILI_MASTER_KEY` | Meilisearch connection. |
+| `MEILI_URL`, `MEILI_MASTER_KEY` | Optional external Meilisearch. Leave empty to use the one bundled in the image (data in `FILES_DIR/meili`). |
 | `SHARED_VAULT`, `PRIVATE_VAULT` | Paths to the two git clones. |
 | `FILES_DIR` | Uploads, saved chats, API keys, login secrets and UI settings. |
 | `CHAT_BASE_URL`, `CHAT_MODEL` | OpenAI-compatible server for the chat, meant for a local model. Leave empty to turn the chat off. |

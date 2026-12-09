@@ -1,10 +1,22 @@
 FROM ghcr.io/astral-sh/uv:python3.14-trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client tzdata && rm -rf /var/lib/apt/lists/*
+# Bundled Meilisearch (used when MEILI_URL is unset): the official glibc build, pinned and checksum-verified
+ARG TARGETARCH
+ARG MEILI_VERSION=v1.60.0
+RUN set -e; case "$TARGETARCH" in \
+      amd64) a=amd64;   sum=6aa190953325972b0b443927c906273db5a8600566c24771664d930765b575c4 ;; \
+      arm64) a=aarch64; sum=262ad9ec1ce5d0b6d80252aab6b154952273eb812174c4fd57908a3049c16c17 ;; \
+      *) echo "unsupported arch $TARGETARCH"; exit 1 ;; esac; \
+    python3 -c "import urllib.request, sys; urllib.request.urlretrieve(sys.argv[1], '/usr/local/bin/meilisearch')" \
+      "https://github.com/meilisearch/meilisearch/releases/download/$MEILI_VERSION/meilisearch-linux-$a"; \
+    echo "$sum  /usr/local/bin/meilisearch" | sha256sum -c -; chmod 755 /usr/local/bin/meilisearch
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY hjernefnutt ./hjernefnutt
 ENV PATH=/app/.venv/bin:$PATH HOME=/tmp \
+    GIT_AUTHOR_NAME=hjernefnutt GIT_AUTHOR_EMAIL=hjernefnutt@localhost \
+    GIT_COMMITTER_NAME=hjernefnutt GIT_COMMITTER_EMAIL=hjernefnutt@localhost \
     GIT_SSH_COMMAND="ssh -i /ssh/id_ed25519 -o UserKnownHostsFile=/ssh/known_hosts -o IdentitiesOnly=yes" \
     GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=* \
     GIT_CONFIG_KEY_1=core.symlinks GIT_CONFIG_VALUE_1=false

@@ -560,3 +560,30 @@ def test_chat_keeps_folder_scope(tmp_path):
     assert c.get("abcdefgh-2")["scope"] is None
     c.save("abcdefgh-3", {"messages": [], "scope": {"side": "../etc", "folder": "x"}})
     assert c.get("abcdefgh-3")["scope"] is None
+
+
+def test_bundled_meili_key_and_recovery(tmp_path):
+    import socket, stat, sys
+    from hjernefnutt import meili as bundled
+    fake = tmp_path / "meilisearch"  # serves /health, unless its database holds a "broken" marker
+    fake.write_text(f"""#!{sys.executable}
+import sys, http.server, pathlib
+args = sys.argv[1:]
+db = pathlib.Path(args[args.index("--db-path") + 1]); host, port = args[args.index("--http-addr") + 1].split(":")
+if (db / "broken").exists(): sys.exit(1)
+db.mkdir(parents=True, exist_ok=True)
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self): self.send_response(200); self.end_headers()
+    def log_message(self, *a): pass
+http.server.HTTPServer((host, int(port)), H).serve_forever()
+""")
+    fake.chmod(0o755)
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); addr = "127.0.0.1:%d" % s.getsockname()[1]; s.close()
+    d = tmp_path / "meili"
+    url, key, stop = bundled.start(d, str(fake), timeout=15, addr=addr)
+    assert url == f"http://{addr}" and len(key) > 30 and stat.S_IMODE((d / "master-key").stat().st_mode) == 0o600
+    stop()
+    (d / "data.ms" / "broken").write_text("from an older version")
+    url2, key2, stop2 = bundled.start(d, str(fake), timeout=15, addr=addr)  # can't open it: moved aside, fresh start
+    assert key2 == key and (d / "data.ms.old" / "broken").exists() and not (d / "data.ms" / "broken").exists()
+    stop2()
