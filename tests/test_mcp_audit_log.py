@@ -8,7 +8,7 @@ from meilisearch import Client
 
 from hjernefnutt import mcp_server
 from hjernefnutt.vault import Vault
-from test_audit_app import app, client  # noqa: F401  (fixtures)
+from test_app import app, client  # noqa: F401  (fixtures)
 
 SECRET = "zebracorn savings plan"
 

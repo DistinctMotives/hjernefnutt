@@ -1,5 +1,5 @@
 """#15: /api/changes takes the same actor filter as MCP list_changes."""
-from test_audit_app import app, client  # noqa: F401 (fixtures)
+from test_app import app, client  # noqa: F401 (fixtures)
 
 
 def test_api_changes_filters_by_actor(app, client):

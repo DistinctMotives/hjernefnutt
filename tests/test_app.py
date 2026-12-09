@@ -1,4 +1,4 @@
-"""Audit fixes in app.py, auth.py and meili.py. The app is imported against throwaway vaults; no Meilisearch needed
+"""app.py, auth.py and meili.py. The app is imported against throwaway vaults; no Meilisearch needed
 (indexing is stubbed, lifespan isn't run)."""
 import base64
 import json
@@ -241,7 +241,7 @@ def test_digest_loop_only_writes_when_automatic(monkeypatch):
 def test_version_and_changelog(client, app):
     import tomllib
     from pathlib import Path
-    want = tomllib.loads((Path(__file__).parent / "pyproject.toml").read_text())["project"]["version"]
+    want = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]["version"]
     r = client.get("/api/changelog").json()
     assert r["version"] == app.VERSION == want and f"## {want} (" in r["markdown"]  # this release has its entry
     assert f'"version": "{want}"' in client.get("/").text

@@ -207,7 +207,7 @@ def test_digest_task_diff(tmp_path):  # Part 4 #8
 
 def test_seed_channel_parses_like_the_ui():  # Part 4 #7
     import importlib.util, pathlib
-    spec = importlib.util.spec_from_file_location("seed", pathlib.Path(__file__).parent / "dev" / "seed.py")
+    spec = importlib.util.spec_from_file_location("seed", pathlib.Path(__file__).parent.parent / "dev" / "seed.py")
     seed = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(seed)
     msg = r"^\*\*(.+?)\*\* · (\d{4}-\d\d-\d\dT[\d:]+(?:[+-][\d:]+|Z)?)[ \t]*$"  # MSG in static/index.html
