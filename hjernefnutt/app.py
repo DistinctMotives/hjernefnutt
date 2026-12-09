@@ -659,7 +659,7 @@ def get_file(side: str, name: str):
 @app.get("/api/status")
 def status():
     return ({s: {"git_error": v.git_error, "semantic": v.semantic, "hidden": len(v.hidden())} for s, v in vaults.items()}
-            | {"chat": bool(CHAT_BASE_URL)})
+            | {"chat": bool(CHAT_BASE_URL), "version": VERSION})  # version: an open page notices an update
 
 
 @app.get("/api/index")

@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.28 (2026-12-09)
+
+- **The web UI notices when the server is unreachable:** a bar says so while it retries every 5 seconds, and your unsaved edits are kept. Once the server answers again, the page reloads its lists and counts and saves what you typed meanwhile.
+- **Reload notice after an update:** when the server comes back as a newer version than the open page, the bar offers a Reload button.
+- **Resizable sidebar:** drag its right edge (220 px up to 60 % of the window) to make room for deep folder trees. The width is remembered, and double-clicking the edge resets it. Every note and folder in the tree shows its full path on hover.
+- **Sidebar sections stand out:** section headers are small spaced capitals, a line divides the mcp and private vaults, and each vault's folders are indented under its name.
+- **Dialogs scroll on desktop:** Settings with many API keys no longer runs off the screen.
+
 ## 0.0.27 (2026-12-09)
 
 **Search**

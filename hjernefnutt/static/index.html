@@ -32,6 +32,11 @@
               color:#fff; font-size:10.5px; line-height:17px; text-align:center; font-weight:600; }
   .ib .dotc:empty { display:none; } .ib .dotc.n { background:var(--mut); } .ib .dotc.bad { background:var(--bad); }
   #hiddenbtn { color:var(--bad); }
+  /* connection bar: the server can't be reached, or it was updated since this page loaded */
+  #connbar { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); z-index:50; display:flex; align-items:center; gap:12px;
+             padding:8px 10px 8px 16px; border-radius:10px; background:var(--side); border:1px solid var(--line); box-shadow:0 4px 18px rgba(0,0,0,.25); }
+  #connbar::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--bad); flex:none; }
+  #connbar.update::before { background:var(--acc); } #connbar[hidden] { display:none; }
 
   /* header */
   header { display:flex; align-items:center; gap:14px; padding:0 14px 0 18px; border-bottom:1px solid var(--line); background:var(--side); min-width:0; }
@@ -56,7 +61,11 @@
   #menubtn, #scrim { display:none; }
 
   /* layout */
-  .app { display:grid; grid-template-columns:300px 1fr; min-height:0; }
+  .app { display:grid; grid-template-columns:var(--sidew, 300px) 1fr; min-height:0; position:relative; }
+  /* drag the sidebar's edge to widen it (deep folder trees); double-click resets it */
+  #sidegrip { position:absolute; top:0; bottom:0; left:calc(var(--sidew, 300px) - 3px); width:7px; cursor:col-resize; z-index:5; touch-action:none; }
+  #sidegrip:hover, body.resizing #sidegrip { background:color-mix(in srgb, var(--acc) 35%, transparent); }
+  body.resizing { cursor:col-resize; user-select:none; }
   aside { background:var(--side); border-right:1px solid var(--line); overflow:auto; min-height:0; }
   .shead { display:flex; align-items:center; padding:12px 12px 12px 18px; border-bottom:1px solid var(--line); }
   .shead strong { font-weight:500; margin-right:auto; }
@@ -90,6 +99,8 @@
   .tree .root svg.lockc { color:var(--c-yellow); } .tree a.cur svg.i { color:var(--acc); }
   .tree .unseen::after { content:""; margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--acc); flex:none; }
   .tree .root > summary { color:var(--fg); font-weight:500; }
+  .tree .root + .root { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }  /* divides the mcp and private vaults */
+  .tree .root > :not(summary) { margin-left:14px; }  /* a vault's folders sit under its name */
   .side-list a { display:block; padding:5px 8px; border-radius:7px; color:var(--fg); text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .side-list a:hover { background:var(--hover); }
   #channels a { display:flex; align-items:center; gap:8px; } #channels .nm { overflow:hidden; text-overflow:ellipsis; }
@@ -258,7 +269,7 @@
   .drop.over { border-color:var(--acc); background:rgb(138 180 248 / .06); color:var(--fg); }
   .drop .choose { display:inline-flex; gap:16px; margin:14px 0 12px; }
   .drop label { display:inline-flex; align-items:center; gap:6px; color:var(--fg); cursor:pointer; }
-  body.dragging .app::after { content:"Drop to upload"; position:fixed; inset:52px 0 0 300px; display:grid; place-items:center; font-size:20px;
+  body.dragging .app::after { content:"Drop to upload"; position:fixed; inset:52px 0 0 var(--sidew, 300px); display:grid; place-items:center; font-size:20px;
      background:rgb(0 0 0 / .35); color:#fff; border:2px dashed var(--acc); pointer-events:none; }
 
   /* chat */
@@ -294,7 +305,7 @@
 
   /* palette + dialogs */
   dialog { border:1px solid var(--line2); border-radius:14px; padding:0; background:var(--panel); color:var(--fg); width:min(820px, 94vw); margin-top:13vh;
-           box-shadow:0 30px 80px rgb(0 0 0 / .55); }
+           box-shadow:0 30px 80px rgb(0 0 0 / .55); max-height:calc(100vh - 13vh - 24px); overflow:auto; }  /* tall content (many API keys) scrolls inside */
   dialog::backdrop { background:rgb(0 0 0 / .55); backdrop-filter:blur(3px); }
   #k-input { width:100%; border:0; border-bottom:1px solid var(--line); background:none; color:var(--fg); padding:18px 22px; font:17px var(--sans); outline:none; }
   #k-list { max-height:58vh; overflow:auto; padding:6px; }
@@ -355,7 +366,7 @@
     #idx { order:5; margin:0; font-size:0; } #idx::before { margin:0 4px; }
     .tools { order:10; width:100%; justify-content:space-between; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; }
     .tools .ib { padding:8px; }
-    .app { grid-template-columns:1fr; }
+    .app { grid-template-columns:1fr; } #sidegrip { display:none; }
     aside { position:fixed; z-index:60; inset:0 auto 0 0; width:min(86vw, 340px); transform:translateX(-102%); transition:transform .2s ease;
             visibility:hidden; transition:transform .2s ease, visibility .2s; }
     body.nav aside { transform:none; visibility:visible; box-shadow:0 0 40px rgb(0 0 0 / .35); }
@@ -415,6 +426,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
 </script>
 </head>
 <body>
+<div id="connbar" role="status" hidden><span id="conntext"></span><button class="btn p" id="connreload" hidden>Reload</button></div>
 <header>
   <button class="ib" id="menubtn" title="Notes and panels" aria-label="Open sidebar" aria-controls="side"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <a class="logo" href="#" id="home" title="Home"><svg class="i" viewBox="0 0 24 24"><path d="M8 3H4v18h4M16 3h4v18h-4"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg><b>hjerne<span>fnutt</span></b></a>
@@ -435,6 +447,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
 </header>
 
 <div class="app">
+  <div id="sidegrip" title="Drag to resize the sidebar; double-click to reset" aria-hidden="true"></div>
   <div id="scrim"></div>
   <aside id="side">
     <div class="side-list" id="inboxbar" hidden><a href="#/inbox"><svg class="i sm" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Inbox <span class="mut" id="inboxn"></span></a></div>
@@ -596,6 +609,20 @@ const store = (() => {
   return new Proxy(data, {set(o, k, v) { o[k] = dirty[k] = String(v); later(); return true; },
                           deleteProperty(o, k) { delete o[k]; dirty[k] = null; later(); return true; }});
 })();
+// sidebar width (desktop): dragged on its edge, kept in the UI preferences
+{
+  const grip = $('#sidegrip'), set = w => document.documentElement.style.setProperty('--sidew', w + 'px');
+  const clamp = w => Math.round(Math.min(Math.max(w, 220), Math.max(320, innerWidth * 0.6)));
+  if (+store.sidew) set(clamp(+store.sidew));
+  grip.onpointerdown = e => {
+    e.preventDefault(); document.body.classList.add('resizing');
+    const move = m => set(clamp(m.clientX));
+    const up = u => { removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+      document.body.classList.remove('resizing'); store.sidew = String(clamp(u.clientX)); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  };
+  grip.ondblclick = () => { document.documentElement.style.removeProperty('--sidew'); store.sidew = ''; };
+}
 // folders the server gives a meaning to (INBOX_DIR, ARCHIVE_DIR, … settings), each as 'name/'
 const DIR = {inbox: 'inbox/', journal: 'journal/', weekly: 'journal/weekly/', archive: 'archive/', channels: 'channels/', projects: 'projects/', attachments: 'attachments/',
   ...parse($('#layout').textContent, {})};
@@ -618,8 +645,31 @@ const MORE = '<span class="more" role="button" title="More actions" aria-label="
 document.addEventListener('click', e => { const m = e.target.closest('.more'); if (!m) return; e.preventDefault(); e.stopPropagation();
   const b = m.getBoundingClientRect(); m.parentElement.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: b.right - 200, clientY: b.bottom + 4})); }, true);
 const sideIcon = s => s === 'private' ? I.lock : I.server;
+// Connection: every request goes through api(), so it notices when the server can't be reached (network error, or a
+// proxy's 502/503/504 while it restarts), says so, checks every 5 s, and resyncs the page once it answers again.
+let offline = false, probeTimer = null, resync = () => {};
+function connBar(msg, update = false) {
+  $('#connbar').hidden = !msg; $('#conntext').textContent = msg || '';
+  $('#connbar').classList.toggle('update', update); $('#connreload').hidden = !update;
+}
+function connDown() {
+  if (offline) return;
+  offline = true; connBar("Can't reach the server. Retrying… (unsaved edits are kept)");
+  probeTimer = setInterval(() => fetch('/api/status', {headers: H}).then(r => { if (r.ok || r.status === 401) connUp(); }).catch(() => {}), 5000);
+}
+function connUp() {
+  if (!offline) return;
+  offline = false; clearInterval(probeTimer); connBar('');
+  resync();  // tree, chats, channels, counts, status (which also compares versions)
+  if (dirty && !conflictText) save();  // a save that failed meanwhile
+}
+$('#connreload').onclick = () => location.reload();
 async function api(url, opt = {}) {
-  const r = await fetch(url, {...opt, headers: {...H, ...(opt.headers || {})}});
+  let r;
+  try { r = await fetch(url, {...opt, headers: {...H, ...(opt.headers || {})}}); }
+  catch (e) { if (e.name !== 'AbortError') connDown(); throw e; }
+  if ([502, 503, 504].includes(r.status)) { connDown(); throw Object.assign(new Error("can't reach the server"), {status: r.status}); }
+  connUp();
   const body = r.headers.get('content-type')?.includes('json') ? await r.json() : {error: await r.text()};
   if (r.status === 401) { location.href = '/login' + location.hash; throw new Error('login required'); }
   if (!r.ok) { const e = new Error(body.error || body.detail || r.status); e.status = r.status; e.body = body; throw e; }
@@ -794,10 +844,10 @@ function treeHtml(side, list) {
   for (const p of list) { let n = root; const parts = p.split('/'); parts.slice(0, -1).forEach(d => n = (n[d + '/'] ??= Object.create(null))); n[parts.at(-1)] = p; }
   const walk = (node, prefix) => Object.keys(node).sort((a, b) => (b.endsWith('/') - a.endsWith('/')) || a.localeCompare(b)).map(k => {
     if (k.endsWith('/')) { const id = prefix + k;
-      return `<details data-dir="${esc(id)}" ${openDirs.has(id) ? 'open' : ''}><summary>${I.chev}${folderIcon(id)}<span class="nm">${esc(k.slice(0, -1))}</span>${MORE}</summary>
+      return `<details data-dir="${esc(id)}" ${openDirs.has(id) ? 'open' : ''}><summary title="${esc(id.slice(0, -1).replace(/^[^/]+\//, ''))}">${I.chev}${folderIcon(id)}<span class="nm">${esc(k.slice(0, -1))}</span>${MORE}</summary>
         <div class="kids">${walk(node[k], id)}</div></details>`; }
     const p = node[k], cls = [current?.side === side && current?.path === p ? 'cur' : '', unseen.has(side + ':' + p) ? 'unseen' : ''].join(' ');
-    return `<a href="#" draggable="${!p.startsWith('files/')}" class="${cls}" data-side="${side}" data-path="${esc(p)}">${p.startsWith('files/') ? I.doc : I.file}<span class="nm">${esc(k.replace(/\.md$/, ''))}</span>${MORE}</a>`;
+    return `<a href="#" draggable="${!p.startsWith('files/')}" class="${cls}" data-side="${side}" data-path="${esc(p)}" title="${esc(p)}">${p.startsWith('files/') ? I.doc : I.file}<span class="nm">${esc(k.replace(/\.md$/, ''))}</span>${MORE}</a>`;
   }).join('');
   return `<details class="root" data-dir="${side}" ${openDirs.has(side) ? 'open' : ''}><summary>${I.chev}${sideIcon(side)}<span>${side}</span>${MORE}</summary>${walk(root, side + '/')}</details>`;
 }
@@ -1044,6 +1094,7 @@ async function save(force = false) {
     if (text() === content) dirty = false;
     setSaved('Saved'); setCrumb(current);
   } catch (e) {
+    if (offline) return setSaved('Not saved yet: offline, saves when reconnected', 'bad');
     if (e.status !== 409) return setSaved('Save failed: ' + e.message, 'bad');
     conflictText = content; setSaved('Conflict', 'bad');
     $('#conflict').hidden = false;
@@ -2118,6 +2169,8 @@ async function status() {
   $('#hiddenbtn').hidden = !$('#hbadge').textContent;  // only there when something needs a look
   const errs = SIDES.filter(k => s[k]?.git_error).map(k => `${k}: git sync failing`);
   if (errs.length) setSaved(errs.join(' · '), 'bad');
+  if (s.version && DIR.version && s.version !== DIR.version)  // the server was updated under this page: reload to get the matching UI
+    connBar(`hjernefnutt was updated to ${s.version}. Reload to use the new version.`, true);
 }
 (async () => {
   await refreshCounts().catch(() => {});
@@ -2127,6 +2180,7 @@ async function status() {
   // notes and chats made elsewhere (another device, an agent) show up within 15 s, and at once when the tab is shown again
   setInterval(() => { if (!document.hidden) { refreshTree().catch(() => {}); loadChats(); loadChannels(); } }, 15000);
   setInterval(() => { status(); refreshCounts(); }, 60000);
+  resync = () => { refreshTree().catch(() => {}); loadChats(); loadChannels(); refreshCounts().catch(() => {}); status().catch(() => {}); pollIndex(); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshCounts().catch(() => {}); refreshTree().catch(() => {}); loadChats(); loadChannels(); } });
   route(true);
   window.addEventListener('popstate', () => route(false));
