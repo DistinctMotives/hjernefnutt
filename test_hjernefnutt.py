@@ -599,3 +599,39 @@ def test_index_progress_from_meili_batches():
     assert Vault._progress(v) == {"percent": 41, "stage": "extracting embeddings", "done": 260, "total": 560}
     v.name = "private"  # a batch for another index isn't ours
     assert Vault._progress(v) is None
+
+
+def test_rename_api_key(tmp_path):
+    from hjernefnutt.auth import ApiKeys
+    ks = ApiKeys(tmp_path / "keys.json", "x" * 30)
+    a, b = ks.create("scout"), ks.create("coder", readonly=True)
+    ks.rename(a["id"], "  laptop   agent ")
+    assert ApiKeys(tmp_path / "keys.json", "x" * 30).check(a["key"]) == "laptop agent"  # same key, new name, persisted
+    ks.rename(a["id"], "Laptop Agent")  # a key may keep (or re-case) its own name
+    assert ks.readonly("coder")
+    for bad in ("coder", "owner", "a/b", ""):  # taken, reserved, odd characters, empty
+        with pytest.raises(ValueError):
+            ks.rename(a["id"], bad)
+    with pytest.raises(FileNotFoundError):
+        ks.rename("nope", "x")
+
+
+def test_plain_folder_becomes_local_git_repo(tmp_path, monkeypatch):
+    """A new user's empty vault folder gets a repo, and commits work without any git identity configured."""
+    import subprocess
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null"); monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for k in ("AUTHOR", "COMMITTER"):
+        for f in ("NAME", "EMAIL"): monkeypatch.delenv(f"GIT_{k}_{f}", raising=False)
+    v = Vault("x", tmp_path / "vault", Client("http://unused"), tmp_path / "f")
+    assert (tmp_path / "vault" / ".git").is_dir()
+    v.index_text = v.unindex = lambda *a, **k: None
+    v.write("n.md", "hello\n", "owner (web UI)"); v.git_sync()
+    assert v.git_error == "" and [h["actor"] for h in v.history("n.md")] == ["owner (web UI)"]
+    assert subprocess.run(["git", "-C", str(tmp_path / "vault"), "remote"], capture_output=True, text=True).stdout == ""
+
+
+def test_empty_legacy_token_matches_nothing(tmp_path):
+    from hjernefnutt.auth import ApiKeys
+    keys = ApiKeys(tmp_path / "k.json", "")
+    assert keys.check("") is None and keys.check("anything") is None
+    assert ApiKeys(tmp_path / "k2.json", "x" * 24).check("x" * 24) == "MCP_TOKEN"

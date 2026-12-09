@@ -6,6 +6,7 @@ rebuilds it from the vaults, so a database Meilisearch can't open after an upgra
 """
 import atexit
 import ctypes
+import functools
 import logging
 import os
 import secrets
@@ -19,13 +20,18 @@ import httpx
 
 log = logging.getLogger("hjernefnutt")
 ADDR = "127.0.0.1:7700"
+SECRETS = ("OWNER_PASSWORD", "MCP_TOKEN")  # never passed on to Meilisearch
+
+
+try:  # resolved here, not in the forked child: loading a library between fork and exec can deadlock
+    _prctl = ctypes.CDLL(None, use_errno=True).prctl
+except (OSError, AttributeError):  # not Linux
+    _prctl = None
 
 
 def _die_with_parent():  # Linux: if the app is killed outright, don't leave Meilisearch running
-    try:
-        ctypes.CDLL("libc.so.6").prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
-    except OSError:
-        pass
+    if _prctl:
+        _prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
 
 
 def _key(data_dir: Path) -> str:
@@ -39,11 +45,13 @@ def _key(data_dir: Path) -> str:
 
 def _launch(binary: str, data_dir: Path, key: str, addr: str) -> subprocess.Popen:
     cmd = [binary, "--db-path", str(data_dir / "data.ms"), "--dump-dir", str(data_dir / "dumps"),
-           "--http-addr", addr, "--master-key", key, "--env", "production", "--no-analytics",
+           "--http-addr", addr, "--env", "production", "--no-analytics",
            "--upgrade-db"]  # a newer Meilisearch upgrades the index in place
-    # HOME: Meilisearch caches the Hugging Face model in ~/.cache, so this keeps it across container updates
-    environ = {**os.environ, "HOME": str(data_dir), "MEILI_LOG_LEVEL": os.environ.get("MEILI_LOG_LEVEL", "WARN")}
-    environ.pop("MEILI_MASTER_KEY", None)
+    # HOME: Meilisearch caches the Hugging Face model in ~/.cache, so this keeps it across container updates.
+    # The key goes in the environment (only this user can read it), not argv (ps shows that to everyone);
+    # the app's own secrets stay out.
+    environ = {k: v for k, v in os.environ.items() if k not in SECRETS} | {
+        "HOME": str(data_dir), "MEILI_LOG_LEVEL": os.environ.get("MEILI_LOG_LEVEL", "WARN"), "MEILI_MASTER_KEY": key}
     return subprocess.Popen(cmd, env=environ, preexec_fn=_die_with_parent)
 
 
@@ -61,6 +69,16 @@ def _healthy(proc: subprocess.Popen, addr: str, timeout: float) -> bool:
     return False
 
 
+def _stop(proc: subprocess.Popen):
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(20)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
 def start(data_dir: Path, binary: str = "meilisearch", timeout: float = 120, addr: str = ADDR):
     """Start the bundled Meilisearch and wait until it answers. Returns (url, master key, stop)."""
     binary = shutil.which(binary) or binary
@@ -71,8 +89,7 @@ def start(data_dir: Path, binary: str = "meilisearch", timeout: float = 120, add
     key = _key(data_dir)
     proc = _launch(binary, data_dir, key, addr)
     if not _healthy(proc, addr, timeout):
-        proc.terminate()
-        proc.wait(10)
+        _stop(proc)
         db = data_dir / "data.ms"
         if not db.exists():
             raise SystemExit("bundled Meilisearch did not start; see its output above")
@@ -82,16 +99,10 @@ def start(data_dir: Path, binary: str = "meilisearch", timeout: float = 120, add
         log.warning("bundled Meilisearch could not open its index; moved it to %s and starting fresh", old)
         proc = _launch(binary, data_dir, key, addr)
         if not _healthy(proc, addr, timeout):
-            proc.terminate()
+            _stop(proc)
             raise SystemExit("bundled Meilisearch did not start; see its output above")
 
-    def stop():
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(20)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+    stop = functools.partial(_stop, proc)
     atexit.register(stop)
     log.info("bundled Meilisearch %s ready, data in %s", addr, data_dir)
     return f"http://{addr}", key, stop

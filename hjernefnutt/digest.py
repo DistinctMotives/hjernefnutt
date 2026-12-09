@@ -36,14 +36,22 @@ def _tasks(v: Vault, since: str, until: str) -> tuple[list, list]:
             if not m or m.group(1).startswith(SKIP):
                 continue
             path = m.group(1)
-            removed = {b.group(1) for l in re.findall(r"^-(?!--)(.*)$", f, re.M) if (b := BULLET.match(l))}
-            for l in re.findall(r"^\+(?!\+\+)(.*)$", f, re.M):
+            minus, plus = re.findall(r"^-(?!--)(.*)$", f, re.M), re.findall(r"^\+(?!\+\+)(.*)$", f, re.M)
+            # lines that were still open: "- [ ] t" or "- t" (re-indenting a "- [x] t" doesn't close it again)
+            removed = {b.group(1) for l in minus if (b := BULLET.match(l)) and not ((x := BOX.match(l)) and x.group(1) != " ")}
+            added = {b.group(1) for l in plus if (b := BULLET.match(l))}
+            new_open = []
+            for l in plus:
                 if b := BOX.match(l):
                     done, text = b.group(1) != " ", b.group(2)
                     if done and text in removed:
                         closed.append((path, text))
                     elif not done and text not in removed:
-                        opened.append((path, text))
+                        new_open.append((path, text))
+            # an open task whose text was edited is one line out and one in: only the net gain counts as opened
+            # ponytail: line diffs only; deleting one task and adding another in the same commit nets to zero
+            edited = sum(1 for l in minus if (x := BOX.match(l)) and x.group(1) == " " and x.group(2) not in added)
+            opened += new_open[min(edited, len(new_open)):]
     return closed, opened
 
 
@@ -57,22 +65,22 @@ def build(v: Vault, monday: date, today: date | None = None) -> str:
         for status, path in c["files"]:
             if not path.endswith(".md") or path.startswith(FOLDER):
                 continue
-            actor = c["actors"].get(path, c["author"])
-            actor = "you" if actor.startswith("owner") else actor
+            actors = ["you" if a.startswith("owner") else a for a in c["actors"].get(path) or [c["author"]]]
             if path.startswith("archive/") and status == "A":
                 archived.add(path)
             elif status == "A" and not path.startswith(SKIP):
-                created.setdefault(path, actor)
+                created.setdefault(path, ", ".join(actors))
             elif status == "D":
                 deleted.add(path)
             elif not path.startswith(SKIP):
-                edited.setdefault(path, {}).setdefault(actor, 0)
-                edited[path][actor] += 1
+                for actor in actors:
+                    edited.setdefault(path, {}).setdefault(actor, 0)
+                    edited[path][actor] += 1
     moved_away = {p for p in deleted if any(a.endswith("/" + p.split("/")[-1]) for a in archived)}
     created = {p: a for p, a in created.items() if p not in deleted}
     edited = {p: a for p, a in edited.items() if p not in created and p not in deleted}
     closed, opened = _tasks(v, since, until)
-    authors = sorted({a for a in created.values()} | {a for e in edited.values() for a in e})
+    authors = sorted({a for c in created.values() for a in c.split(", ")} | {a for e in edited.values() for a in e})
     link = lambda p: f"[[{p.removesuffix('.md')}]]"
     y, w, _ = monday.isocalendar()
     rng = f"{monday:%b %-d} – {end - timedelta(days=1):%b %-d}"
@@ -88,7 +96,7 @@ def build(v: Vault, monday: date, today: date | None = None) -> str:
     if edited:
         top = sorted(edited.items(), key=lambda x: (-sum(x[1].values()), x[0]))
         lines += ["## Updated", *[f"- {link(p)} ({', '.join(f'{a} ×{n}' if n > 1 else a for a, n in e.items())})" for p, e in top[:40]]]
-        lines += [f"- …and {len(top) - 40} more" if len(top) > 40 else "", ""]
+        lines += [f"- …and {len(top) - 40} more"] * (len(top) > 40) + [""]
     if closed:
         lines += ["## Tasks closed", *[f"- [x] {t} ({link(p)})" for p, t in closed], ""]
     if opened:

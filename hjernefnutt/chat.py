@@ -10,7 +10,7 @@ import uuid
 
 import httpx
 
-from .vault import PathError, Vault, _frontmatter, search_all
+from .vault import CHANNELS, ConflictError, PathError, Vault, _frontmatter, search_all
 
 log = logging.getLogger("hjernefnutt")
 
@@ -35,7 +35,7 @@ TOOLS = [
     {"type": "function", "function": {"name": "read_note", "description": "Read a full note or uploaded document (files/<name>).",
         "parameters": {"type": "object", "properties": {"side": {"type": "string", "enum": ["mcp", "private"]},
             "path": {"type": "string"}}, "required": ["side", "path"]}}},
-    {"type": "function", "function": {"name": "write_private", "description": "Create or replace a note in the PRIVATE vault's inbox/ (path inbox/<name>.md).",
+    {"type": "function", "function": {"name": "write_private", "description": "Create a new note in the PRIVATE vault's inbox/ (path inbox/<name>.md). Fails if it exists: use append_private.",
         "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
             "required": ["path", "content"]}}},
     {"type": "function", "function": {"name": "append_private", "description": "Append text to a PRIVATE inbox/ note (created if missing).",
@@ -49,17 +49,35 @@ TOOLS = [
 
 
 # ---------- proposals (stored in the private vault, outbox/) ----------
+def _target(shared: Vault, path: str) -> str:
+    rel = shared.canon(path)
+    if rel.startswith(CHANNELS):
+        raise PathError(f"{rel} is a channel: append-only, it can't be replaced by a proposal")
+    return rel
+
+
 def propose(private: Vault, path: str, content: str, reason: str, shared: Vault) -> str:
-    shared.safe_path(path)  # validate target now
+    target = _target(shared, path)
+    try:
+        base = shared.revision(shared.read(target))
+    except FileNotFoundError:
+        base = ""  # approving then fails if someone creates the note meanwhile
     pid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
-    fm = json.dumps({"target": path, "reason": reason, "created": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    fm = json.dumps({"target": target, "reason": reason, "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "base": base})
     private.write(f"outbox/{pid}.md", f"---\n{fm}\n---\n{content}", "hjernefnutt-chat")
     return pid
 
 
+def _load(private: Vault, pid: str) -> tuple[dict, str]:
+    fm, body = _frontmatter(_proposal_file(private, pid).read_text())
+    if not isinstance(fm.get("target"), str):
+        raise ValueError(f"outbox/{pid}.md is not a proposal (no target)")
+    return fm, body
+
+
 def get_proposal(private: Vault, shared: Vault, pid: str) -> dict:
     """One pending proposal with its diff against the mcp note. FileNotFoundError once approved or rejected."""
-    fm, body = _frontmatter(_proposal_file(private, pid).read_text())
+    fm, body = _load(private, pid)
     try:
         current = shared.read(fm["target"])
     except FileNotFoundError:
@@ -70,17 +88,28 @@ def get_proposal(private: Vault, shared: Vault, pid: str) -> dict:
 
 
 def list_proposals(private: Vault, shared: Vault) -> list[dict]:
-    return [get_proposal(private, shared, p.stem) for p in sorted((private.root / "outbox").glob("*.md"))]
+    out = []
+    for p in sorted((private.root / "outbox").glob("*.md")):
+        try:
+            out.append(get_proposal(private, shared, p.stem))
+        except (ValueError, FileNotFoundError):  # a hand-made or broken file in outbox/ must not hide the rest
+            log.warning("skipping outbox/%s: not a valid proposal", p.name)
+    return out
 
 
 def _proposal_file(private: Vault, pid: str):
+    if not re.fullmatch(r"[\w-]{1,40}", pid):
+        raise PathError("invalid proposal id")
     return private.safe_path(f"outbox/{pid}.md")
 
 
 def approve(private: Vault, shared: Vault, pid: str):
+    """Writes the proposal unless the mcp note changed since it was proposed (ConflictError: reject and propose again)."""
     p = _proposal_file(private, pid)
-    fm, body = _frontmatter(p.read_text())
-    shared.write(fm["target"], body, "hjernefnutt-chat (approved by owner)")
+    fm, body = _load(private, pid)
+    base = fm.get("base")  # proposals from before "base" was recorded: None, no conflict check
+    shared.write(_target(shared, fm["target"]), body, "hjernefnutt-chat (approved by owner)",
+                 base if isinstance(base, str) else None)
     p.unlink()
 
 
@@ -256,12 +285,21 @@ async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str
             new = numbered(search_all(vs, args["query"], 8, 0.5, rr, True, folder))
             return json.dumps(new, ensure_ascii=False), new
         if name == "read_note":
-            return vaults[args["side"]].read(args["path"])[:20000], None
+            side, path = args["side"], args["path"]
+            if scope and not any(s["side"] == side and s["path"] == path for s in sources):  # attached or found: in scope
+                folder = scope[1].strip("/")
+                if side != scope[0] or not vaults[side].canon(path).startswith(f"{folder}/" if folder else ""):
+                    raise PathError(f"this chat is limited to {scope[0]}/{folder}: that note is outside it")
+            return vaults[side].read(path)[:20000], None
         if name in ("write_private", "append_private") and proposed:
             # one place per fact: the small model tends to save a private copy of what it just proposed to mcp
             return "not saved: this turn already proposed the change to mcp, so don't keep a private copy", None
         if name == "write_private":
-            private.write(inbox(args["path"]), args["content"], "hjernefnutt-chat")
+            # create-only: a prompt-injected note must not be able to replace an existing private note
+            try:
+                private.write(inbox(args["path"]), args["content"], "hjernefnutt-chat", base_revision="")
+            except ConflictError:
+                return f"not saved: private/{args['path']} already exists; use append_private to add to it", None
             return f"saved private/{args['path']}", None
         if name == "append_private":
             private.append(inbox(args["path"]), args["text"], "hjernefnutt-chat")
@@ -269,35 +307,44 @@ async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str
         if name == "propose_to_mcp":
             pid = propose(private, args["path"], args["content"], args.get("reason", ""), shared)
             proposed.append({"id": pid, "target": shared.canon(args["path"])})
-            return f"proposal {pid} created; the user sees it right below your answer and approves or rejects it there", None
+            # no id for the model: it could plant a fake approve button for it in its answer
+            return "proposal created; the user sees it right below your answer and approves or rejects it there", None
         return f"unknown tool {name}", None
 
     async with httpx.AsyncClient(base_url=base_url, timeout=httpx.Timeout(300, connect=10)) as client:
         for _ in range(8):  # tool rounds
             content, calls = "", {}
-            async with client.stream("POST", "/chat/completions", json={
-                "model": model, "messages": msgs, "tools": TOOLS, "stream": True,
-                "stream_options": {"include_usage": True}}) as r:
-                if r.status_code != 200:
-                    yield _sse({"type": "error", "message": f"model returned {r.status_code}: {(await r.aread())[:300]!r}"})
-                    return
-                async for line in r.aiter_lines():
-                    if not line.startswith("data: ") or line == "data: [DONE]":
-                        continue
-                    chunk = json.loads(line[6:])
-                    if u := chunk.get("usage"):  # last chunk: how full the context is after this round
-                        yield _sse({"type": "usage", "prompt": u.get("prompt_tokens", 0), "completion": u.get("completion_tokens", 0)})
-                    choices = chunk.get("choices") or [{}]
-                    delta = choices[0].get("delta") or {}
-                    if delta.get("content"):
-                        content += delta["content"]
-                        yield _sse({"type": "token", "text": delta["content"]})
-                    for tc in delta.get("tool_calls") or []:
-                        c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "args": ""})
-                        c["id"] = tc.get("id") or c["id"]
-                        fn = tc.get("function") or {}
-                        c["name"] += fn.get("name") or ""
-                        c["args"] += fn.get("arguments") or ""
+            try:
+                async with client.stream("POST", "/chat/completions", json={
+                    "model": model, "messages": msgs, "tools": TOOLS, "stream": True,
+                    "stream_options": {"include_usage": True}}) as r:
+                    if r.status_code != 200:
+                        yield _sse({"type": "error", "message": f"model returned {r.status_code}: {(await r.aread())[:300]!r}"})
+                        return
+                    async for line in r.aiter_lines():
+                        if not line.startswith("data: ") or line == "data: [DONE]":
+                            continue
+                        chunk = json.loads(line[6:])
+                        if u := chunk.get("usage"):  # last chunk: how full the context is after this round
+                            yield _sse({"type": "usage", "prompt": u.get("prompt_tokens", 0), "completion": u.get("completion_tokens", 0)})
+                        choices = chunk.get("choices") or [{}]
+                        delta = choices[0].get("delta") or {}
+                        if delta.get("content"):
+                            content += delta["content"]
+                            yield _sse({"type": "token", "text": delta["content"]})
+                        for tc in delta.get("tool_calls") or []:
+                            i = tc.get("index")
+                            if i is None:  # some servers omit it: a new id starts a new call, the rest continue the last one
+                                last = calls.get(len(calls) - 1)
+                                i = len(calls) if not last or tc.get("id") and tc["id"] != last["id"] else len(calls) - 1
+                            c = calls.setdefault(i, {"id": "", "name": "", "args": ""})
+                            c["id"] = tc.get("id") or c["id"]
+                            fn = tc.get("function") or {}
+                            c["name"] += fn.get("name") or ""
+                            c["args"] += fn.get("arguments") or ""
+            except (httpx.HTTPError, ValueError, AttributeError) as e:  # model server dropped, timed out or sent garbage
+                yield _sse({"type": "error", "message": f"the model stream failed: {type(e).__name__}: {e}"[:300]})
+                return
             if not calls:
                 yield _sse({"type": "done"})
                 return

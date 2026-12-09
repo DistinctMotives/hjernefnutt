@@ -7,9 +7,25 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .auth import _write_private
 from .vault import Vault
 
 ID = re.compile(r"[a-zA-Z0-9-]{8,64}")
+ROLE = re.compile(r"^(\\*)(\*\*(?:You|Assistant)\*\*$|Sources: )", re.M)  # transcript structure lines; "\" escapes them in a message
+
+
+def _load(p: Path) -> dict | None:
+    """A saved chat, or None if the file is not valid chat JSON (a broken file must not break the chat list)."""
+    try:
+        c = json.loads(p.read_text())
+    except (ValueError, OSError):
+        return None
+    return c if isinstance(c, dict) else None
+
+
+def _sources(x) -> list[dict]:
+    return [{k: s[k] for k in ("n", "side", "path", "title", "heading", "source", "snippet") if k in s}
+            for s in (x if isinstance(x, list) else []) if isinstance(s, dict)][:100]
 
 
 
@@ -31,35 +47,36 @@ class Chats:
     def list(self) -> list[dict]:
         out = []
         for p in self.root.glob("*.json"):
-            c = json.loads(p.read_text())
+            if (c := _load(p)) is None:
+                continue
             out.append({k: c.get(k) for k in ("id", "title", "pinned", "updated", "model")})
-        return sorted(out, key=lambda c: (not c["pinned"], -(c["updated"] or 0)))
+        return sorted(out, key=lambda c: (not c["pinned"], -(c["updated"] if isinstance(c["updated"], int) else 0)))
 
     def get(self, cid: str) -> dict:
         p = self._p(cid)
         if not p.exists():
             raise FileNotFoundError(cid)
-        return json.loads(p.read_text())
+        if (c := _load(p)) is None:
+            raise ValueError(f"saved chat {cid} is damaged")
+        return c
 
     def save(self, cid: str, data: dict) -> dict:
         p = self._p(cid)
         with self.lock:
-            old = json.loads(p.read_text()) if p.exists() else {"id": cid, "created": int(time.time()), "pinned": False}
-            msgs = [{"role": m["role"], "content": str(m.get("content", "")), "sources": m.get("sources") or [],
+            old = (_load(p) if p.exists() else None) or {"id": cid, "created": int(time.time()), "pinned": False}
+            given = data.get("messages", old.get("messages", []))
+            model = data.get("model", old.get("model"))
+            msgs = [{"role": m["role"], "content": str(m.get("content", "")), "sources": _sources(m.get("sources")),
                      "proposals": [{"id": str(x.get("id", ""))[:40], "target": str(x.get("target", ""))[:300],
                                     "status": str(x.get("status") or "")[:20]}
                                    for x in (m.get("proposals") or []) if isinstance(x, dict)][:20]}
-                    for m in data.get("messages", old.get("messages", [])) if m.get("role") in ("user", "assistant")]
+                    for m in (given if isinstance(given, list) else []) if isinstance(m, dict) and m.get("role") in ("user", "assistant")]
             first = next((m["content"] for m in msgs if m["role"] == "user"), "New chat")
             c = {**old, "messages": msgs, "updated": int(time.time()),
-                 "title": (data.get("title") or old.get("title") or " ".join(first.split())[:60]).strip() or "New chat",
-                 "pinned": bool(data.get("pinned", old.get("pinned"))), "model": data.get("model", old.get("model")),
+                 "title": str(data.get("title") or old.get("title") or " ".join(first.split())[:60]).strip()[:200] or "New chat",
+                 "pinned": bool(data.get("pinned", old.get("pinned"))), "model": str(model)[:200] if model else None,
                  "ctx": int(data.get("ctx", old.get("ctx")) or 0), "scope": _scope(data.get("scope", old.get("scope")))}
-            self.root.mkdir(parents=True, exist_ok=True)
-            tmp = p.with_suffix(".tmp")
-            tmp.write_text(json.dumps(c, ensure_ascii=False))
-            tmp.chmod(0o600)
-            tmp.replace(p)
+            _write_private(p, c)  # 0600 before any content is written: a chat can quote private notes
         return {k: c[k] for k in ("id", "title", "pinned", "updated", "model")}
 
     def delete(self, cid: str):
@@ -76,7 +93,7 @@ class Chats:
         lines = ["---", f"created: {day}", "tags: [chat]", f"model: {c.get('model') or 'default'}", "---", "",
                  f"# {c['title']}", ""]
         for m in c["messages"]:
-            lines += [f"**{'You' if m['role'] == 'user' else 'Assistant'}**", "", m["content"].strip(), ""]
+            lines += [f"**{'You' if m['role'] == 'user' else 'Assistant'}**", "", ROLE.sub(r"\\\1\2", m["content"].strip()), ""]
             refs = {}  # one link per note, with the [n] numbers the answer cites it by
             for s in m.get("sources") or []:
                 ref = f"[[{s['path'].removesuffix('.md')}]]" + (" (private)" if s.get("side") == "private" else "")
@@ -91,7 +108,7 @@ class Chats:
         """Reopen an archived transcript (private/chats/*.md) as a saved chat and remove the note. Returns the chat id."""
         if not (path.startswith("chats/") and path.endswith(".md")):
             raise ValueError("only notes in private/chats/ can be reopened as chats")
-        text = private.read(path)
+        text = private.read(path).replace("\r\n", "\n")  # a transcript edited on Windows (CRLF) parses the same
         meta, body = {}, text
         if text.startswith("---\n") and (end := text.find("\n---", 4)) > 0:
             meta = dict(l.split(": ", 1) for l in text[4:end].splitlines() if ": " in l)
@@ -104,8 +121,9 @@ class Chats:
                 chunk = chunk[:src.start()]
                 for p, priv, ns in re.findall(r"\[\[(.+?)\]\]( \(private\))?(?: \[([\d,]*)\])?", src[1]):
                     for n in (ns.split(",") if ns else [""]):
-                        sources.append({"n": int(n) if n else len(sources) + 1, "side": "private" if priv else "mcp", "path": p + ".md"})
-            msgs.append({"role": "user" if role == "You" else "assistant", "content": chunk.strip(), "sources": sources})
+                        sources.append({"n": int(n) if n else len(sources) + 1, "side": "private" if priv else "mcp", "path": p if p.startswith("files/") else p + ".md"})
+            msgs.append({"role": "user" if role == "You" else "assistant", "content": ROLE.sub(lambda m: m[1][1:] + m[2], chunk.strip()),
+                         "sources": sources})
         if not msgs:
             raise ValueError("no conversation found in this note")
         cid = f"{int(time.time()):x}-{abs(hash(path)) % 16**8:08x}"
@@ -113,9 +131,9 @@ class Chats:
             created = int(datetime.fromisoformat(meta.get("created", "")).timestamp())
         except ValueError:
             created = int(time.time())
-        self.root.mkdir(parents=True, exist_ok=True)
         model = meta.get("model")
-        self._p(cid).write_text(json.dumps({"id": cid, "created": created, "pinned": False}))
+        with self.lock:
+            _write_private(self._p(cid), {"id": cid, "created": created, "pinned": False})
         self.save(cid, {"messages": msgs, "title": title, "model": None if model in (None, "default") else model})
         private.delete(path, "owner (web UI)")
         return cid

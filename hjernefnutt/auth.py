@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 SESSION_DAYS = 30
+MAX_PASSWORD = 1024  # longer input is refused before scrypt (CPU/memory)
 
 
 def _scrypt(password: str, salt: bytes) -> bytes:
@@ -59,8 +60,8 @@ class Sessions:
         """Raises PermissionError on a wrong current password, ValueError on a weak new one. Logs out all sessions."""
         if not self.check_login(self.username, current):
             raise PermissionError("current password is wrong")
-        if len(new) < 12:
-            raise ValueError("new password must be at least 12 characters")
+        if not 12 <= len(new) <= MAX_PASSWORD:
+            raise ValueError(f"new password must be 12–{MAX_PASSWORD} characters")
         if not self.path:
             raise ValueError("no password file configured")
         salt = secrets.token_bytes(16)
@@ -71,15 +72,24 @@ class Sessions:
             self.key, self.revoked = secrets.token_bytes(32), {}
             self._save()
 
-    def locked(self) -> bool:
+    def attempt(self, username: str, password: str) -> bool | None:
+        """A login check under the lockout: True/False, or None while locked out (8 failures in 15 min).
+        Each attempt takes its slot before the slow scrypt check, so parallel guesses can't all slip past the counter;
+        a right one gives its slot back. Not cleared on success: a script's Basic-auth call would then reset the lockout."""
         # ponytail: one global counter (single owner); behind a proxy every visitor shares it, so an attacker can
         # delay the owner's login for 15 min but never get in. Per-IP limits if that ever matters.
         now = time.time()
-        self.fails = [t for t in self.fails if now - t < 900]
-        return len(self.fails) >= 8
-
-    def failed(self):
-        self.fails.append(time.time())
+        with self.lock:
+            self.fails = [t for t in self.fails if now - t < 900]
+            if len(self.fails) >= 8:
+                return None
+            self.fails.append(now)
+        ok = len(username) <= MAX_PASSWORD and len(password) <= MAX_PASSWORD and self.check_login(username, password)
+        if ok:
+            with self.lock:
+                if now in self.fails:
+                    self.fails.remove(now)
+        return ok
 
     def _sig(self, exp: int) -> str:
         return hmac.new(self.key, f"{self.username}|{exp}".encode(), hashlib.sha256).hexdigest()
@@ -116,15 +126,20 @@ class ApiKeys:
     def _hash(raw: str) -> str:
         return hashlib.sha256(raw.encode()).hexdigest()
 
-    def create(self, name: str, readonly: bool = False) -> dict:
+    def _name(self, name: str, kid: str = "") -> str:
+        """A valid, unused key name (call with the lock held); kid = the key being renamed, which may keep its own name."""
         name = " ".join(name.split())
         if not 1 <= len(name) <= 40:
             raise ValueError("name must be 1–40 characters")
         if name.lower().startswith(("owner", "hjernefnutt", "mcp_token")) or not re.fullmatch(r"[\w .@-]+", name):
             raise ValueError("name is reserved or has odd characters; use the agent's name, e.g. scout or coder")
+        if any(k["name"].lower() == name.lower() and k["id"] != kid for k in self.keys):
+            raise ValueError(f"a key named {name!r} already exists")
+        return name
+
+    def create(self, name: str, readonly: bool = False) -> dict:
         with self.lock:
-            if any(k["name"].lower() == name.lower() for k in self.keys):
-                raise ValueError(f"a key named {name!r} already exists")
+            name = self._name(name)
             raw = "hf_" + secrets.token_urlsafe(32)
             k = {"id": secrets.token_hex(6), "name": name, "hash": self._hash(raw), "prefix": raw[:7],
                  "created": int(time.time()), "last_used": None, "readonly": bool(readonly)}
@@ -148,28 +163,43 @@ class ApiKeys:
             k["readonly"] = bool(readonly)
             self._save()
 
-    def readonly(self, name: str) -> bool:
-        return any(k["name"] == name and k.get("readonly") for k in self.keys)
+    def rename(self, kid: str, name: str):
+        """New writes are recorded under the new name; earlier commits keep the old one."""
+        with self.lock:
+            k = next((k for k in self.keys if k["id"] == kid), None)
+            if not k:
+                raise FileNotFoundError(kid)
+            k["name"] = self._name(name, kid)
+            self._save()
 
     @staticmethod
     def public(k: dict) -> dict:
         return {x: k.get(x) for x in ("id", "name", "prefix", "created", "last_used")} | {"readonly": bool(k.get("readonly"))}
 
     def list(self) -> list[dict]:
-        return [self.public(k) for k in self.keys]
+        with self.lock:
+            return [self.public(k) for k in self.keys]
+
+    def readonly(self, name: str) -> bool:
+        with self.lock:
+            return any(k["name"] == name and k.get("readonly") for k in self.keys)
+
+    def lookup(self, raw: str) -> tuple[str, bool] | None:
+        """(name, read-only) of the key, ("MCP_TOKEN", False) for the env token, or None. One lookup under the lock,
+        so a rename or read-only switch can't land between finding the key and reading its flag."""
+        if self.env_token and hmac.compare_digest(raw.encode(), self.env_token.encode()):  # unset: no shared token
+            return "MCP_TOKEN", False
+        h = self._hash(raw)
+        with self.lock:
+            for k in self.keys:
+                if hmac.compare_digest(h, k["hash"]):
+                    k["last_used"] = int(time.time())  # exact in memory; written to the file at most every 10 min
+                    if k["last_used"] - (k.get("last_saved") or 0) > 600:
+                        k["last_saved"] = k["last_used"]
+                        self._save()
+                    return k["name"], bool(k.get("readonly"))
+        return None
 
     def check(self, raw: str) -> str | None:
         """Name of the key, "MCP_TOKEN" for the env token, or None."""
-        if hmac.compare_digest(raw.encode(), self.env_token.encode()):
-            return "MCP_TOKEN"
-        h = self._hash(raw)
-        for k in self.keys:
-            if hmac.compare_digest(h, k["hash"]):
-                saved = k.get("last_saved") or 0
-                k["last_used"] = int(time.time())  # exact in memory; written to the file at most every 10 min
-                if k["last_used"] - saved > 600:
-                    with self.lock:
-                        k["last_saved"] = k["last_used"]
-                        self._save()
-                return k["name"]
-        return None
+        return (self.lookup(raw) or (None,))[0]

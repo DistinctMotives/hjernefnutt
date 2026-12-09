@@ -29,20 +29,29 @@ def _no_channel(path: str):
 def _author(author: str) -> str:
     """Agents name themselves, but may not pose as the owner: "owner…" is shown as "you" and hidden from Changes."""
     a = author.strip()
-    if not a or len(a) > 60 or CONTROL.search(a) or a.lower().startswith("owner") or "hjernefnutt-chat" in a.lower():
+    if not a or len(a) > 60 or CONTROL.search(a) or a.lower().startswith(("owner", "hjernefnutt", "mcp_token")) or "hjernefnutt-chat" in a.lower():
         raise ValueError(f"author {author!r} is reserved or empty; use your own name, e.g. coder or scout")
     return a
 
 
-def _who(ctx: Context, author: str) -> str:
+def _who(ctx: Context, author: str, require_key: bool = False) -> str:
     """The API key's name is the author, so agents can't sign as each other. Only the shared legacy MCP_TOKEN
-    (and clients without HTTP, e.g. tests) still name themselves. Every write tool goes through here, so this is
-    also where read-only keys are stopped."""
+    (and in-process callers without HTTP, e.g. tests, unless require_key) still name themselves. Every write tool goes
+    through here, so this is also where read-only keys are stopped. Fails closed: an HTTP request the auth middleware
+    didn't mark (no state.key / state.readonly) may not write."""
     try:
-        state = ctx.request_context.request.state
-        key, readonly = getattr(state, "key", None), getattr(state, "readonly", False)
-    except (ValueError, AttributeError):
+        request = ctx.request_context.request
+    except ValueError:  # the SDK's "outside of a request"
+        request = None
+    if request is None:
+        if require_key:
+            raise PermissionError("no authenticated API key for this call")
         key, readonly = None, False
+    else:
+        state = request.state
+        key, readonly = getattr(state, "key", None), getattr(state, "readonly", None)
+        if not key or not isinstance(readonly, bool):
+            raise PermissionError("no authenticated API key for this call")
     if readonly:
         raise PermissionError(f"the API key {key!r} is read-only: search and read only. Ask the owner if this note should change.")
     return key if key and key != "MCP_TOKEN" else _author(author)
@@ -75,8 +84,10 @@ def _expose(fn):
     return run
 
 
-def build(shared: Vault, rerank=None) -> MCPServer:
-    """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank)."""
+def build(shared: Vault, rerank=None, require_key: bool = False) -> MCPServer:
+    """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank).
+    require_key: every write must come through the HTTP auth middleware (the app sets it; in-process tests don't)."""
+    who = functools.partial(_who, require_key=require_key)
     mcp = MCPServer("hjernefnutt", instructions=RULES)
     ro = ToolAnnotations(readOnlyHint=True)
     tool = lambda **kw: lambda fn: mcp.tool(**kw)(_expose(fn))  # noqa: E731
@@ -108,7 +119,8 @@ def build(shared: Vault, rerank=None) -> MCPServer:
         if p.exists() and base_revision is None:
             raise ValueError(f"{path} already exists. Call read_note('{path}') first, merge your change into its "
                              "content, and pass its revision as base_revision.")
-        shared.write(path, content, _who(ctx, author), base_revision)
+        # "" = create-only, checked under the vault lock: two agents creating the same note can't overwrite each other
+        shared.write(path, content, who(ctx, author), "" if base_revision is None else base_revision)
         return f"saved {path} (revision {shared.revision(content)})"
 
     @tool()
@@ -118,9 +130,8 @@ def build(shared: Vault, rerank=None) -> MCPServer:
         In channels/<name>.md each append becomes a message headed with your author name and the time."""
         path = shared.canon(path)
         if path.startswith(CHANNELS):
-            return f"posted to {path} (revision {shared.post(path, text, _who(ctx, author))})"
-        shared.append(path, text, _who(ctx, author))
-        return f"appended to {path} (revision {shared.revision(shared.read(path))})"
+            return f"posted to {path} (revision {shared.post(path, text, who(ctx, author))})"
+        return f"appended to {path} (revision {shared.append(path, text, who(ctx, author))})"
 
     @tool()
     def update_properties(path: str, ctx: Context, author: str = "", set: dict | None = None, unset: list[str] | None = None,
@@ -128,7 +139,7 @@ def build(shared: Vault, rerank=None) -> MCPServer:
         """Set or remove frontmatter keys (e.g. tags, status) without rewriting the note body."""
         path = shared.canon(path)
         _no_channel(path)
-        shared.update_properties(path, set or {}, unset or [], _who(ctx, author), base_revision)
+        shared.update_properties(path, set or {}, unset or [], who(ctx, author), base_revision)
         return f"updated properties of {path}"
 
     @tool()
@@ -137,7 +148,7 @@ def build(shared: Vault, rerank=None) -> MCPServer:
         [[links]] to it in other notes are updated. Fails if new_path exists. Use this instead of deleting."""
         path, new_path = shared.canon(path), shared.canon(new_path)
         _no_channel(path); _no_channel(new_path)
-        changed = shared.move(path, new_path, _who(ctx, author))
+        changed = shared.move(path, new_path, who(ctx, author))
         return {"moved": f"{path} → {new_path}", "links_updated_in": changed}
 
     @tool(annotations=ro)
@@ -148,7 +159,7 @@ def build(shared: Vault, rerank=None) -> MCPServer:
     @tool(annotations=ro)
     def related_notes(path: str, limit: int = 8) -> list[dict]:
         """Notes semantically similar to this note (good for finding where new knowledge belongs or what to link)."""
-        return shared.related(path, min(limit, 30))
+        return shared.related(path, max(1, min(limit, 30)))
 
     @tool(annotations=ro)
     def list_tags() -> list[dict]:
@@ -158,7 +169,7 @@ def build(shared: Vault, rerank=None) -> MCPServer:
     @tool(annotations=ro)
     def list_recent(n: int = 20) -> list[dict]:
         """List the most recently modified notes."""
-        return shared.recent(min(n, 100))
+        return shared.recent(max(1, min(n, 100)))
 
     @tool(annotations=ro)
     async def wait_for_change(path: str, revision: str, timeout: int = 45) -> dict:

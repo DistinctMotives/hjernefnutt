@@ -1,9 +1,11 @@
 """One Markdown vault: files on disk + its own Meilisearch index + git sync."""
 import asyncio
+import glob
 import hashlib
 import logging
 import re
 import subprocess
+import tempfile
 import threading
 import time
 from collections import Counter
@@ -89,14 +91,15 @@ def _blocks(md: str) -> list[str]:
 
 
 def _frontmatter(text: str) -> tuple[dict, str]:
-    if text.startswith("---\n"):
-        end = text.find("\n---", 4)
+    if text.startswith(("---\n", "---\r\n")):  # CRLF too: notes edited on Windows
+        start = text.index("\n") + 1
+        end = text.find("\n---", start)
         if end != -1:
             try:
-                fm = yaml.load(text[4:end], Loader=_NoAliases) or {}
+                fm = yaml.load(text[start:end], Loader=_NoAliases) or {}
             except yaml.YAMLError:
                 fm = {}
-            return (fm if isinstance(fm, dict) else {}), text[end + 4 :].lstrip("\n")
+            return (fm if isinstance(fm, dict) else {}), text[end + 4 :].lstrip("\r\n")
     return {}, text
 
 
@@ -141,15 +144,29 @@ class Vault:
         self.meili = meili
         self.index = meili.index(name)
         self.skip_dirs = skip_dirs  # not indexed (e.g. private outbox/)
-        self.lock = threading.RLock()  # one writer: file writes + git
+        self.lock = threading.RLock()  # one writer: file writes + local git
+        self.sync_lock = threading.Lock()  # one git_sync at a time (fetch/push run outside self.lock)
         self.hashes: dict[str, str] = {}
         self.authors: dict[str, set[str]] = {}  # path -> actors since last commit
         self.git_error = ""
+        self.stopping = threading.Event()  # set on shutdown
         self.semantic = True
         self.last_task: int | None = None
         self.settings_task: int | None = None
-        if (self.root / ".git").exists():  # pulled symlinks become plain files: a link can't point out of the vault
-            subprocess.run(["git", "-C", str(self.root), "config", "core.symlinks", "false"], capture_output=True)
+        if not (self.root / ".git").exists():  # a plain folder becomes a local-only repo: history, Changes and undo work
+            self._init_git()
+        subprocess.run(["git", "-C", str(self.root), "config", "core.symlinks", "false"], capture_output=True)  # no links out
+
+    def _init_git(self):
+        self.root.mkdir(parents=True, exist_ok=True)
+        try:
+            self._git("init", "-q", "-b", "main")
+            if not subprocess.run(["git", "-C", str(self.root), "config", "user.email"], capture_output=True).stdout.strip():
+                self._git("config", "user.name", "hjernefnutt")  # commits need an identity; a global one wins if set
+                self._git("config", "user.email", "hjernefnutt@localhost")
+            log.info("%s: %s was not a git repository; initialised one (add a remote to sync it)", self.name, self.root)
+        except (OSError, subprocess.CalledProcessError) as e:
+            log.warning("%s: could not initialise git in %s (%s); no history for this vault", self.name, self.root, e)
 
     # ---------- paths ----------
     def safe_path(self, rel: str) -> Path:
@@ -193,7 +210,10 @@ class Vault:
         }).task_uid
 
     def check_embedder(self):
-        done = self.meili.wait_for_task(self.settings_task, timeout_in_ms=24 * 3600_000, interval_in_ms=2000)
+        """Wait for the embedder setup (the model download can take minutes); gives up quietly on shutdown."""
+        while (done := self.meili.get_task(self.settings_task)).status in ("enqueued", "processing"):
+            if self.stopping.wait(2):
+                return
         if done.status != "succeeded":
             log.warning("%s: embedder setup failed (%s); keyword search only", self.name, done.error)
             self.semantic = False
@@ -260,8 +280,19 @@ class Vault:
         self._replace([path], [])
         self.hashes.pop(path, None)
 
+    def _sync_one(self, rel: str, p: Path):
+        with self.lock:
+            if p.exists():
+                self.index_text(rel, p.read_text(errors="replace"))
+            else:
+                self.unindex(rel)
+
     def reindex(self):
-        """Sync the index with disk in one batch: only changed notes are re-embedded."""
+        """Sync the index with disk in one batch: only changed notes and documents are re-embedded."""
+        with self.lock:
+            self._reindex()
+
+    def _reindex(self):
         self.hashes = {}
         offset = 0
         while True:
@@ -280,25 +311,30 @@ class Vault:
             if new is not None:
                 changed.append(rel)
                 docs += new
-        gone = [p for p in self.hashes if p not in on_disk and not p.startswith("files/")]
+        for f in self.list_files():  # uploaded documents: their extracted text sidecars
+            side = self.files_dir / (f["name"] + ".txt")
+            if side.is_file():
+                on_disk.add(f["path"])
+                if (new := self._chunks(f["path"], side.read_text(errors="replace"), "file")) is not None:
+                    changed.append(f["path"])
+                    docs += new
+        gone = [p for p in self.hashes if p not in on_disk]
         for p in gone:
             self.hashes.pop(p)
         self._replace(changed + gone, docs)
         log.info("%s: reindex queued %d changed, %d removed notes", self.name, len(changed), len(gone))
 
     async def watch(self):
-        from watchfiles import awatch, Change
+        from watchfiles import awatch
         async for changes in awatch(self.root, watch_filter=lambda c, p: p.endswith(".md") and "/.git/" not in p):
             for change, p in changes:
                 p = Path(p)
                 try:
                     rel = self.rel(p)
-                    if rel.split("/")[0] in self.skip_dirs or (p.exists() and not self.inside(p)):
+                    if (rel.split("/")[0] in self.skip_dirs or any(x.startswith(".") for x in Path(rel).parts)
+                            or (p.exists() and not self.inside(p))):
                         continue
-                    if change == Change.deleted or not p.exists():
-                        await asyncio.to_thread(self.unindex, rel)
-                    else:
-                        await asyncio.to_thread(self.index_text, rel, p.read_text(errors="replace"))
+                    await asyncio.to_thread(self._sync_one, rel, p)
                 except Exception:
                     log.exception("%s: reindex of %s failed", self.name, p)
 
@@ -347,16 +383,19 @@ class Vault:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(content)
             self.authors.setdefault(rel, set()).add(author)
-        if rel.split("/")[0] not in self.skip_dirs:
-            self.index_text(rel, content)
+            if rel.split("/")[0] not in self.skip_dirs:  # under the lock: index updates queue in write order
+                self.index_text(rel, content)
 
-    def append(self, rel: str, text: str, author: str):
+    def append(self, rel: str, text: str, author: str) -> str:
+        """Returns the note's new revision (taken under the lock, so a concurrent write can't slip in)."""
         p = self.safe_path(rel)
         rel = self.rel(p)
         with self.lock:  # serialise concurrent appends
             old = p.read_text() if p.exists() else ""
             sep = "" if not old or old.endswith("\n") else "\n"
-            self.write(rel, old + sep + text.rstrip("\n") + "\n", author)
+            new = old + sep + text.rstrip("\n") + "\n"
+            self.write(rel, new, author)
+            return self.revision(new)
 
     def post(self, rel: str, text: str, author: str) -> str:
         """Append one message to a channel note, headed with author and time. Returns the new revision."""
@@ -365,12 +404,11 @@ class Vault:
             raise PathError(f"{rel} is not a channel ({CHANNELS}<name>.md)")
         if not text.strip():
             raise PathError("empty message")
-        author = re.sub(r"[*\r\n`\[\]]", "", author).strip()[:60] or "unknown"
+        author = re.sub(r"[*\r\n  `\[\]]", "", author).strip()[:60] or "unknown"
+        text = re.sub(r"\r\n?|[  ]", "\n", text)  # the UI's JS `^` also starts a line after these
         text = MSG_HEADER.sub(lambda m: m.group(1) + "\\" + m.group(2), text)  # "\**x** ·" renders as text, never parses as a header
         stamp = datetime.now().astimezone().isoformat(timespec="seconds")
-        with self.lock:
-            self.append(rel, f"\n**{author}** · {stamp}\n\n{text.strip()}\n", author)
-            return self.revision(self.safe_path(rel).read_text())
+        return self.append(rel, f"\n**{author}** · {stamp}\n\n{text.strip()}\n", author)
 
     async def wait_for_change(self, rel: str, revision: str, timeout: float = 45, gone=None) -> dict:
         """Wait until the note's revision differs from `revision`, or timeout (max 50 s), or `gone()` (client left).
@@ -380,7 +418,7 @@ class Vault:
         deadline = time.monotonic() + max(1, min(timeout, 50))
         while True:
             try:
-                content = self.read(rel)
+                content = await asyncio.to_thread(self.read, rel)  # off the event loop: a slow disk mustn't stall every request
             except FileNotFoundError:
                 content = None
             rev = self.revision(content)
@@ -409,7 +447,7 @@ class Vault:
         with self.lock:
             p.unlink()
             self.authors.setdefault(rel, set()).add(author)
-        self.unindex(rel)
+            self.unindex(rel)
 
     def move(self, rel: str, new_rel: str, author: str, update_links: bool = True) -> list[str]:
         """Rename/move a note inside this vault. Rewrites [[links]] to it; returns the notes whose links changed."""
@@ -428,9 +466,9 @@ class Vault:
                 self.authors.setdefault(r, set()).add(author)
             changed = self._rewrite_links(rel, new_rel, author) if update_links else []
             self._prune_dirs(src.parent)
-        self.unindex(rel)
-        if new_rel.split("/")[0] not in self.skip_dirs:
-            self.index_text(new_rel, dst.read_text())
+            self.unindex(rel)
+            if new_rel.split("/")[0] not in self.skip_dirs:
+                self.index_text(new_rel, dst.read_text())
         return changed
 
     def archive_path(self, rel: str) -> str:
@@ -454,10 +492,11 @@ class Vault:
             have, lines = " ".join(b.split()), {" ".join(l.split()) for l in b.splitlines()}
             new = []  # a near-copy only adds what's new: whole blocks, and lines of a paragraph, that `into` already has are left out
             for blk in _blocks(body):
-                if blk.lstrip().startswith("```"):
+                if blk.lstrip().startswith(("```", "|")):  # code and tables only make sense whole
                     keep = blk if " ".join(blk.split()) not in have else ""
-                else:
-                    keep = "\n".join(l for l in blk.splitlines() if " ".join(l.split()) not in lines)
+                else:  # headings and lines without words ("---", "- ") are structure, not repeated content
+                    keep = "\n".join(l for l in blk.splitlines()
+                                     if " ".join(l.split()) not in lines or l.lstrip().startswith("#") or not re.search(r"\w", l))
                 if keep.strip():
                     new.append(keep)
             if new:
@@ -470,30 +509,44 @@ class Vault:
             self._rewrite_links(src, dst, author, ignore=arch)
         return arch
 
+    def _dir(self, d: str) -> str:
+        """Canonical folder path ("a/./b/" -> "a/b"); same rules as note paths."""
+        return self.canon(d.strip("/") + "/x.md")[:-5] if d.strip("/") else ""
+
     def move_folder(self, old_dir: str, new_dir: str, author: str) -> list[str]:
-        """Move every note under old_dir/ to new_dir/ (links follow). Refuses if any target exists."""
-        old_dir, new_dir = old_dir.strip("/"), new_dir.strip("/")
+        """Move every note under old_dir/ to new_dir/ (links follow), and the other files there (images). Refuses if any target exists."""
+        old_dir, new_dir = self._dir(old_dir), self._dir(new_dir)
         if not old_dir or not new_dir or new_dir == old_dir or new_dir.startswith(old_dir + "/"):
             raise PathError("invalid folder move")
-        moves = [(r, new_dir + r[len(old_dir):]) for r in (self.rel(p) for p in self.notes()) if r.startswith(old_dir + "/")]
-        if not moves:
-            raise FileNotFoundError(old_dir + "/")
-        for _, new in moves:
-            if self.safe_path(new).exists():
-                raise ConflictError(new, "", f"{new} already exists")
-        changed = set()
-        with self.lock:
+        with self.lock:  # checks and moves in one go: no write can land in between
+            src = self.root / old_dir
+            files = [p for p in (src.rglob("*") if src.is_dir() else []) if p.is_file() and self.inside(p)
+                     and not any(x.startswith(".") for x in p.relative_to(self.root).parts)]
+            moves = [(r, new_dir + r[len(old_dir):]) for r in (self.rel(p) for p in files)]
+            if not any(r.endswith(".md") for r, _ in moves):
+                raise FileNotFoundError(old_dir + "/")
+            for _, new in moves:
+                if (self.root / new).exists():
+                    raise ConflictError(new, "", f"{new} already exists")
+            changed = set()
             for old, new in moves:
-                changed |= set(self.move(old, new, author))
+                if old.endswith(".md"):
+                    changed |= set(self.move(old, new, author))
+                else:  # ponytail: path-style links to these files aren't rewritten; ![[name.png]] resolves by name anyway
+                    (self.root / new).parent.mkdir(parents=True, exist_ok=True)
+                    (self.root / old).rename(self.root / new)
+                    for r in (old, new):
+                        self.authors.setdefault(r, set()).add(author)
+                    self._prune_dirs((self.root / old).parent)
         return sorted(changed)
 
     def delete_folder(self, dir_: str, author: str) -> int:
         """Delete every note under dir_/ (owner only; one commit keeps it all recoverable from git). Returns the count."""
-        d = dir_.strip("/")
-        rels = [self.rel(p) for p in self.notes() if d and self.rel(p).startswith(d + "/")]
-        if not rels:
-            raise FileNotFoundError(d + "/")
+        d = self._dir(dir_)
         with self.lock:
+            rels = [self.rel(p) for p in self.notes() if d and self.rel(p).startswith(d + "/")]
+            if not rels:
+                raise FileNotFoundError(d + "/")
             for r in rels:
                 self.delete(r, author)
             for r in sorted(rels, key=lambda r: -r.count("/")):  # deepest first, so nested empty folders go too
@@ -536,14 +589,19 @@ class Vault:
 
     # ---------- links, tags, related ----------
     # ponytail: links and tags are computed by scanning every note per request (fine for a few thousand notes)
-    def backlinks(self, rel: str) -> list[dict]:
-        key = Path(rel).stem.lower()
+    def backlinks(self, rel: str, same_vault: bool = True) -> list[dict]:
+        """Lines linking to note `rel`. same_vault=False: `rel` is in another vault, so a note here at the same path counts."""
+        rel = self.canon(rel)
+        key = link_key(rel)
         out = []
         for p in self.notes():
-            if self.rel(p) == rel:
+            if same_vault and self.rel(p) == rel:
                 continue
+            fence = False
             for i, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
-                if any(link_key(t) == key for t in WIKILINK.findall(line)):
+                if line.lstrip().startswith("```"):
+                    fence = not fence
+                if not fence and any(link_key(t) == key for t in WIKILINK.findall(re.sub(r"`[^`\n]*`", "", line))):
                     out.append({"side": self.side, "path": self.rel(p), "line": i, "context": line.strip()[:200]})
         return out
 
@@ -586,6 +644,7 @@ class Vault:
         """Semantically similar notes (Meilisearch /similar on the note's first chunk)."""
         if not self.semantic:
             return []
+        rel = rel if rel.startswith("files/") else self.canon(rel)  # documents have neighbours too
         try:
             res = self.index.get_similar_documents({
                 "id": hashlib.sha1(f"{rel}#0".encode()).hexdigest()[:20], "embedder": "default",
@@ -637,8 +696,11 @@ class Vault:
         no_status = [r for r, t in texts.items() if r.startswith("projects/") and "status" not in _frontmatter(t)[0]]
         cutoff = datetime.now().astimezone().timestamp() - stale_days * 86400
         dates = self.last_commit_dates()
+        since = datetime.fromtimestamp(cutoff).date().isoformat()
         stale = sorted(({"path": r, "date": d} for r, d in dates.items()
-                        if r in texts and not r.startswith(skip) and datetime.fromisoformat(d).timestamp() < cutoff),
+                        if r in texts and not r.startswith(skip) and datetime.fromisoformat(d).timestamp() < cutoff
+                        # "keep" sets reviewed: today; it counts at once, not only after the next commit
+                        and str(_frontmatter(texts[r])[0].get("reviewed") or "")[:10] < since),
                        key=lambda x: x["date"])
         # notes that add little: near-empty ones, and ones mostly repeating another ("keep" sets reviewed: to silence them)
         live = {r: t for r, t in texts.items() if "/" in r and not r.startswith(skip + ("inbox/",)) and not r.endswith("-moc.md")
@@ -740,12 +802,16 @@ class Vault:
         if len(data) > 15 * 1024 * 1024:
             raise PathError("image is larger than 15 MB")
         stem = re.sub(r"[^\w-]+", "-", Path(filename).stem).strip("-")[:40] or "image"
-        name = f"{datetime.now():%Y%m%d-%H%M%S}-{stem}{ext}"
+        base, i = f"{datetime.now():%Y%m%d-%H%M%S}-{stem}", 1
+        name = base + ext
         d = self.root / "attachments"
         with self.lock:
             d.mkdir(exist_ok=True)
             if not self.inside(d):
                 raise PathError("attachments/ is a link out of the vault")
+            while (d / name).exists():  # two pastes in the same second
+                i += 1
+                name = f"{base}-{i}{ext}"
             (d / name).write_bytes(data)
             self.authors.setdefault(f"attachments/{name}", set()).add("owner (web UI)")
         return f"attachments/{name}"
@@ -753,7 +819,8 @@ class Vault:
     def attachment(self, ref: str) -> Path:
         """An image in the vault by path, or by bare file name (Obsidian ![[name.png]]) anywhere in it."""
         if "/" not in ref:
-            hit = next((p for p in self.root.rglob(ref) if not any(x.startswith(".") for x in p.relative_to(self.root).parts)), None)
+            hit = next((p for p in self.root.rglob(glob.escape(ref))  # a name, not a pattern: "*.png", "shot[1].png"
+                        if not any(x.startswith(".") for x in p.relative_to(self.root).parts)), None)
             ref = self.rel(hit) if hit else ref
         p = (self.root / ref).resolve()
         if (not p.is_relative_to(self.root) or p.suffix.lower() not in IMAGE_TYPES or not p.is_file()
@@ -763,19 +830,24 @@ class Vault:
 
     # ---------- documents ----------
     def add_file(self, filename: str, data: bytes) -> str:
-        from markitdown import MarkItDown, MarkItDownException
+        from markitdown import MarkItDown
         name = Path(filename).name
         if not name or name.startswith("."):
             raise PathError("invalid filename")
         self.files_dir.mkdir(parents=True, exist_ok=True)
-        dest = self.files_dir / name
+        dest, side = self.files_dir / name, self.files_dir / (name + ".txt")
+        # "x.txt" next to "x" is x's extracted text: refuse names that would be taken for one, or hide one
+        if (name.endswith(".txt") and (self.files_dir / name[:-4]).is_file()) or (side.is_file() and not dest.is_file()):
+            raise PathError(f"{name} clashes with another document's name; rename it")
+        with tempfile.TemporaryDirectory() as tmp:  # convert a copy: a failed re-upload leaves the old document intact
+            t = Path(tmp) / name
+            t.write_bytes(data)
+            try:
+                text = MarkItDown().convert(str(t)).text_content
+            except Exception:  # MarkItDownException, but also zip, xml and value errors from a broken file
+                raise PathError(f"can't read {name}: supported are PDF, Word, PowerPoint, Excel, HTML and text files") from None
         dest.write_bytes(data)
-        try:
-            text = MarkItDown().convert(str(dest)).text_content
-        except MarkItDownException:
-            dest.unlink()
-            raise PathError(f"can't read {name}: supported are PDF, Word, PowerPoint, Excel, HTML and text files") from None
-        (self.files_dir / (name + ".txt")).write_text(text)
+        side.write_text(text)
         self.index_text(f"files/{name}", text, source="file")
         return f"files/{name}"
 
@@ -805,11 +877,12 @@ class Vault:
 
     # ---------- git: sync, history, changes, undo ----------
     def _git(self, *a: str) -> str:
-        return subprocess.run(["git", "-C", str(self.root), *a], check=True,
+        # quotePath off: git prints "bøker.md" as is, not quoted with octal escapes
+        return subprocess.run(["git", "-C", str(self.root), "-c", "core.quotePath=false", *a], check=True,
                               capture_output=True, text=True, timeout=120).stdout
 
     def _log(self, *a: str) -> list[dict]:
-        """Commits as {commit, date, author, subject, actors{path: actor}, files[(status, path)]}."""
+        """Commits as {commit, date, author, subject, actors{path: [actor, ...]}, files[(status, path)]}."""
         if not (self.root / ".git").exists():
             return []
         try:
@@ -817,18 +890,23 @@ class Vault:
         except subprocess.CalledProcessError:
             return []  # e.g. no commits yet
         commits = []
-        for rec in out.split("\x1e")[1:]:
-            h, date, author, body, files = rec.split("\x1f")
-            actors = dict(m.groups() for m in re.finditer(r"^Changed-by: (.+?)\t(.+)$", body, re.M))
+        # a record starts at \x1e + hash + \x1f, so a message containing \x1e or \x1f can't break the parse
+        for rec in re.split(r"\x1e(?=[0-9a-f]{40,64}\x1f)", out)[1:]:
+            h, date, rest = rec.split("\x1f", 2)
+            author, rest = rest.split("\x1f", 1)
+            body, files = rest.rsplit("\x1f", 1)
+            actors = {}  # several actors can edit one path between two commits: keep them all
+            for m in re.finditer(r"^Changed-by: (.+?)\t(.+)$", body, re.M):
+                actors.setdefault(m.group(1), []).append(m.group(2))
             commits.append({"commit": h, "date": date, "author": author, "subject": body.split("\n")[0],
                             "actors": actors,
                             "files": [tuple(l.split("\t", 1)) for l in files.strip().splitlines() if "\t" in l]})
         return commits
 
     def history(self, rel: str, limit: int = 50) -> list[dict]:
-        self.safe_path(rel)
+        rel = self.canon(rel)
         return [{"commit": c["commit"], "date": c["date"], "subject": c["subject"],
-                 "actor": c["actors"].get(rel, c["author"])}
+                 "actor": ", ".join(c["actors"].get(rel) or [c["author"]])}
                 for c in self._log(f"-n{limit}", "--", rel)]
 
     def changes(self, since: str, limit: int = 300) -> list[dict]:
@@ -836,16 +914,17 @@ class Vault:
         out = []
         for c in self._log(f"--since={since}", f"-n{limit}"):
             for status, path in c["files"]:
-                actor = c["actors"].get(path, c["author"])
-                if not path.endswith(".md") or path.split("/")[0] in self.skip_dirs or actor.startswith("owner"):
+                if not path.endswith(".md") or path.split("/")[0] in self.skip_dirs:
                     continue
-                out.append({"side": self.side, "commit": c["commit"], "date": c["date"], "path": path,
-                            "status": {"A": "created", "D": "deleted"}.get(status, "edited"),
-                            "actor": actor, "subject": c["subject"]})
+                for actor in c["actors"].get(path) or [c["author"]]:  # an agent's edit shows even if the owner also edited
+                    if not actor.startswith("owner"):
+                        out.append({"side": self.side, "commit": c["commit"], "date": c["date"], "path": path,
+                                    "status": {"A": "created", "D": "deleted"}.get(status, "edited"),
+                                    "actor": actor, "subject": c["subject"]})
         return out
 
     def diff(self, commit: str, rel: str) -> str:
-        self.safe_path(rel)
+        rel = self.canon(rel)
         return self._git("show", "--format=", _commit(commit), "--", rel)
 
     def content_at(self, rev: str, rel: str) -> str | None:
@@ -855,12 +934,13 @@ class Vault:
             return None  # file did not exist in that revision
 
     def version(self, commit: str, rel: str) -> str | None:
-        self.safe_path(rel)
+        rel = self.canon(rel)
         return self.content_at(_commit(commit), rel)
 
     def undo(self, commit: str, rel: str, author: str):
         """Revert one edit, but only if nothing changed the note afterwards."""
         commit = _commit(commit)
+        rel = self.canon(rel)
         p = self.safe_path(rel)
         with self.lock:
             after, before = self.content_at(commit, rel), self.content_at(f"{commit}^", rel)
@@ -874,25 +954,44 @@ class Vault:
                 self.write(rel, before, author)
 
     def restore(self, commit: str, rel: str, author: str):
+        rel = self.canon(rel)
         content = self.content_at(_commit(commit), rel)
         if content is None:
             raise FileNotFoundError(f"{rel} does not exist in {commit[:8]}")
         self.write(rel, content, author)
 
+    def _commit_all(self):
+        self._git("add", "-A")
+        if subprocess.run(["git", "-C", str(self.root), "diff", "--cached", "--quiet"]).returncode:
+            trailers = "\n".join(f"Changed-by: {path}\t{a}"
+                                  for path, actors in sorted(self.authors.items()) for a in sorted(actors))
+            self._git("commit", "-q", "-m", f"hjernefnutt: {time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n\n{trailers}")
+            self.authors.clear()
+
+    def _rebasing(self) -> bool:
+        return any((self.root / ".git" / d).exists() for d in ("rebase-merge", "rebase-apply"))
+
     def git_sync(self):
         if not (self.root / ".git").exists():
             return
-        with self.lock:
+        with self.sync_lock:  # one sync at a time; self.lock only around local steps, so writes don't wait on the network
             try:
-                self._git("add", "-A")
-                if subprocess.run(["git", "-C", str(self.root), "diff", "--cached", "--quiet"]).returncode:
-                    trailers = "\n".join(f"Changed-by: {path}\t{a}"
-                                          for path, actors in sorted(self.authors.items()) for a in sorted(actors))
-                    self._git("commit", "-q", "-m", f"hjernefnutt: {time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n\n{trailers}")
-                    self.authors.clear()
+                with self.lock:
+                    if self._rebasing():  # e.g. left by hand or an older version: committing now would commit conflict markers
+                        raise subprocess.CalledProcessError(1, "git", stderr="a rebase is in progress in the vault; "
+                                                            "finish it or run `git rebase --abort` there")
+                    self._commit_all()
                 if self._git("remote").strip():  # no remote = local-only vault, commit only
-                    # ponytail: rebase conflicts are not auto-resolved; shown in UI until fixed by hand
-                    self._git("pull", "--rebase", "--autostash", "-q")
+                    self._git("fetch", "-q")
+                    with self.lock:  # rewrites the working tree: no note writes meanwhile
+                        self._commit_all()  # what was written during the fetch: the rebase starts from a clean tree
+                        try:
+                            self._git("rebase", "-q", "--autostash")  # onto the branch's upstream, like pull --rebase
+                        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                            # a conflict: go back to exactly what was there (our commits and files) and say so in the UI
+                            if self._rebasing():
+                                subprocess.run(["git", "-C", str(self.root), "rebase", "--abort"], capture_output=True, timeout=120)
+                            raise
                     self._git("push", "-q")
                 self.git_error = ""
             except subprocess.CalledProcessError as e:

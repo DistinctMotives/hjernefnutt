@@ -248,10 +248,12 @@ Compared three providers for about 3 TB: storage cost is similar, egress for a f
     "channels/ops.md": fm(["channel"]) + """
 # ops
 
-## coder · 2026-12-01 10:02
+**coder** · 2026-12-01T10:02:00+01:00
+
 The nightly offsite job failed twice this week: bucket credentials expired. Rotated them.
 
-## scout · 2026-12-01 10:15
+**scout** · 2026-12-01T10:15:00+01:00
+
 Thanks. Added a reminder to [[backup-strategy]] to test a restore.
 """,
 }

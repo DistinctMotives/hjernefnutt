@@ -1,11 +1,9 @@
-# hjernefnutt with Docker Compose. Setup:
-#   mkdir -p ./data/{vault,files,ssh}
-#   ssh-keygen -t ed25519 -N "" -f ./data/ssh/id_ed25519   # add .pub as a deploy key (write) on BOTH repos
-#   ssh-keyscan github.com > ./data/ssh/known_hosts          # + your private repo's host
-#   git clone <brain repo>   ./data/vault/shared
-#   git clone <private repo> ./data/vault/private
-#   chown -R 1000:1000 ./data ; cp .env.example .env ; edit .env
-#   docker compose up -d                → http://<host>:8765 (UI), http://<host>:8765/mcp (MCP)
+# hjernefnutt with Docker Compose. Quick start (see the README for git remotes and reaching it from outside):
+#   mkdir -p ./data/vault/shared ./data/vault/private ./data/files ./data/ssh
+#   sudo chown -R 1000:1000 ./data ; cp .env.example .env ; set OWNER_PASSWORD in .env
+#   docker compose up -d                → http://<host>:8765 (UI, user "owner"), http://<host>:8765/mcp (MCP)
+# Empty vault folders become local git repos. To sync with a remote, git clone into ./data/vault/shared instead and put
+# an SSH deploy key (write access) plus known_hosts in ./data/ssh.
 # Chat needs llama.cpp started with --jinja (tool calling).
 # Search: the image bundles Meilisearch; its index, key and embedding model (bge-m3, ~2 GB, downloaded on first
 # start) live in ./data/files/meili. Set MEILI_URL (+ MEILI_MASTER_KEY) in .env to use an external one instead.
@@ -15,6 +13,8 @@ services:
     build: .
     restart: unless-stopped
     user: "1000:1000"
+    cap_drop: [ALL]            # needs no privileges: git, ssh and the bundled Meilisearch all run as uid 1000
+    security_opt: [no-new-privileges:true]
     ports:
       - "8765:8765"            # behind an HTTPS reverse proxy on this host, use "127.0.0.1:8765:8765" instead
     env_file: .env

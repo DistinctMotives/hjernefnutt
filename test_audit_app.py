@@ -1,0 +1,199 @@
+"""Audit fixes in app.py, auth.py and meili.py. The app is imported against throwaway vaults; no Meilisearch needed
+(indexing is stubbed, lifespan isn't run)."""
+import base64
+import json
+import os
+import stat
+import subprocess
+import threading
+
+import pytest
+
+PW = "correct horse battery"
+
+
+@pytest.fixture(scope="module")
+def app(tmp_path_factory):
+    d = tmp_path_factory.mktemp("app")
+    env = {"OWNER_PASSWORD": PW, "MCP_TOKEN": "", "MEILI_URL": "http://127.0.0.1:1", "FILES_DIR": str(d / "files"),
+           "SHARED_VAULT": str(d / "shared"), "PRIVATE_VAULT": str(d / "private"), "INDEX_PREFIX": "audit-test-",
+           "CHAT_BASE_URL": ""}
+    old = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        from hjernefnutt import app as a
+    finally:
+        for k, v in old.items():
+            os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
+    for v in a.vaults.values():
+        v.index_text = v.unindex = lambda *x, **k: None
+    return a
+
+
+@pytest.fixture
+def client(app):
+    from fastapi.testclient import TestClient
+    c = TestClient(app.app, headers={"X-Hjernefnutt": "1"})
+    assert c.post("/login", data={"username": "owner", "password": PW}, follow_redirects=False).status_code == 303
+    return c
+
+
+def test_login_attempts_are_counted_before_the_check():
+    from hjernefnutt.auth import Sessions
+    s = Sessions("me", PW)
+    assert s.attempt("me", PW) is True and s.fails == []  # a right password gives its slot back
+    res, start = [], threading.Barrier(20)
+
+    def guess():
+        start.wait()
+        res.append(s.attempt("me", "wrong guess"))
+    ts = [threading.Thread(target=guess) for _ in range(20)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert res.count(False) == 8 and res.count(None) == 12  # parallel guesses can't slip past the limit
+    assert s.attempt("me", PW) is None  # locked, even for the right password
+
+
+def test_overlong_password_is_refused_without_scrypt(monkeypatch):
+    from hjernefnutt import auth
+    s = auth.Sessions("me", PW)
+    monkeypatch.setattr(auth, "_scrypt", lambda *a: pytest.fail("scrypt ran"))
+    s.stored = {"salt": "00", "hash": "00"}
+    assert s.attempt("me", "x" * 5000) is False
+    with pytest.raises(ValueError):
+        s.stored = None
+        s.change_password(PW, "y" * 5000)
+
+
+def test_key_lookup_returns_name_and_readonly_together(tmp_path):
+    from hjernefnutt.auth import ApiKeys
+    ks = ApiKeys(tmp_path / "k.json", "")
+    k = ks.create("reader", readonly=True)
+    assert ks.lookup(k["key"]) == ("reader", True) and ks.lookup("nope") is None and ks.lookup("") is None
+    ks.set_readonly(k["id"], False)
+    assert ks.lookup(k["key"]) == ("reader", False)
+    assert ApiKeys(tmp_path / "k2.json", "t" * 24).lookup("t" * 24) == ("MCP_TOKEN", False)
+
+
+def test_meili_key_not_in_argv_and_app_secrets_not_inherited(tmp_path, monkeypatch):
+    from hjernefnutt import meili
+    seen = {}
+    monkeypatch.setattr(meili.subprocess, "Popen", lambda cmd, env, **kw: seen.update(cmd=cmd, env=env))
+    monkeypatch.setenv("OWNER_PASSWORD", "secret-password")
+    monkeypatch.setenv("MCP_TOKEN", "secret-token")
+    meili._launch("meilisearch", tmp_path, "the-key", "127.0.0.1:1")
+    assert "the-key" not in seen["cmd"] and "--master-key" not in seen["cmd"]
+    assert seen["env"]["MEILI_MASTER_KEY"] == "the-key"
+    assert "OWNER_PASSWORD" not in seen["env"] and "MCP_TOKEN" not in seen["env"]
+
+
+def test_meili_stop_kills_when_terminate_times_out():
+    from hjernefnutt import meili
+    calls = []
+
+    class Proc:
+        def poll(self): return None
+        def terminate(self): calls.append("term")
+        def kill(self): calls.append("kill")
+
+        def wait(self, timeout=None):
+            if timeout:
+                raise subprocess.TimeoutExpired("meilisearch", timeout)
+            calls.append("reaped")
+    meili._stop(Proc())
+    assert calls == ["term", "kill", "reaped"]
+
+
+def test_keys_listing_counts_writes(app, client):
+    app.shared.write("a.md", "x", "scout")
+    app.shared.git_sync()
+    app.shared.write("b.md", "y", "scout")  # not yet committed
+    app.keys.create("scout")
+    assert next(k for k in client.get("/api/keys").json() if k["name"] == "scout")["writes_7d"] == 2
+
+
+def test_mcp_needs_a_key(app, client):
+    r = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                  "params": {"name": "write_note", "arguments": {"path": "x.md", "content": "x"}}})
+    assert r.status_code == 401 and not app.shared.safe_path("x.md").exists()
+
+
+def test_secure_cookie_from_first_forwarded_proto(app):
+    from fastapi.testclient import TestClient
+    r = TestClient(app.app).post("/login", data={"username": "owner", "password": PW}, follow_redirects=False,
+                                 headers={"X-Forwarded-Proto": "https, http"})
+    assert "secure" in r.headers["set-cookie"].lower()
+
+
+def test_prefs_private_and_survive_corruption(app, client):
+    assert client.patch("/api/prefs", json={"a": "1"}).status_code == 200
+    assert stat.S_IMODE(app.PREFS.stat().st_mode) == 0o600
+    app.PREFS.write_text("{broken")
+    assert client.get("/").status_code == 200 and client.get("/login").status_code == 200
+    assert client.patch("/api/prefs", json={"b": "2"}).status_code == 200 and json.loads(app.PREFS.read_text()) == {"b": "2"}
+
+
+def test_query_params_are_clamped(app, client):
+    assert app._clamp(float("nan"), 0.0, 1.0) == 0.0 and app._clamp(-5, 1, 100) == 1 and app._clamp(7.0, 0.0, 1.0) == 1.0
+    for i in range(3):
+        app.private.write(f"r{i}.md", "x", "t")
+    assert len(client.get("/api/recent?n=-1").json()) == 1
+
+
+def test_document_mtime_uses_its_own_name(app, client):
+    fd = app.private.files_dir
+    fd.mkdir(parents=True, exist_ok=True)
+    (fd / "doc.pdf").write_bytes(b"%PDF")
+    (fd / "doc.pdf.txt").write_text("extracted")
+    r = client.get("/api/note/private/files/nowhere/../doc.pdf").json()
+    assert r["content"] == "extracted" and r["mtime"] == int((fd / "doc.pdf").stat().st_mtime)
+
+
+def test_document_cannot_be_moved_across_vaults(app, client):
+    fd = app.private.files_dir
+    fd.mkdir(parents=True, exist_ok=True)
+    (fd / "report.md").write_bytes(b"doc")
+    (fd / "report.md.txt").write_text("extracted")
+    r = client.post("/api/move", json={"side": "private", "path": "files/report.md", "new_side": "mcp", "new_path": "files/report.md"})
+    assert r.status_code == 404 and not app.shared.safe_path("files/report.md").exists() and (fd / "report.md").exists()
+
+
+def test_proposal_actions_validate_the_id(client):
+    for act in ("approve", "reject"):
+        assert client.post(f"/api/proposals/a.b/{act}").status_code == 400
+
+
+def test_chat_payload_is_validated(client):
+    for body in ({"messages": [{"content": "hi"}]}, {"messages": [{"role": "system", "content": "x"}]},
+                 {"messages": [], "attach": [{"side": "mcp", "path": 3}]}, {"messages": [], "scope": "x"}):
+        assert client.post("/api/chat", json=body).status_code == 422
+
+
+def test_inbox_apply_validates_then_moves(app, client):
+    v = app.private
+    v.write("inbox/idea.md", "an idea", "t")
+    v.write("topics/known.md", "k", "t")
+    ref = {"side": "private", "path": "inbox/idea.md"}
+    for bad in ({"folder": "", "name": "idea"}, {"folder": "topics", "name": "idea", "links": ["secret-private-name"]},
+                {"folder": "topics", "name": "idea", "tags": ["bad tag!"]}):
+        assert client.post("/api/inbox/apply", json=ref | bad).status_code == 400
+    assert v.read("inbox/idea.md") == "an idea"  # nothing half-done
+    r = client.post("/api/inbox/apply", json=ref | {"folder": "topics/", "name": "Idea", "tags": ["#x"], "links": ["known"]})
+    assert r.json() == {"path": "topics/idea.md"}
+    text = v.read("topics/idea.md")
+    assert "x" in text and "[[known]]" in text and not v.safe_path("inbox/idea.md").exists()
+
+
+def test_link_mention_keeps_dotted_names(app, client):
+    app.shared.write("glm-5.3-notes.md", "n", "t")
+    app.shared.write("m.md", "about glm-5.3-notes here", "t")
+    r = client.post("/api/link-mention", json={"side": "mcp", "path": "m.md", "line": 1, "term": "glm-5.3-notes",
+                                               "target_side": "mcp", "target": "glm-5.3-notes"})
+    assert r.status_code == 200 and "[[glm-5.3-notes]]" in app.shared.read("m.md")
+
+
+def test_basic_auth_still_works(app):
+    from fastapi.testclient import TestClient
+    h = {"Authorization": "Basic " + base64.b64encode(f"owner:{PW}".encode()).decode()}
+    assert TestClient(app.app).get("/api/tree", headers=h).status_code == 200
+    assert app.sessions.fails == []

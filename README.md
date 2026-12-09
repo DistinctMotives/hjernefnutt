@@ -46,7 +46,7 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
   chat that only searches there. Any chat can be limited to a folder from the picker next to the model.
 - **Plus:** backlinks, unlinked mentions, related notes, table view of a folder's frontmatter, a link graph, open tasks
   across both vaults, a daily journal, weekly digests, a web clipper bookmarklet, pinned notes, folder colors, light and
-  dark themes, and a mobile layout.
+  dark themes, and a mobile layout you can install as an app on your phone.
 
 ## Screenshots
 
@@ -84,45 +84,127 @@ hjernefnutt ──────┼─ web UI + /api (password) ── both vaults
   embed a private one, and the page loads no images from other sites (the clipper saves a page's images into the vault).
 - **Uploads, saved chats, API keys, login secrets and settings** live outside both vaults and outside git.
 
+## What you need
+
+- **A machine to run it on**, with Docker (or Python 3.14 and git). It's a single container, amd64 or arm64.
+- **About 3 GB of disk** for the search index and its multilingual embedding model (downloaded on first start), plus
+  your notes.
+- **Optional: a local LLM server** with an OpenAI-compatible API (llama.cpp, llama-swap, Ollama…) for the chat. Without
+  one, everything except the chat works.
+- **Optional: git remotes** for the vaults, e.g. a GitHub repo for the mcp vault. Without them, each vault is a local git
+  repository: you still get history, Changes and undo.
+- **Something in front of it** if you want to reach it from outside your home network. See
+  [Reaching it from outside](#reaching-it-from-outside).
+
 ## Quick start
 
-### Docker Compose
+### Try it in two minutes
 
 ```sh
-mkdir -p data/{vault,files,ssh}
-ssh-keygen -t ed25519 -N "" -f data/ssh/id_ed25519        # add the .pub as a write deploy key on both repos
-ssh-keyscan github.com > data/ssh/known_hosts
-git clone <shared repo>  data/vault/shared
-git clone <private repo> data/vault/private
-sudo chown -R 1000:1000 data
-cp .env.example .env                                     # then fill it in
-docker compose up -d                                     # pulls ghcr.io/distinctmotives/hjernefnutt
+mkdir -p data/vault/shared data/vault/private data/files data/ssh
+sudo chown -R 1000:1000 data                      # the container runs as uid 1000
+cp .env.example .env                              # set OWNER_PASSWORD (12+ characters), and CHAT_BASE_URL if you have an LLM server
+docker compose up -d                              # pulls ghcr.io/distinctmotives/hjernefnutt
 ```
 
-It's a single container: the image bundles Meilisearch, which keeps its index and the embedding model (about 2 GB) in
-`data/files/meili`. The image is built for amd64 and arm64 on every release. Use `docker compose up -d --build` to build it from source instead.
+Open `http://<host>:8765` and log in as **`owner`** (or whatever you set in `OWNER_USERNAME`) with your
+`OWNER_PASSWORD`. You can change the password later in Settings.
 
-Open `http://<host>:8765`. The first start downloads the embedding model, so semantic search takes a few minutes to
-become ready (keyword search works right away).
+Empty vault folders become local git repositories on first start. Keyword search works right away; semantic search
+becomes ready once the embedding model has downloaded (the status pill in the header shows the progress).
+
+Then copy [`docs/AGENT.md`](docs/AGENT.md) into the mcp vault as `AGENT.md` and adapt it: it's the first thing agents
+are told to read, and it tells them how you want the vault organised.
+
+### With git remotes
+
+To sync a vault with a remote (and so keep an offsite copy), clone the repo into the vault folder instead of starting
+empty, and give the container an SSH key that can push to it:
+
+```sh
+mkdir -p data/ssh
+ssh-keygen -t ed25519 -N "" -f data/ssh/id_ed25519      # add the .pub as a deploy key with write access
+ssh-keyscan github.com > data/ssh/known_hosts
+git clone git@github.com:you/brain.git data/vault/shared
+sudo chown -R 1000:1000 data
+```
+
+hjernefnutt commits changes, pulls and pushes every minute (`GIT_INTERVAL`). You can do the same for the private vault
+with a separate, private repo, or leave it local-only. Never put the private vault in a public repo.
 
 ### Without Docker
 
-Needs Python 3.14, [uv](https://docs.astral.sh/uv/), git, and either a running Meilisearch (set `MEILI_URL`) or the
-`meilisearch` binary on your `PATH`.
+Needs Python 3.14, [uv](https://docs.astral.sh/uv/), git, and the `meilisearch` binary on your `PATH` (or an existing
+Meilisearch: set `MEILI_URL` and `MEILI_MASTER_KEY`).
 
 ```sh
 uv sync
-uv run --env-file .env uvicorn hjernefnutt.app:app --host 0.0.0.0 --port 8765
+uv run --env-file .env uvicorn hjernefnutt.app:app --host 127.0.0.1 --port 8765
 ```
 
-### Connect an agent
+## Connect an agent
 
-Create a key in **Settings → API keys** (one per agent), then point your MCP client at:
+Create a key in **Settings → API keys**, one per agent, so each agent's changes are recorded under its own name. Keys can
+be read-only, renamed and revoked there. Then point the MCP client at:
 
 ```
 URL:     http://<host>:8765/mcp      (streamable HTTP)
 Header:  Authorization: Bearer <key>
 ```
+
+For Claude Code:
+
+```sh
+claude mcp add --transport http -s user hjernefnutt http://<host>:8765/mcp \
+  --header "Authorization: Bearer <key>"
+```
+
+The agent gets hjernefnutt's conventions when it connects and is told to read `AGENT.md` before writing.
+
+## Reaching it from outside
+
+> **Don't expose hjernefnutt directly to the internet.** It has a login and API keys, but it's a personal tool, not
+> hardened for public exposure: put something in front of it that authenticates first, and keep port 8765 off your
+> router's port forwards.
+
+Two setups that work well:
+
+**Tailscale (private network, simplest).** Only your own devices can reach it. Install Tailscale on the host and on
+the devices that need access, publish the port on the host only (`"127.0.0.1:8765:8765"` in `compose.yml`), then:
+
+```sh
+tailscale serve --bg 8765        # https://<host>.<tailnet>.ts.net, valid certificate, tailnet only
+```
+
+Agents on machines in your tailnet use `https://<host>.<tailnet>.ts.net/mcp`. Agents running in the cloud can't reach
+it this way.
+
+**Pangolin (public URL behind single sign-on).** A self-hosted tunnel with SSO, useful when you want a normal URL on your
+own domain:
+
+1. Add a resource for hjernefnutt: method HTTP, target `<container or host>:8765`, with SSO on for the whole resource.
+2. For each agent, create a share link (access token) for that resource. Agents send it as two extra headers, next to
+   their hjernefnutt key:
+
+   ```sh
+   claude mcp add --transport http -s user hjernefnutt https://brain.example.com/mcp \
+     --header "P-Access-Token-Id: <token id>" \
+     --header "P-Access-Token: <token>" \
+     --header "Authorization: Bearer <hjernefnutt key>"
+   ```
+
+   An agent then needs both a valid Pangolin token and a hjernefnutt key; you log in through SSO as usual. (Check the
+   share-link dialog in your Pangolin version for the exact header names.)
+3. If installing the app on your phone doesn't offer an icon, add an "Always allow" rule for `/pwa/*`: it only holds
+   the app name and icons.
+
+Other reverse proxies (Caddy, Traefik, nginx) work too: pass `X-Forwarded-Proto` so login cookies are marked secure,
+and don't use the `Authorization` header for the proxy's own authentication, because hjernefnutt needs it for API keys.
+
+### On your phone
+
+The web UI has a mobile layout and can be installed as an app: in Chrome on Android, open the menu and choose **Install
+app** (or **Add to home screen**). It opens in its own window without the browser bar.
 
 ## Configuration
 
@@ -130,21 +212,41 @@ All settings are environment variables; [`.env.example`](.env.example) lists and
 
 | Variable | What it does |
 |---|---|
-| `OWNER_PASSWORD` | Web UI password (12+ characters). Can be changed later in Settings. |
-| `MCP_TOKEN` | Legacy shared bearer token. Prefer one API key per agent. |
-| `MEILI_URL`, `MEILI_MASTER_KEY` | Optional external Meilisearch. Leave empty to use the one bundled in the image (data in `FILES_DIR/meili`). |
-| `SHARED_VAULT`, `PRIVATE_VAULT` | Paths to the two git clones. |
-| `FILES_DIR` | Uploads, saved chats, API keys, login secrets and UI settings. |
+| `OWNER_USERNAME`, `OWNER_PASSWORD` | Web UI login (username defaults to `owner`; password 12+ characters). The password can be changed later in Settings. |
 | `CHAT_BASE_URL`, `CHAT_MODEL` | OpenAI-compatible server for the chat, meant for a local model. Leave empty to turn the chat off. |
 | `RERANK_MODEL` | Optional reranker on the same server (`/rerank`, e.g. bge-reranker-v2-m3) for better chat sources. Empty = off. |
 | `TZ` | Time zone for dates the app writes, e.g. `Europe/Berlin`. Containers default to UTC. |
+| `SHARED_VAULT`, `PRIVATE_VAULT` | Paths to the two vaults (in the container: `/vault/shared`, `/vault/private`). |
+| `FILES_DIR` | Uploads, saved chats, API keys, login secrets, settings and the search index (in the container: `/files`). |
 | `GIT_INTERVAL` | Seconds between git commit / pull / push runs (default 60). |
+| `MEILI_URL`, `MEILI_MASTER_KEY` | Only to use a Meilisearch you already run; by default the app runs its own. |
+| `MCP_TOKEN` | Legacy shared bearer token. Prefer one API key per agent. |
+
+## Updating and backups
+
+**Updating:** `docker compose pull && docker compose up -d`. On Unraid and similar, use the normal container update. The
+search index is kept across updates (and upgraded in place when Meilisearch changes), so a restart takes seconds.
+Releases and their notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
+
+**Backups:** the notes are plain Markdown in git, so a vault with a remote is already copied off the machine on every
+sync. What isn't in git lives in `FILES_DIR`:
+
+- `chats/`: saved chats
+- `shared/` and `private/`: uploaded documents
+- `api-keys.json` (hashed keys), `owner-password.json`, `session-secret.json`, `prefs.json`
+- `meili/`: the search index and embedding model. No need to back this up: it's rebuilt from the vaults.
+
+Back up the vault folders (especially a local-only private vault) and `FILES_DIR` without `meili/`.
 
 ## Development
 
 ```sh
-uv run pytest -q test_hjernefnutt.py     # needs MEILI_URL and MEILI_MASTER_KEY for the search tests
+uv run python dev/seed.py             # a made-up brain (both vaults) in ~/.local/share/hjernefnutt-dev
+uv run pytest -q                      # needs MEILI_URL and MEILI_MASTER_KEY for the search tests
 ```
+
+Point `SHARED_VAULT`, `PRIVATE_VAULT` and `FILES_DIR` in your `.env` at the seeded folders to develop against fake notes
+that exercise every feature (inbox items, a proposal, broken links, duplicates…) instead of your real ones.
 
 The front end is a single `hjernefnutt/static/index.html` with no build step. Third-party libraries are bundled into
 `hjernefnutt/static/vendor/` by `vendor-build/` (`npm ci && npm run build`); the output is committed so the app needs

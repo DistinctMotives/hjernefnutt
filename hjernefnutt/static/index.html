@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hjernefnutt</title>
+<link rel="manifest" href="/pwa/manifest.webmanifest" crossorigin="use-credentials"><meta name="theme-color" content="#1b1b1d">
+<link rel="icon" href="/pwa/icon-192.png"><link rel="apple-touch-icon" href="/pwa/icon-192.png">
 <script src="/vendor/marked.min.js"></script>
 <script src="/vendor/purify.min.js"></script>
 <script src="/vendor/highlight.min.js"></script>
@@ -167,7 +169,8 @@
   .new { color:var(--mut); font-size:13px; }
   .cbody { padding:6px 0 18px 48px; }
   .edit { display:flex; align-items:center; gap:14px; padding:9px 12px; border-bottom:1px solid var(--line); }
-  .edit .t { color:var(--mut); font:13px var(--mono); width:72px; }
+  .edit .t { color:var(--mut); font:13px var(--mono); width:72px; white-space:nowrap; }
+  .phead { display:flex; align-items:flex-start; gap:8px 16px; } .phead .pacts { margin-left:auto; display:flex; gap:8px; flex:none; }
   .edit .acts { margin-left:auto; display:flex; gap:4px; }
   .lnk { background:none; border:0; color:var(--fg); padding:5px 10px; border-radius:6px; cursor:pointer; }
   .lnk:hover { background:var(--hover); }
@@ -176,7 +179,7 @@
   .btn.p { background:var(--accbg); border-color:var(--accbg); color:#fff; }
   .btn.danger:hover { border-color:var(--bad); color:var(--bad); }
   pre.diff { font:13px/1.6 var(--mono); background:var(--side); border:1px solid var(--line); border-radius:8px; padding:10px 0; overflow:auto; margin:8px 0 12px; }
-  pre.diff span { display:block; padding:0 16px; white-space:pre; } pre.diff .add { background:rgb(46 160 67 / .16); color:#4fd18b; }
+  pre.diff span { display:block; padding:0 16px 0 calc(16px + 1ch); text-indent:-1ch; white-space:pre-wrap; overflow-wrap:anywhere; } pre.diff .add { background:rgb(46 160 67 / .16); color:#4fd18b; }
   pre.diff .del { background:rgb(248 81 73 / .14); color:#ff8079; } pre.diff .hunk { color:var(--acc); } pre.diff .meta { color:var(--mut); }
   .note-msg { color:var(--mut); padding:6px 0; }
   .icard { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:0 0 10px; }
@@ -248,7 +251,7 @@
   .msg.tool { color:var(--mut); font:12.5px var(--mono); margin:4px 0; }
   .pcard { margin:8px 0; padding:10px 14px; border:1px solid var(--line); border-left:3px solid var(--acc); border-radius:8px; font-size:13.5px; }
   .pcard .ph { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; } .pcard .pst { margin-left:auto; }
-  .pcard .pbody:not(:empty) { margin-top:8px; display:grid; gap:8px; } .pcard pre.diff { max-height:360px; overflow:auto; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .pcard .pbody:not(:empty) { margin-top:8px; display:grid; gap:8px; } .pcard pre.diff { max-height:360px; overflow:auto; margin:0; }
   .pcard .acts { display:flex; gap:6px; } .pcard .acts .btn { padding:4px 10px; font-size:13px; }
   .srcs { color:var(--mut); font-size:13px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .srcs a { color:var(--acc); text-decoration:none; padding:2px 8px; border-radius:6px; background:var(--panel); border:1px solid var(--line); }
@@ -345,6 +348,12 @@
     .setrow { flex-wrap:wrap; gap:10px; }
     pre.brain { font-size:12px; }
     .crow .r span:not(.badge) { display:none; }
+    /* phone pass: let rows and button groups wrap instead of squeezing their text */
+    .phead { flex-wrap:wrap; } .phead .pacts { margin-left:0; }
+    .crow { flex-wrap:wrap; gap:6px 10px; } .crow .nm { white-space:normal; overflow-wrap:anywhere; flex:1 1 55%; }
+    .drop { padding:20px 14px; } .drop .choose { flex-direction:column; align-items:flex-start; gap:10px; }
+    .chatform { padding:10px 12px; } #chatform .btn { white-space:nowrap; padding-left:12px; padding-right:12px; }
+    .chatmeta select, #settings select, #settings .txt { max-width:100%; }
   }
 
   /* home: while the search index works a highlight sweeps across the brain */
@@ -531,15 +540,17 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
 <script>
 const H = {'X-Hjernefnutt': '1'};
 const $ = s => document.querySelector(s);
+const dec = s => { try { return decodeURIComponent(s); } catch { return s; } };  // "50%-off" isn't an escape
+const parse = (s, fallback) => { try { return JSON.parse(s) ?? fallback; } catch { return fallback; } };
 // UI preferences live on the server (embedded in this page; changes sent back as PATCH). Same string-valued API as
 // localStorage. On first use, whatever this browser had in localStorage is moved over.
 const store = (() => {
-  const data = JSON.parse($('#prefs').textContent), dirty = {}; let t;
+  const data = parse($('#prefs').textContent, {}), dirty = {}; let t;
   const flush = () => { const body = {...dirty}; for (const k in dirty) delete dirty[k]; if (!Object.keys(body).length) return;
     fetch('/api/prefs', {method: 'PATCH', headers: {...H, 'Content-Type': 'application/json'}, body: JSON.stringify(body), keepalive: true})
       .then(r => { if (!r.ok) throw new Error(r.status); }).catch(() => { Object.assign(dirty, body); toast("Couldn't save your settings to the server", 'bad'); }); };
   const later = () => { clearTimeout(t); t = setTimeout(flush, 400); };
-  if (!Object.keys(data).length && localStorage.length) { for (const k of Object.keys(localStorage)) data[k] = dirty[k] = localStorage[k]; later(); }
+  if (!Object.keys(data).length && localStorage.length) { for (const k of Object.keys(localStorage).filter(k => /^(openDirs|fcolors|pins|settings|seenAt|upside|sec\..*)$/.test(k))) data[k] = dirty[k] = localStorage[k]; later(); }
   addEventListener('pagehide', flush);
   return new Proxy(data, {set(o, k, v) { o[k] = dirty[k] = String(v); later(); return true; },
                           deleteProperty(o, k) { delete o[k]; dirty[k] = null; later(); return true; }});
@@ -615,13 +626,14 @@ function linkify(md, side) {
         return `<img src="/api/attachment/${esc(side)}/${encodeURIComponent(target.trim())}" alt="${esc(alias || target.trim())}" loading="lazy">`;
       const r = resolve(target, side);
       if (all[0] === '!' && r) return `<div class="embed" data-side="${esc(r.side)}" data-path="${esc(r.path)}"${h ? ` data-heading="${esc(h.slice(1))}"` : ''}><a href="#" class="wl" data-side="${esc(r.side)}" data-path="${esc(r.path)}" data-target="${esc(target.trim())}">${esc(target.trim() + (h || ''))}</a></div>`;
-      return `<span class="br">[[</span><a href="#" class="wl${r ? '' : ' missing'}" data-side="${esc(r?.side ?? side)}" data-path="${esc(r?.path ?? '')}"
-        data-target="${esc(target.trim())}"${h ? ` data-heading="${esc(h.slice(1))}"` : ''}>${esc(alias || target.trim() + (h || ''))}</a><span class="br">]]</span>`;
+      return `<span class="br">[[</span><a href="#" class="wl${r ? '' : ' missing'}" data-side="${esc(r?.side ?? side)}" data-path="${esc(r?.path ?? '')}" data-target="${esc(target.trim())}"${h ? ` data-heading="${esc(h.slice(1))}"` : ''}>${esc(alias || target.trim() + (h || ''))}</a><span class="br">]]</span>`;
     })).join('');
 }
 // Note HTML is untrusted (agents, clipped pages). Beyond DOMPurify's defaults: ids/names get a "user-content-" prefix so a
 // note can't stand in for #ask, #askdlg & co., and no forms, buttons or style (CSS can read attributes and send them out).
-const clean = h => DOMPurify.sanitize(h, {SANITIZE_NAMED_PROPS: true, FORBID_TAGS: ['style', 'form', 'button', 'select', 'textarea', 'dialog'], FORBID_ATTR: ['style', 'srcset', 'poster']});
+// data-* attributes drive this page's click handlers (approve a proposal, tick a task…), so only linkify()'s own survive.
+const clean = h => DOMPurify.sanitize(h, {SANITIZE_NAMED_PROPS: true, FORBID_TAGS: ['style', 'form', 'button', 'select', 'textarea', 'dialog'], FORBID_ATTR: ['style', 'srcset', 'poster'],
+  ALLOW_DATA_ATTR: false, ADD_ATTR: ['data-side', 'data-path', 'data-target', 'data-heading']});
 function render(md, side) {
   const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
   const props = m ? `<dl class="props">${m[1].split('\n').filter(l => l.trim()).map(l => {
@@ -636,12 +648,14 @@ function render(md, side) {
     const p = bq.firstElementChild, mm = p?.tagName === 'P' && p.innerHTML.match(/^\[!(\w+)\][+-]?\s*([^\n<]*)(?:\n|<br>)?/);
     if (!mm) continue;
     const div = document.createElement('div'); div.className = 'callout ' + mm[1].toLowerCase();
-    div.innerHTML = `<div class="ct">${esc(mm[2] || mm[1][0].toUpperCase() + mm[1].slice(1))}</div>`;
+    div.innerHTML = `<div class="ct">${mm[2] || mm[1][0].toUpperCase() + mm[1].slice(1)}</div>`;  // mm[2] is serialized text: already escaped, no tags
     p.innerHTML = p.innerHTML.slice(mm[0].length); if (!p.textContent.trim() && !p.children.length) p.remove();
     div.append(...bq.childNodes); bq.replaceWith(div);
   }
   for (const img of t.content.querySelectorAll('img[src]')) {  // ![](attachments/x.png): relative image paths come from the vault
     const src = img.getAttribute('src'); if (!/^([a-z]+:|\/|#)/i.test(src)) img.src = `/api/attachment/${side}/${src.split('/').map(encodeURIComponent).join('/')}`;
+    const u = new URL(img.src, location.href), p = dec(u.pathname);  // same origin: only the mcp vault's own files
+    if (side !== 'private' && u.origin === location.origin && (!/^\/(api\/attachment|files)\/mcp\//.test(p) || /(^|[\/\\])\.\.([\/\\]|$)/.test(p))) img.remove();
   }
   return props + t.innerHTML;
 }
@@ -678,7 +692,7 @@ function scrollToHeading(name) {
   [...document.querySelectorAll('#pv article :is(h1,h2,h3,h4,h5,h6)')].find(h => h.textContent.trim().toLowerCase() === want)
     ?.scrollIntoView({behavior: 'smooth', block: 'start'});
 }
-const today = () => new Date().toISOString().slice(0, 10);
+const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;  // local, not UTC
 const newNoteText = (title, tags = '[]') => `---\ncreated: ${today()}\ntags: ${tags}\n---\n\n# ${title}\n\n`;
 
 // ---------- views ----------
@@ -712,13 +726,13 @@ function setCrumb(n, title) {
 }
 
 // ---------- sidebar: tree, tags ----------
-const openDirs = new Set(JSON.parse(store.openDirs || '["mcp","private"]'));
+const openDirs = new Set(parse(store.openDirs, ['mcp', 'private']));
 let unseen = new Set();
 const folderIcon = id => { const fc = fcolor(id);
   return fc ? I.folder.replace('<svg ', `<svg style="color:${fc};fill:color-mix(in srgb, ${fc} 28%, transparent)" `) : I.folder; };
 function treeHtml(side, list) {
-  const root = {};
-  for (const p of list) { let n = root; const parts = p.split('/'); parts.slice(0, -1).forEach(d => n = (n[d + '/'] ??= {})); n[parts.at(-1)] = p; }
+  const root = Object.create(null);  // a note or folder may be called "__proto__" or "constructor"
+  for (const p of list) { let n = root; const parts = p.split('/'); parts.slice(0, -1).forEach(d => n = (n[d + '/'] ??= Object.create(null))); n[parts.at(-1)] = p; }
   const walk = (node, prefix) => Object.keys(node).sort((a, b) => (b.endsWith('/') - a.endsWith('/')) || a.localeCompare(b)).map(k => {
     if (k.endsWith('/')) { const id = prefix + k;
       return `<details data-dir="${esc(id)}" ${openDirs.has(id) ? 'open' : ''}><summary>${I.chev}${folderIcon(id)}<span class="nm">${esc(k.slice(0, -1))}</span></summary>
@@ -743,7 +757,7 @@ async function loadTree() {
 // Pinned notes: kept in this browser (like the other settings), shown above the vault tree
 // folder colors, per browser like pins: {"mcp/resources/": "#3e63dd"}; a subfolder takes its nearest colored parent's color
 const FCOLORS = [['Red', '#e5484d'], ['Orange', '#f76b15'], ['Yellow', '#d6a100'], ['Green', '#30a46c'], ['Teal', '#12a594'], ['Blue', '#3e63dd'], ['Purple', '#8e4ec6'], ['Pink', '#d6409f']];
-let fcolors = JSON.parse(store.fcolors || '{}');
+let fcolors = parse(store.fcolors, {});
 // no color picked on the folder or a parent → a stable "random" color from the folder's path; 'none' = deliberately uncolored
 const fcolor = id => {
   for (let k = id; k.includes('/'); k = k.replace(/[^/]*\/$/, '')) if (fcolors[k]) return fcolors[k] === 'none' ? undefined : fcolors[k];
@@ -751,7 +765,7 @@ const fcolor = id => {
   return FCOLORS[h % FCOLORS.length][1];
 };
 const setFcolor = (id, c) => { c ? fcolors[id] = c : delete fcolors[id]; store.fcolors = JSON.stringify(fcolors); loadTree(); };
-let pins = JSON.parse(store.pins || '[]');  // ["side:path", …]
+let pins = parse(store.pins, []);  // ["side:path", …]
 const pinKey = (side, path) => side + ':' + path, unpinKey = k => k.split(/:(.*)/s).slice(0, 2);
 const savePins = () => { store.pins = JSON.stringify(pins); renderPins(); };
 const isPinned = (side, path) => pins.includes(pinKey(side, path));
@@ -787,7 +801,7 @@ $$('aside details.sec').forEach(d => { const k = 'sec.' + d.dataset.sec; if (sto
 
 // ---------- note: editor / preview / both ----------
 let current = null, CM = null, cmView = null, dirty = false, saveTimer = null, conflictText = null;
-const settings = JSON.parse(store.settings || '{}');  // {mode: 'editor'|'preview'|'both', start: '' | 'side:path'}
+const settings = parse(store.settings, {});  // {mode: 'editor'|'preview'|'both', start: '' | 'side:path'}
 let mode = settings.mode || 'preview';  // Editor/Preview/Both chosen on a note applies to that note only
 async function leaveOk() {  // notes autosave, so leaving just saves first
   if (!dirty) return true;
@@ -814,11 +828,13 @@ async function loadCM() {
   const markdown = () => yaml.yamlFrontmatter({content: md.markdown({codeLanguages: data.languages})});
   return {...cm, ...md, markdown, keymap: view.keymap, theme: [dark ? od.oneDarkTheme : [], lang.syntaxHighlighting(style)]};
 }
+let noteSeq = 0;  // the last note/channel asked for wins, however the responses arrive
 async function openNote(side, path, {keepMode} = {}) {
   if (!await leaveOk()) return;
   if (side === 'mcp' && path.startsWith('channels/')) return openChannel(path);
+  const seq = ++noteSeq, n = await api(`/api/note/${side}/${enc(path)}`);
+  if (seq !== noteSeq) return;
   dirty = false; clearTimeout(saveTimer); conflictText = null; $('#conflict').hidden = true;
-  const n = await api(`/api/note/${side}/${enc(path)}`);
   current = {...n, side, path};
   show('note'); setHash(`${side}/${enc(path)}`);
   $('#welcome').hidden = true; $('#noteui').hidden = false;
@@ -856,7 +872,8 @@ async function applyRemote(side, path) {
   const n = await api(`/api/note/${side}/${enc(path)}`);
   if (dirty || current?.side !== side || current?.path !== path) return;
   Object.assign(current, n);
-  if (cmView) {  // replace only the changed middle so the cursor and scroll stay put
+  if (cmView?.textarea) cmView.textarea.value = n.content;  // CodeMirror didn't load
+  else if (cmView) {  // replace only the changed middle so the cursor and scroll stay put
     const old = cmView.state.doc.toString(), nw = n.content; let a = 0, b = 0;
     while (a < old.length && a < nw.length && old[a] === nw[a]) a++;
     while (b < old.length - a && b < nw.length - a && old[old.length - 1 - b] === nw[nw.length - 1 - b]) b++;
@@ -941,7 +958,10 @@ function attachImages(files, v, pos, e) {
       try { const r = await api(`/api/attachment/${side}`, {method: 'POST', body: fd}); insert += `![[${r.path.split('/').pop()}]]\n`; }
       catch (err) { toast(err.message, 'bad'); }
     }
-    if (insert) v.dispatch({changes: {from: at, insert}, selection: {anchor: at + insert.length}});
+    if (!insert) return;
+    if (cmView !== v) return toast(`Uploaded, but the note was closed: add ${insert.trim().replace(/\n/g, ' ')} yourself.`, 'bad');
+    const to = Math.min(at, v.state.doc.length);  // the text may have changed while uploading
+    v.dispatch({changes: {from: to, insert}, selection: {anchor: to + insert.length}});
   })();
   return true;
 }
@@ -1088,7 +1108,8 @@ function menu(e, title, items) {
     `<button role="menuitem" data-i="${i}" class="${it.danger ? 'danger' : ''}">${it.dot ? `<span class="sw" style="background:${it.dot}"></span>` : ''}${esc(it.label)}</button>`).join('');
   m.hidden = false;
   const r = e.clientX || e.clientY ? {x: e.clientX, y: e.clientY} : (b => ({x: b.left + 24, y: b.bottom}))(e.target.getBoundingClientRect());
-  m.style.left = Math.min(r.x, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.min(r.y, innerHeight - m.offsetHeight - 8) + 'px';
+  m.style.left = Math.max(8, Math.min(r.x, innerWidth - m.offsetWidth - 8)) + 'px';  // stay on screen on every side (phones)
+  m.style.top = Math.max(8, Math.min(r.y, innerHeight - m.offsetHeight - 8)) + 'px';
   m.querySelector('button').focus();
   m.onclick = ev => { const b = ev.target.closest('button[data-i]'); if (!b) return; closeMenu(); items[b.dataset.i].run(); };
 }
@@ -1210,7 +1231,7 @@ function loadRail() {
       const a = e.target.closest('a'); if (a?.dataset.path) { e.preventDefault(); toggleNote(a.dataset.side, a.dataset.path); }
     };
   });
-  api(`/api/related/${side}/${enc(path)}`).then(r => $('#related').innerHTML = r.length ? r.map(link).join('') : '<div class="empty">none</div>');
+  api(`/api/related/${side}/${enc(path)}`).then(r => { if (current?.side === side && current?.path === path) $('#related').innerHTML = r.length ? r.map(link).join('') : '<div class="empty">none</div>'; });
 }
 for (const id of ['#backlinks', '#related', '#outline']) $(id).onclick = e => {
   const a = e.target.closest('a'); if (!a) return; e.preventDefault();
@@ -1259,9 +1280,9 @@ async function loadChanges() {
   for (const c of changes) { let g = groups.find(x => x.side === c.side && x.path === c.path);
     if (!g) groups.push(g = {side: c.side, path: c.path, edits: []}); g.edits.push(c); }
   let day = '';
-  $('#v-changes').innerHTML = `<div class="page"><div style="display:flex;align-items:flex-start"><div><h1>Changes</h1>
+  $('#v-changes').innerHTML = `<div class="page"><div class="phead"><div><h1>Changes</h1>
     <div class="sub">${groups.filter(g => g.edits.some(isUnseen)).length} notes changed by agents since you last looked · last 7 days</div></div>
-    <span style="margin-left:auto;display:flex;gap:8px"><button class="btn" id="digestbtn" title="Writes journal/weekly/<week>.md in the mcp vault. Last week's is written automatically.">Weekly digest</button>
+    <span class="pacts"><button class="btn" id="digestbtn" title="Writes journal/weekly/<week>.md in the mcp vault. Last week's is written automatically.">Weekly digest</button>
     <button class="btn p" id="seen">Mark all seen</button></span></div>
     ${groups.length ? groups.map((g, gi) => {
       const d = dayLabel(g.edits[0].date), head = d !== day ? `<div class="grp"><div class="day">${esc(day = d)}</div></div>` : '';
@@ -1362,9 +1383,10 @@ $('#setbtn').onclick = () => {
 async function loadKeys() {
   const all = await api('/api/keys'), when = t => t ? ago(t) : 'never', ks = all.filter(k => k.id), tok = all.find(k => !k.id);
   const w = n => ` · ${n || 'no'} write${n === 1 ? '' : 's'} in 7 days`;
-  $('#key-list').innerHTML = `<div class="krow"><b>MCP_TOKEN</b><code>from .env</code><span class="r">built-in, shared: agents name themselves${w(tok?.writes_7d)}</span></div>` +
+  $('#key-list').innerHTML = (tok ? `<div class="krow"><b>MCP_TOKEN</b><code>from .env</code><span class="r">built-in, shared: agents name themselves${w(tok.writes_7d)}</span></div>` : '') +
     ks.map(k => `<div class="krow">${badge(k.name)}<code>${esc(k.prefix)}…</code><span class="r">created ${ago(k.created)} · last used ${when(k.last_used)}${w(k.writes_7d)}</span>
       <label class="ro" title="Read-only keys can search and read, but every write is refused"><input type="checkbox" data-ro="${esc(k.id)}" ${k.readonly ? 'checked' : ''}>read-only</label>
+      <button type="button" class="lnk" data-rename="${esc(k.id)}" data-name="${esc(k.name)}">Rename</button>
       <button type="button" class="lnk" style="color:var(--bad)" data-revoke="${esc(k.id)}" data-name="${esc(k.name)}">Revoke</button></div>`).join('');
 }
 $('#key-new').onclick = async () => {
@@ -1386,6 +1408,13 @@ $('#key-list').onchange = async e => {
   catch (err) { toast(err.message, 'bad'); c.checked = !c.checked; }
 };
 $('#key-list').onclick = async e => {
+  const rn = e.target.closest('[data-rename]');
+  if (rn) {
+    const name = await ask({title: `Rename ${rn.dataset.name}`, body: 'The key itself stays the same. New changes are recorded under the new name; earlier ones keep the old name.', ok: 'Rename', value: rn.dataset.name});
+    if (!name?.trim() || name.trim() === rn.dataset.name) return;
+    try { await api(`/api/keys/${rn.dataset.rename}`, json('PATCH', {name})); toast('Key renamed.'); } catch (err) { toast(err.message, 'bad'); }
+    return loadKeys();
+  }
   const b = e.target.closest('[data-revoke]'); if (!b) return;
   const ok = await ask({title: `Revoke ${b.dataset.name}?`, body: 'Anything using this key loses access to hjernefnutt immediately.', ok: 'Revoke', danger: true});
   if (ok) { await api(`/api/keys/${b.dataset.revoke}`, {method: 'DELETE'}).catch(err => toast(err.message, 'bad')); loadKeys(); }
@@ -1456,7 +1485,6 @@ $('#homeask').onsubmit = async e => {  // hand the question to the chat view and
 $('#set-start').onchange = () => { settings.start = $('#set-start').value; store.settings = JSON.stringify(settings); };
 
 // ---------- channels: append-only agent conversations, shown as a live thread ----------
-let chanSeq = 0;
 const MSG = /^\*\*(.+?)\*\* · (\d{4}-\d\d-\d\dT[\d:]+(?:[+-][\d:]+|Z)?)[ \t]*$/m;
 function parseChannel(text) {
   const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n/, '');
@@ -1484,20 +1512,22 @@ function renderThread(path, content, seen = 0) {
   return msgs.length;
 }
 async function openChannel(path) {
-  const seq = ++chanSeq, n = await api(`/api/note/mcp/${enc(path)}`);
-  if (!await show('channel')) return;
+  const seq = ++noteSeq, n = await api(`/api/note/mcp/${enc(path)}`);
+  if (seq !== noteSeq || !await show('channel')) return;
+  watchCtl?.abort(); const ctl = watchCtl = new AbortController();  // aborted by show(), goHome(), opening a note or another channel
   cmView?.destroy(); cmView = null; current = {...n, side: 'mcp', path};
   setCrumb(current); setHash(`mcp/${enc(path)}`);
   $$('#tree a.cur, #channels a.cur').forEach(a => a.classList.remove('cur'));
   $(`#channels a[data-path="${CSS.escape(path)}"]`)?.classList.add('cur');
   let count = renderThread(path, n.content), rev = n.revision;
   $('#postbox').focus();
-  while (seq === chanSeq && view === 'channel') {  // long-poll for new messages
+  while (!ctl.signal.aborted && view === 'channel') {  // long-poll for new messages
     try {
-      const r = await api(`/api/wait/mcp/${enc(path)}?revision=${rev}&timeout=25`);
-      if (seq !== chanSeq || view !== 'channel') break;
-      if (r.changed) { rev = r.revision; current.revision = rev; count = renderThread(path, r.content, count); }
-    } catch { await new Promise(res => setTimeout(res, 5000)); }
+      const r = await api(`/api/wait/mcp/${enc(path)}?revision=${rev}&timeout=25`, {signal: ctl.signal});
+      if (ctl.signal.aborted || view !== 'channel' || !r.changed) continue;
+      if (!r.exists) { toast('This channel was moved or deleted elsewhere.', 'bad'); break; }
+      rev = r.revision; current.revision = rev; count = renderThread(path, r.content, count);
+    } catch { if (ctl.signal.aborted) break; await new Promise(res => setTimeout(res, 5000)); }
   }
 }
 async function archiveChannel(path) {
@@ -1506,12 +1536,12 @@ async function archiveChannel(path) {
   if (taken(dest)) dest = `archive/channels/${name}-${today()}.md`;
   for (let i = 2; taken(dest); i++) dest = `archive/channels/${name}-${today()}-${i}.md`;
   if (!await ask({title: `Archive #${name}?`, body: `It moves to mcp/${dest} as a normal note. AIs can still search and read it, but nobody can post to it any more.`, ok: 'Archive'})) return;
-  chanSeq++;  // stop listening
+  watchCtl?.abort();  // stop listening
   await doMove({side: 'mcp', path, new_side: 'mcp', new_path: dest});  // opens the archived note
 }
 async function deleteChannel(path) {
   if (!await ask({title: `Delete #${split(path)[1]}?`, body: "All its messages are removed. It stays recoverable from the vault's git history.", ok: 'Delete channel', danger: true})) return;
-  chanSeq++;
+  watchCtl?.abort();
   try { await api(`/api/note/mcp/${enc(path)}`, {method: 'DELETE'}); } catch (err) { return toast(err.message, 'bad'); }
   current = null; await loadTree(); goStart();
 }
@@ -1556,9 +1586,10 @@ async function tickTask(box) {
   box.disabled = true;
   try {
     const n = await api(`/api/note/${t.side}/${enc(t.path)}`), lines = n.content.split('\n');
-    const i = lines[t.line - 1] === from ? t.line - 1 : lines.indexOf(from);
+    const same = l => l?.replace(/\r$/, '') === from;  // CRLF notes keep their \r
+    const i = same(lines[t.line - 1]) ? t.line - 1 : lines.findIndex(same);
     if (i < 0) { toast('That line changed in the note; reloading the list.', 'bad'); return loadTasks(); }
-    lines[i] = to; t.line = i + 1;
+    lines[i] = to + (lines[i].endsWith('\r') ? '\r' : ''); t.line = i + 1;
     await api(`/api/note/${t.side}/${enc(t.path)}`, json('PUT', {content: lines.join('\n'), base_revision: n.revision}));
     t.done = !t.done; box.closest('.titem').classList.toggle('done', t.done);
     setTaskCount(taskRows.filter(x => !x.done).length);
@@ -1684,7 +1715,7 @@ $('#model').onchange = () => { settings.chatModel = $('#model').value; store.set
 // Chat answers: Markdown plus links the model writes to vault paths ("resources/x.md", "mcp/x.md") and [n] citations
 // become note links. Anything that isn't a known note stays as the model wrote it.
 function noteRef(href) {
-  const p = decodeURIComponent(href.replace(/^\.?\//, '').replace(/[?#].*$/, '')), m = p.match(/^(mcp|private)\/(.+)$/);
+  const p = dec(href.replace(/^\.?\//, '').replace(/[?#].*$/, '')), m = p.match(/^(mcp|private)\/(.+)$/);
   const tries = (m ? [[m[1], m[2]]] : SIDES.map(s => [s, p])).flatMap(([s, q]) => [[s, q], [s, q + '.md']]);
   return tries.find(([s, q]) => paths[s]?.includes(q)) || null;
 }
@@ -1713,6 +1744,7 @@ function sourcesHtml(sources) {  // one chip per note, listing every [n] that po
 }
 // a proposal the chat made, approved right here: the full text that would go to mcp is shown, because a prompt-injected
 // note could have steered the model into copying private text. Unanswered ones also wait in Proposals.
+const proposalErr = e => e.status === 409 ? 'The note changed since this was proposed: reject it and ask again.' : e.message;
 const PSTATUS = {approved: '✓ Approved: written to mcp', rejected: '✗ Rejected', gone: 'No longer waiting: handled in Proposals'};
 const propHtml = x => `<div class="pcard" data-pid="${esc(x.id)}"><div class="ph">Proposal → <b>mcp/${esc(x.target)}</b>
   <span class="pst mut">${esc(PSTATUS[x.status] || 'loading…')}</span></div><div class="pbody"></div></div>`;
@@ -1730,14 +1762,15 @@ async function fillProposals(root = $('#log')) {
   }
 }
 $('#log').addEventListener('click', async e => {
-  const b = e.target.closest('.pcard [data-pa]'); if (!b) return;
-  const c = b.closest('.pcard'), act = b.dataset.pa; c.querySelectorAll('[data-pa]').forEach(x => x.disabled = true);
+  const b = e.target.closest('#log > .msg.pcards > .pcard > .pbody > .acts > button[data-pa]'); if (!b) return;  // only cards this page made
+  const c = b.closest('.pcard'), act = b.dataset.pa; if (act !== 'approve' && act !== 'reject') return;
+  c.querySelectorAll('[data-pa]').forEach(x => x.disabled = true);
   try {
     await api(`/api/proposals/${encodeURIComponent(c.dataset.pid)}/${act}`, {method: 'POST'});
     const x = propRef(c.dataset.pid); if (x) x.status = act === 'approve' ? 'approved' : 'rejected';
     c.querySelector('.pst').textContent = PSTATUS[act === 'approve' ? 'approved' : 'rejected']; c.querySelector('.pbody').innerHTML = '';
     refreshCounts(); if (act === 'approve') loadTree(); saveChat();
-  } catch (err) { toast(err.message, 'bad'); c.querySelectorAll('[data-pa]').forEach(x => x.disabled = false); }
+  } catch (err) { toast(proposalErr(err), 'bad'); c.querySelectorAll('[data-pa]').forEach(x => x.disabled = false); }
 });
 function addMsg(cls, html) { const d = document.createElement('div'); d.className = 'msg ' + cls; d.innerHTML = html; $('#log').append(d); d.scrollIntoView({block: 'end'}); return d; }
 $('#clear').onclick = () => newChat();
@@ -1778,13 +1811,16 @@ function setScope(sc) {
 }
 $('#scope').onchange = e => { const v = e.target.value, i = v.indexOf(':');
   setScope(v ? {side: v.slice(0, i), folder: v.slice(i + 1)} : null); if (history.length) saveChat(); $('#ask').focus(); };
+let chatCtl = null;  // the answer being streamed
+const stopChat = () => { chatCtl?.abort(); chatCtl = null; chatBusy = false; };
 async function newChat(scope = null) {
-  chatId = null; history = []; renderChat(); showCtx(0); setScope(scope);
+  stopChat(); chatId = null; history = []; renderChat(); showCtx(0); setScope(scope);
   if (view !== 'chat') await show('chat'); else setHash('/chat');
   loadChats(); $('#ask').focus();
 }
 async function openChat(id) {
   if (!await show('chat')) return;
+  stopChat();
   const c = await api(`/api/chats/${id}`).catch(() => null);
   if (!c) { toast('That chat is gone.', 'bad'); return newChat(); }
   chatId = c.id; history = c.messages; renderChat(); setScope(c.scope || null);
@@ -1824,7 +1860,7 @@ function answerNote(i, side) {
   return {path: `inbox/${today()}-${slug}.md`, content: newNoteText(title, '[chat]') + body.trim() + '\n' + (refs.length ? `\nSources: ${refs.join(', ')}\n` : '')};
 }
 $('#log').addEventListener('click', e => {
-  const b = e.target.closest('[data-save]'); if (!b) return;
+  const b = e.target.closest('#log > .msg.md > .aacts > button[data-save]'); if (!b) return;
   const i = +b.dataset.save;
   menu(e, 'Save this answer', [
     {label: 'Save to private/inbox', run: async () => {
@@ -1915,13 +1951,14 @@ $('#chats').oncontextmenu = e => { const a = e.target.closest('a[data-chat]'); i
 $('#chatform').onsubmit = async e => {
   e.preventDefault();
   const q = $('#ask').value.trim(); if (!q) return;
+  if (chatBusy) return toast('Wait for the answer to finish first.');
   $('#ask').value = '';
-  history.push({role: 'user', content: q}); chatBusy = true;
+  history.push({role: 'user', content: q}); chatBusy = true; const ctl = chatCtl = new AbortController();
   addMsg('user', userHtml(q, history.length - 1));
   const out = addMsg('md', '<span class="mut">thinking…</span>'), srcs = addMsg('srcs', '');
   let answer = '', sources = [], proposals = [];
   try {
-    const r = await fetch('/api/chat', {method: 'POST', headers: {...H, 'Content-Type': 'application/json'}, body: JSON.stringify({messages: history, model: $('#model').value || undefined, attach: mentionsIn(q), scope: chatScope})});
+    const r = await fetch('/api/chat', {method: 'POST', headers: {...H, 'Content-Type': 'application/json'}, body: JSON.stringify({messages: history, model: $('#model').value || undefined, attach: mentionsIn(q), scope: chatScope}), signal: ctl.signal});
     if (!r.ok) throw new Error(await r.text());
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
     for (;;) {
@@ -1937,10 +1974,11 @@ $('#chatform').onsubmit = async e => {
         else if (ev.type === 'error') out.innerHTML += `<p class="mut">⚠ ${esc(ev.message)}</p>`;
       }
     }
-  } catch (e) { out.innerHTML = `<p class="mut">⚠ ${esc(e.message)}</p>`; }
+  } catch (e) { if (ctl.signal.aborted) return; out.innerHTML = `<p class="mut">⚠ ${esc(e.message)}</p>`; }
+  if (ctl.signal.aborted) return;  // another chat is open now: this answer is dropped, not saved into it
   history.push({role: 'assistant', content: answer, sources, proposals}); fillProposals();
   if (answer) out.insertAdjacentHTML('beforeend', aacts(history.length - 1));
-  chatBusy = false; saveChat(); refreshCounts();
+  chatCtl = null; chatBusy = false; saveChat(); refreshCounts();
 };
 $('#log').onclick = e => { const a = e.target.closest('a[data-path]:not(.wl)'); if (!a) return; e.preventDefault(); openNote(a.dataset.side, a.dataset.path); };
 
@@ -1952,8 +1990,9 @@ async function loadProposals() {
     ${ps.length ? ps.map(p => `<div class="grp"><div class="day">→ mcp/${esc(p.target)}</div></div><p class="note-msg">${esc(p.reason)} · ${esc(p.created)}</p>
       <pre class="diff">${diffHtml(p.diff)}</pre><div style="display:flex;gap:8px;margin-bottom:24px"><button class="btn p" data-a="approve" data-id="${esc(p.id)}">Approve: write to mcp</button>
       <button class="btn" data-a="reject" data-id="${esc(p.id)}">Reject</button></div>`).join('') : '<p class="note-msg">No pending proposals.</p>'}</div>`;
-  $('#v-proposals').onclick = async e => { const b = e.target.closest('button[data-a]'); if (!b) return;
-    await api(`/api/proposals/${b.dataset.id}/${b.dataset.a}`, {method: 'POST'}); loadProposals(); loadTree(); };
+  $('#v-proposals').onclick = async e => { const b = e.target.closest('button[data-a]'); if (!b || !['approve', 'reject'].includes(b.dataset.a)) return;
+    try { await api(`/api/proposals/${encodeURIComponent(b.dataset.id)}/${b.dataset.a}`, {method: 'POST'}); } catch (err) { return toast(proposalErr(err), 'bad'); }
+    loadProposals(); loadTree(); };
 }
 
 // ---------- status ----------
@@ -2112,6 +2151,7 @@ $('#v-health').onclick = async e => {
 // ---------- table view: a folder's notes with their frontmatter as columns ----------
 let tableState = null;
 async function openTable(side, folder) {
+  folder = folder.replace(/\/+$/, '');
   if (!await show('table')) return;
   setHash(`/table/${side}/${enc(folder)}`); setCrumb(null, `${side}/${folder}/ · table`);
   $('#v-table').innerHTML = '<div class="page"><p class="note-msg">Loading…</p></div>';
@@ -2139,9 +2179,10 @@ $('#v-table').onclick = e => {
 // ---------- folder view: clicking a folder's name in the tree (or mcp/private) shows what's in it ----------
 let folderAt = null;
 async function openFolder(side, dir) {  // dir: '' (vault root) or 'a/b/'
+  if (dir && !dir.endsWith('/')) dir += '/';  // a typed or shared #/folder/side/a/b works too
   if (!await show('folder')) return;
   folderAt = {side, dir}; setHash(`/folder/${side}/${enc(dir)}`); setCrumb(null, `${side}/${dir}`);
-  const subs = {}, notes = [];
+  const subs = Object.create(null), notes = [];
   for (const p of paths[side] || []) {
     if (!p.startsWith(dir)) continue;
     const rest = p.slice(dir.length), i = rest.indexOf('/');
@@ -2231,12 +2272,12 @@ function route(start) {  // URL hash → view; on startup an empty hash means th
   const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
   if (c) return openChat(c[1]);
   const cl = location.hash.match(/^#\/clip(?:\?url=(.*))?$/);
-  if (cl) return openClip(cl[1] ? decodeURIComponent(cl[1]) : '');
-  if (tb) return openTable(tb[1], decodeURIComponent(tb[2]));
+  if (cl) return openClip(cl[1] ? dec(cl[1]) : '');
+  if (tb) return openTable(tb[1], dec(tb[2]));
   const fo = location.hash.match(/^#\/folder\/(mcp|private)\/(.*)$/);
-  if (fo) return openFolder(fo[1], decodeURIComponent(fo[2]));
+  if (fo) return openFolder(fo[1], dec(fo[2]));
   const fallback = () => start ? goStart() : goHome();
-  if (h) return openNote(h[1], decodeURIComponent(h[2])).catch(fallback);  // note gone (moved/deleted)
+  if (h) return openNote(h[1], dec(h[2])).catch(fallback);  // note gone (moved/deleted)
   if (v) return show(v[1]);
   return fallback();
 }
