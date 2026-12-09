@@ -19,7 +19,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/out" aquasec/trivy:latest image --quiet --ignore-unfixed \
             --severity HIGH,CRITICAL --format sarif --output /out/trivy.sarif "ghcr.io/${{ github.repository }}:latest"
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy.sarif
           category: image
