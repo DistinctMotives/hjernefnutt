@@ -123,7 +123,10 @@ def test_history_changes_undo_restore(tmp_path, monkeypatch):
     v = Vault("x", tmp_path, Client("http://unused"), tmp_path / "f")
     v.index_text = v.unindex = lambda *a, **k: None
     v.write("n.md", "v1\n", "owner (web UI)"); v.git_sync()
-    v.write("n.md", "v2 by agent\n", "scout"); v.write("new.md", "created\n", "coder"); v.git_sync()
+    v.write("n.md", "v2 by agent\n", "scout"); v.write("new.md", "created\n", "coder")
+    pending = v.changes("1 day ago")  # before git commits: listed with no commit
+    assert {(c["path"], c["actor"], c["status"], c["commit"]) for c in pending} == {("n.md", "scout", "edited", ""), ("new.md", "coder", "created", "")}
+    v.git_sync()
     ch = v.changes("1 day ago")
     assert {(c["path"], c["actor"], c["status"]) for c in ch} == {("n.md", "scout", "edited"), ("new.md", "coder", "created")}
     assert [h["actor"] for h in v.history("n.md")] == ["scout", "owner (web UI)"]

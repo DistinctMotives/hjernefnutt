@@ -1293,12 +1293,12 @@ async function fetchChanges() {
 }
 async function loadChanges() {
   await fetchChanges();
-  const groups = [];  // one row per note, newest first, grouped by day of latest edit
-  for (const c of changes) { let g = groups.find(x => x.side === c.side && x.path === c.path);
-    if (!g) groups.push(g = {side: c.side, path: c.path, edits: []}); g.edits.push(c); }
+  const groups = [];  // one row per note per day, newest first: a row lists only that day's edits and editors
+  for (const c of changes) { const day = dayLabel(c.date); let g = groups.find(x => x.side === c.side && x.path === c.path && x.day === day);
+    if (!g) groups.push(g = {side: c.side, path: c.path, day, edits: []}); g.edits.push(c); }
   let day = '';
   $('#v-changes').innerHTML = `<div class="page"><div class="phead"><div><h1>Changes</h1>
-    <div class="sub">${groups.filter(g => g.edits.some(isUnseen)).length} notes changed by agents since you last looked · last 7 days</div></div>
+    <div class="sub">${new Set(groups.filter(g => g.edits.some(isUnseen)).map(g => g.side + ':' + g.path)).size} notes changed by agents since you last looked · last 7 days</div></div>
     <span class="pacts"><button class="btn" id="digestbtn" title="Writes journal/weekly/<week>.md in the mcp vault. Last week's is written automatically.">Weekly digest</button>
     <button class="btn p" id="seen">Mark all seen</button></span></div>
     ${groups.length ? groups.map((g, gi) => {
@@ -1310,7 +1310,7 @@ async function loadChanges() {
         <span class="r">${actors.map(badge).join('')}<span>${g.edits.length} edit${g.edits.length === 1 ? '' : 's'}</span><span>${fmtTime(g.edits[0].date)}</span></span></div>
         <div class="cbody" id="cg-${gi}" hidden><button class="btn" data-open="${gi}">Open note</button>
         ${g.edits.map((e, ei) => `<div class="edit"><span class="t">${fmtTime(e.date)}</span>${badge(e.actor)}<span class="mut">${e.status}</span>
-          <span class="acts"><button class="lnk" data-diff="${gi}.${ei}">Diff</button><button class="lnk" data-undo="${gi}.${ei}">Revert</button></span></div>
+          <span class="acts">${e.commit ? `<button class="lnk" data-diff="${gi}.${ei}">Diff</button><button class="lnk" data-undo="${gi}.${ei}">Revert</button>` : '<span class="mut">not committed yet</span>'}</span></div>
           <div id="cd-${gi}-${ei}"></div>`).join('')}</div>`;
     }).join('') : '<p class="note-msg">No changes by agents in the last 7 days.</p>'}</div>`;
   $('#digestbtn').onclick = async () => {

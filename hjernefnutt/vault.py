@@ -915,8 +915,19 @@ class Vault:
                 for c in self._log(f"-n{limit}", "--", rel)]
 
     def changes(self, since: str, limit: int = 300) -> list[dict]:
-        """Per-file edits since an ISO date, excluding the owner's own web edits."""
+        """Per-file edits since an ISO date, excluding the owner's own web edits. Edits git hasn't committed yet come
+        first, with an empty commit."""
         out = []
+        with self.lock:
+            pending = sorted(self.authors.items())
+        for path, actors in pending:
+            if not path.endswith(".md") or path.split("/")[0] in self.skip_dirs:
+                continue
+            p = self.root / path
+            status = "deleted" if not p.exists() else "created" if self.content_at("HEAD", path) is None else "edited"
+            date = datetime.fromtimestamp(p.stat().st_mtime if p.exists() else time.time()).astimezone().isoformat()
+            out += [{"side": self.side, "commit": "", "date": date, "path": path, "status": status,
+                     "actor": a, "subject": "not committed yet"} for a in sorted(actors) if not a.startswith("owner")]
         for c in self._log(f"--since={since}", f"-n{limit}"):
             for status, path in c["files"]:
                 if not path.endswith(".md") or path.split("/")[0] in self.skip_dirs:
