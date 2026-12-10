@@ -63,7 +63,7 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
   searched for (and found nothing for), which notes they read and write most, and recent errors with what went wrong.
   Built from the audit log.
 - **Live agent feed:** every MCP call as it happens, like a chat: who searched, read or wrote what, with errors in red
-  and a diff for every write. The Agents button in the header glows while agents are working.
+  and a diff for every write. Its button in the header (a pulse) glows while agents are working; stats are in the cog menu.
 - **Calm header:** the bell shows a number only for what waits on you (approvals, and hidden characters in red); new
   agent edits just give it a dot.
 - **Changes stand out:** open a note an agent changed since you last looked and the added or changed lines are green,

@@ -222,9 +222,7 @@
   .hsec { border:1px solid var(--line); border-radius:10px; padding:12px 14px 8px; margin:0 0 10px; }
   .hsec.ok { padding:8px 14px; } .hsec.ok h2 { color:var(--mut); font-weight:400; }
   .hsec h2 { font:500 15px var(--sans); margin:0; display:flex; align-items:center; gap:8px; }
-  .atabs { display:inline-flex; gap:4px; margin:0 6px 0 0; } .page > .atabs { margin:0 0 10px; }
-  .atabs a { font:500 20px var(--sans); color:var(--mut); text-decoration:none; padding:2px 10px; border-radius:8px; }
-  .atabs a[aria-current] { color:var(--fg); background:var(--hover); } .atabs a:hover { color:var(--fg); }
+  .atitle { font:500 20px var(--sans); margin:0 6px 0 0; } .page > .atitle { margin:0 0 10px; }
   /* agents working: the icon glows in the home brain's spark red, fading in and out (colour only, no movement) */
   #agentsbtn.on { animation:glow 2.4s ease-in-out infinite; } #agentsbtn[aria-pressed=true] { background:none; }  /* the Live/Stats tabs show where you are */
   @keyframes glow { 0%, 100% { color:var(--mut); } 50% { color:color-mix(in srgb, var(--spark) 80%, var(--mut)); } }
@@ -246,7 +244,7 @@
   .lmsg.w .ltxt { border-left:3px solid var(--c-orange); padding-left:8px; } .lmsg.e { box-shadow:inset 3px 0 0 var(--bad); }
   .lnk.ldiff { font-size:12.5px; margin-left:2px; padding:0 3px; color:var(--acc); } .ldiffbox { margin:2px 8px 8px 90px; } .ldiffbox pre.diff { margin:0; max-height:360px; overflow:auto; }
   .lnew { position:sticky; bottom:18px; left:50%; transform:translateX(-50%); display:block; margin:0 auto; box-shadow:0 4px 14px rgba(0,0,0,.3); }
-  @media (max-width:760px) { .lbar { padding:8px 12px; gap:8px; } .atabs a { font-size:16px; padding:6px 10px; } .lfeed { padding:6px 6px 80px; } .lbar .seg button { padding:8px 9px; }
+  @media (max-width:760px) { .lbar { padding:8px 12px; gap:8px; } .atitle { font-size:17px; } .lfeed { padding:6px 6px 80px; } .lbar .seg button { padding:8px 9px; }
     .lmsg { grid-template-columns:58px 1fr; gap:6px; padding:2px 4px; } .ltm { font-size:11.5px; } .lms { display:none; } .lmsg-err { display:block; } .ldiffbox { margin:2px 0 8px; } }
   .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:10px; margin:14px 0; }
   .tile { border:1px solid var(--line); border-radius:10px; padding:10px 12px; } .tile b { display:block; font:500 24px var(--sans); }
@@ -516,7 +514,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
   <div class="tools">
     <span id="saved"></span>
     <button class="ib" id="review" title="Waiting for you: approvals, agent edits to look at, inbox" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="dotc" id="rcount"></span><span hidden><span id="ccount"></span><span id="icount"></span><span id="pcount"></span><span id="hcount"></span></span></button>
-    <button class="ib" id="agentsbtn" data-view="live" title="Agents: live feed and stats"><svg class="i" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></button>
+    <button class="ib" id="agentsbtn" data-view="live" title="Live feed: what agents are doing"><svg class="i" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></button>
     <button class="ib" data-view="tasks" title="Open tasks: unchecked - [ ] items across your notes"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m8 12 3 3 5-6"/></svg><span class="dotc n" id="tbadge"></span></button>
     <button class="ib" id="daily" title="Today's journal note"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></button>
     <button class="ib" data-view="graph" title="Graph: how notes link together"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="17" r="2.5"/><path d="m10.8 7.2-4.6 8.6M13.2 7.2l4.6 7.6M7.5 17.8h9"/></svg></button>
@@ -919,10 +917,10 @@ async function show(name) {
   for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'activity', 'live', 'keys', 'table', 'clip', 'share', 'folder', 'changelog']) $(`#v-${v}`).hidden = v !== name;
   $$('.tools .ib[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === name));
   $('#review').setAttribute('aria-pressed', REVIEW.some(r => r[0] === name));
-  $('#agentsbtn').setAttribute('aria-pressed', ['live', 'activity'].includes(name));
+  $('#agentsbtn').setAttribute('aria-pressed', name === 'live');
   if (!['note', 'channel', 'history', 'table', 'folder'].includes(name)) setHash(name === 'chat' && chatId ? '/chat/' + chatId : '/' + name);
   if (name === 'channel') return true;
-  if (name !== 'note') setCrumb(null, {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', activity: 'Agents · Stats', live: 'Agents · Live', keys: 'API keys', table: 'Table', clip: 'Clip a web page', share: 'Save to brain', changelog: "What's new"}[name]);
+  if (name !== 'note') setCrumb(null, {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', activity: 'Agent stats', live: 'Live feed', keys: 'API keys', table: 'Table', clip: 'Clip a web page', share: 'Save to brain', changelog: "What's new"}[name]);
   else if (current) setCrumb(current);
   ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth, activity: loadActivity, live: openLive, keys: openKeys, changelog: loadChangelog})[name]?.();
   return true;
@@ -2587,7 +2585,7 @@ async function loadChangelog() {
     <p class="mut"><a href="https://github.com/DistinctMotives/hjernefnutt/releases" target="_blank" rel="noopener">All releases on GitHub</a></p></div>`;
   highlight($('#v-changelog'));
 }
-const agentTabs = on => `<nav class="atabs">${[['live', 'Live'], ['activity', 'Stats']].map(([v, l]) => `<a href="#/${v}"${v === on ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
+const agentTabs = on => `<h1 class="atitle">${on === 'live' ? 'Live feed' : 'Agent stats'}</h1>`;
 // ---------- live feed: every MCP call as it happens (server-sent events from /api/live) ----------
 let liveTimer = 0;
 const live = {recs: [], key: '', kind: '', paused: false, unseen: 0, lastShown: null, ready: false};
@@ -2676,8 +2674,8 @@ let agentES = null, beatTimer = 0;
 function beat(recs) {  // pulse for a minute after the newest call (history older than that doesn't count)
   const newest = Math.max(...recs.map(r => Date.parse(r.time) || 0)), left = 60e3 - (Date.now() - newest);
   if (left <= 0) return;
-  const b = $('#agentsbtn'); b.classList.add('on'); b.title = 'Agents: working right now. Live feed and stats';
-  clearTimeout(beatTimer); beatTimer = setTimeout(() => { b.classList.remove('on'); b.title = 'Agents: live feed and stats'; }, left);
+  const b = $('#agentsbtn'); b.classList.add('on'); b.title = 'Live feed: agents are working right now';
+  clearTimeout(beatTimer); beatTimer = setTimeout(() => { b.classList.remove('on'); b.title = 'Live feed: what agents are doing'; }, left);
 }
 function agentStream() {
   if (agentES && agentES.readyState !== 2) return;  // 2 = closed for good (e.g. the proxy answered 502 while the server was away)
