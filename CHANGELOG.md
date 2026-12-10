@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.37 (2026-12-10)
+
+- **The cog is a menu:** Settings… · API keys · Agent stats · Brain health · What's new · Log out.
+- **Settings is short and grouped:** *On this device* (theme, "Open notes in", "Start page", ask box, tasks count; stored per browser, so phone and computer each keep their own), *For the whole brain* (weekly digest) and *Account* (password). The title bar with a ✕ stays at the top while you scroll; changes are saved as you make them.
+- **API keys have their own page:** the three access levels explained up front, 7-day writes, reads, searches and errors per key, "watch live" (the feed filtered to that key) and "stats" links, keys unused for 60+ days dimmed with a hint to revoke them, and a warning on the shared `MCP_TOKEN`. A new key comes with the MCP address and a ready `claude mcp add` command, each with a copy button.
+- **Search index status** moved to the top of Brain health; the header's "Indexing…" notice opens it.
+- Log out moved from Settings to the cog menu.
+
 ## 0.0.36 (2026-12-10)
 
 - **Agents button** in the header (pulse icon): opens the Live feed and Stats (the former Activity page) as two tabs. While an agent has made a call in the last minute, the icon slowly glows in the home brain's spark red; it doesn't move.

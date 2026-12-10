@@ -67,9 +67,10 @@ def test_keys_listing_counts_reads_and_searches(app, client):  # noqa: F811
     app.keys.create("reader-bot")
     for tool in ("search", "grep_notes", "read_note", "read_notes", "read_note", "write_note"):
         mcp_server.audit_write(app.AUDIT, {"time": "2999-01-01T00:00:00+00:00", "key": "reader-bot", "tool": tool})
+    mcp_server.audit_write(app.AUDIT, {"time": "2999-01-01T00:00:00+00:00", "key": "reader-bot", "tool": "read_note", "error": "FileNotFoundError"})
     mcp_server.audit_write(app.AUDIT, {"time": "2000-01-01T00:00:00+00:00", "key": "reader-bot", "tool": "search"})
     k = next(k for k in client.get("/api/keys").json() if k["name"] == "reader-bot")
-    assert (k["reads_7d"], k["searches_7d"]) == (3, 2)
+    assert (k["reads_7d"], k["searches_7d"], k["errors_7d"]) == (4, 2, 1)
 
 
 def test_each_agent_write_is_its_own_commit(tmp_path, monkeypatch):

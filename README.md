@@ -34,8 +34,8 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
 - **Read-only keys** for agents that should look but not touch.
 - **No secrets in the brain:** writes that look like credentials (API keys, private keys, passwords) are refused. Add
   your own patterns in `secret-patterns.txt`.
-- **Audit log:** every MCP call is logged with the key, tool and paths (never note text), and Settings shows each key's
-  writes, reads and searches for the last 7 days.
+- **Audit log:** every MCP call is logged with the key, tool and paths (never note text), and the API keys page shows each
+  key's writes, reads, searches and errors for the last 7 days.
 - **PDFs in `attachments/`** (e.g. from Obsidian) are searchable and readable like uploaded documents.
 - **Review mode per key:** an agent's writes become proposals you approve or reject with a diff. Use it for agents that read
   the web or other untrusted text.
@@ -186,8 +186,8 @@ uv run --env-file .env uvicorn hjernefnutt.app:app --host 127.0.0.1 --port 8765
 
 ## Connect an agent
 
-Create a key in **Settings → API keys**, one per agent, so each agent's changes are recorded under its own name. Keys can
-be read-only, renamed and revoked there. Then point the MCP client at:
+Create a key on the **API keys** page (the cog menu, top right), one per agent, so each agent's changes are recorded
+under its own name. Keys can write, have their writes reviewed, or be read-only, and can be renamed and revoked there. Then point the MCP client at:
 
 ```
 URL:     http://<host>:8765/mcp      (streamable HTTP)

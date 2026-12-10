@@ -363,13 +363,20 @@
   #k-list .s { color:var(--fg); opacity:.85; font-size:13.5px; }
   #k-list .hd { color:var(--dim); font-size:12px; padding:8px 16px 4px; text-transform:uppercase; letter-spacing:.05em; }
   mark { background:rgb(229 192 123 / .28); color:var(--fg); border-radius:3px; padding:0 2px; }
-  #ask-up .body, #mv .body, #settings .body { padding:22px; } #settings .row { display:flex; justify-content:flex-end; margin-top:18px; }
+  #ask-up .body, #mv .body, #settings .body { padding:22px; }
+  .setgrp { font:600 12px var(--sans); text-transform:uppercase; letter-spacing:.06em; color:var(--mut); margin:16px 0 0; }
+  .setgrp:first-of-type { margin-top:4px; } .setgrp span { display:block; text-transform:none; letter-spacing:0; font-weight:400; font-size:12.5px; margin-top:3px; }
+  .sethd { position:sticky; top:0; z-index:3; display:flex; align-items:center; gap:12px; margin:-22px -22px 16px; padding:14px 14px 12px 22px;
+           background:var(--panel); border-bottom:1px solid var(--line); } .sethd > span:first-child { font-size:18px; } .sethd .mut { font-size:12.5px; flex:1; } #settings .row { display:flex; justify-content:flex-end; margin-top:18px; }
   .setrow { display:flex; align-items:center; gap:24px; justify-content:space-between; padding:14px 0; border-top:1px solid var(--line); }
   .setrow .mut { font-size:13px; } #settings { width:min(760px, 94vw); }
   .krow { display:grid; grid-template-columns:12rem minmax(0,1fr) auto auto auto; align-items:center; gap:4px 14px; padding:9px 2px;
     border-bottom:1px solid var(--line); } .krow:last-child { border:0; }
   .krow > :first-child { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .krow code { font:12.5px var(--mono); color:var(--mut); } .krow .r { color:var(--mut); font-size:12.5px; grid-column:1 / -1; grid-row:2; }  /* details under the name */
+  .krow code { font:12.5px var(--mono); color:var(--mut); } .krow .r a { color:var(--acc); text-decoration:none; } .kerr { color:var(--bad); }
+  .kwarn { color:var(--warn); } .krow.kold > :first-child { opacity:.55; }
+  .klegend { display:grid; gap:4px; font-size:13.5px; color:var(--mut); margin:10px 0 6px; padding:10px 14px; border:1px solid var(--line); border-radius:10px; } .klegend b { color:var(--fg); }
+  #key-fresh { border:1px solid var(--line2); border-radius:10px; padding:14px; margin:8px 0 14px; } #key-fresh pre { white-space:pre-wrap; word-break:break-all; } .krow .r { color:var(--mut); font-size:12.5px; grid-column:1 / -1; grid-row:2; }  /* details under the name */
   #key-fresh { margin:12px 0 6px; padding:12px 14px; border:1px solid var(--ok); border-radius:10px; background:rgb(62 207 142 / .07); }
   #key-fresh pre { margin:8px 0 0; font:12.5px var(--mono); white-space:pre-wrap; word-break:break-all; user-select:all; } #set-start { max-width:360px; } #mv .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
   select.txt { background:var(--panel); border:1px solid var(--line2); border-radius:9px; padding:9px 10px; color:var(--fg); font:inherit; }
@@ -500,7 +507,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
     <button class="ib" id="daily" title="Today's journal note"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></button>
     <button class="ib" data-view="graph" title="Graph: how notes link together"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="17" r="2.5"/><path d="m10.8 7.2-4.6 8.6M13.2 7.2l4.6 7.6M7.5 17.8h9"/></svg></button>
     <button class="ib" data-view="chat" title="Chat (local model, sees both vaults)"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
-    <button class="ib" id="setbtn" title="Settings"><svg class="i" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button class="ib" id="setbtn" title="Settings, API keys, agent stats, brain health, log out" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
   </div>
 </header>
 
@@ -583,6 +590,13 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
     <section id="v-health" class="view" hidden></section>
     <section id="v-activity" class="view" hidden></section>
     <section id="v-live" class="view" hidden></section>
+    <section id="v-keys" class="view" hidden><div class="page"><h1>API keys</h1>
+      <div class="sub">One key per AI agent or tool, so you can see who did what and switch one off without touching the others. Keys reach the mcp vault only, never private.</div>
+      <div class="klegend"><div><b>Can write</b> changes notes directly; every edit shows under its name in Changes and History.</div>
+        <div><b>Review writes</b> turns every write into a proposal you approve. Use it for agents that read the web or other text you don't control.</div>
+        <div><b>Read-only</b> can search and read, nothing else.</div></div>
+      <div style="display:flex;justify-content:flex-end;margin:6px 0 4px"><button type="button" class="btn p" id="key-new">New key</button></div>
+      <div id="key-fresh" hidden></div><div id="key-list"></div></div></section>
     <section id="v-table" class="view" hidden></section>
     <section id="v-folder" class="view" hidden></section>
     <section id="v-clip" class="view" hidden></section>
@@ -602,26 +616,22 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
 
 <dialog id="k" aria-label="Search"><input id="k-input" placeholder="Search notes and documents…" aria-label="Search" autocomplete="off"><div id="k-list" role="listbox"></div></dialog>
 <dialog id="settings" aria-label="Settings"><form method="dialog" class="body">
-  <div style="font-size:18px;margin-bottom:18px">Settings</div>
-  <div class="setrow"><div><b>Default view</b><div class="mut">How a note opens. You can still switch per note.</div></div>
-    <div class="seg" id="set-mode"><button type="button" data-v="editor">Editor</button><button type="button" data-v="preview">Preview</button><button type="button" data-v="both">Both</button></div></div>
-  <div class="setrow"><div><b>Start view</b><div class="mut">Shown when hjernefnutt opens and when you click the logo.</div></div>
-    <select class="txt" id="set-start" aria-label="Start view"></select></div>
+  <div class="sethd"><span>Settings</span><span class="mut">Changes are saved as you make them.</span><button type="button" class="ib" data-close title="Close (Esc)" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+  <h3 class="setgrp">On this device<span>Stored in this browser: your phone and computer each keep their own.</span></h3>
   <div class="setrow"><div><b>Theme</b><div class="mut">System follows your device's light/dark setting.</div></div>
     <div class="seg" id="set-theme"><button type="button" data-v="">System</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
-  <div class="setrow"><div><b>Weekly digest</b><div class="mut">A note per week in the mcp vault with new and changed notes and tasks.</div></div>
-    <select class="txt" id="set-digest" aria-label="Weekly digest"><option value="auto">Automatic</option><option value="manual">Only when I ask</option><option value="off">Off</option></select></div>
+  <div class="setrow"><div><b>Open notes in</b><div class="mut">Editor, Preview or both side by side. You can still switch per note.</div></div>
+    <div class="seg" id="set-mode"><button type="button" data-v="editor">Editor</button><button type="button" data-v="preview">Preview</button><button type="button" data-v="both">Both</button></div></div>
+  <div class="setrow"><div><b>Start page</b><div class="mut">Shown when hjernefnutt opens and when you click the logo.</div></div>
+    <select class="txt" id="set-start" aria-label="Start page"></select></div>
   <div class="setrow"><div><b>Ask box on the home view</b><div class="mut">"Ask your brain" under the brain; it opens the chat with your question.</div></div>
     <input type="checkbox" id="set-homeask" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Ask box on the home view"></div>
   <div class="setrow"><div><b>Count on the Tasks button</b><div class="mut">How many open <code>- [ ]</code> tasks there are across your notes, in grey.</div></div>
     <input type="checkbox" id="set-taskcount" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Count on the Tasks button"></div>
-  <div class="setrow" style="display:block"><div style="display:flex;align-items:center;gap:12px"><div><b>API keys</b>
-      <div class="mut">One per AI agent or tool. They give read/write access to the mcp vault only, never private.</div></div>
-      <button type="button" class="btn" id="key-new" style="margin-left:auto;flex:none">New key</button></div>
-    <div id="key-fresh" hidden></div><div id="key-list"></div></div>
-  <div class="setrow" style="display:block"><div><b>Search index</b>
-      <div class="mut">Meilisearch: keyword + semantic (bge-m3). Changes are indexed as they're saved.</div></div>
-    <div id="idx-info"></div></div>
+  <h3 class="setgrp">For the whole brain</h3>
+  <div class="setrow"><div><b>Weekly digest</b><div class="mut">A note per week in the mcp vault with new and changed notes and tasks.</div></div>
+    <select class="txt" id="set-digest" aria-label="Weekly digest"><option value="auto">Automatic</option><option value="manual">Only when I ask</option><option value="off">Off</option></select></div>
+  <h3 class="setgrp">Account</h3>
   <div class="setrow" style="display:block"><div style="display:flex;align-items:center;gap:12px"><div><b>Password</b>
       <div class="mut">For signing in to this web UI. Changing it signs out every other browser.</div></div>
       <button type="button" class="btn" id="pw-open" style="margin-left:auto;flex:none">Change password</button></div>
@@ -632,9 +642,8 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
       <div class="mut" id="pw-msg" role="alert"></div>
       <div style="display:flex;gap:8px"><button type="button" class="btn" id="pw-cancel">Cancel</button><button type="button" class="btn p" id="pw-save">Save password</button></div>
     </div></div>
-  <div class="mut" style="font-size:13px;margin:4px 0 12px">hjernefnutt <span id="version"></span> ·
-    <a href="#/changelog" id="whatsnew" style="color:var(--acc)">What's new</a></div>
-  <div class="row" style="justify-content:space-between"><button type="button" class="btn" id="logout">Log out</button><span style="flex:1"></span><button type="button" class="btn" id="healthbtn">Brain health…</button><button class="btn p" value="ok">Done</button></div>
+  <div class="row" style="justify-content:space-between;align-items:center"><span class="mut" style="font-size:13px">hjernefnutt <span id="version"></span> ·
+    <a href="#/changelog" id="whatsnew" style="color:var(--acc)">What's new</a></span><button class="btn p" value="ok">Done</button></div>
 </form></dialog>
 <div id="ctx" role="menu" hidden></div>
 <dialog id="askdlg" aria-labelledby="ask-t"><form method="dialog" class="body">
@@ -879,15 +888,15 @@ async function show(name) {
   view = name;
   if (name !== 'live') liveStop();
   $('#v-note').style.display = name === 'note' ? 'contents' : 'none';
-  for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'activity', 'live', 'table', 'clip', 'share', 'folder', 'changelog']) $(`#v-${v}`).hidden = v !== name;
+  for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'activity', 'live', 'keys', 'table', 'clip', 'share', 'folder', 'changelog']) $(`#v-${v}`).hidden = v !== name;
   $$('.tools .ib[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === name));
   $('#review').setAttribute('aria-pressed', REVIEW.some(r => r[0] === name));
   $('#agentsbtn').setAttribute('aria-pressed', ['live', 'activity'].includes(name));
   if (!['note', 'channel', 'history', 'table', 'folder'].includes(name)) setHash(name === 'chat' && chatId ? '/chat/' + chatId : '/' + name);
   if (name === 'channel') return true;
-  if (name !== 'note') setCrumb(null, {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', activity: 'Agents · Stats', live: 'Agents · Live', table: 'Table', clip: 'Clip a web page', share: 'Save to brain', changelog: "What's new"}[name]);
+  if (name !== 'note') setCrumb(null, {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', activity: 'Agents · Stats', live: 'Agents · Live', keys: 'API keys', table: 'Table', clip: 'Clip a web page', share: 'Save to brain', changelog: "What's new"}[name]);
   else if (current) setCrumb(current);
-  ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth, activity: loadActivity, live: openLive, changelog: loadChangelog})[name]?.();
+  ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth, activity: loadActivity, live: openLive, keys: openKeys, changelog: loadChangelog})[name]?.();
   return true;
 }
 $$('[data-view]').forEach(b => b.onclick = () => show(b.dataset.view));
@@ -1278,7 +1287,6 @@ $('#newnote').onclick = async () => {
   const path = p.endsWith('.md') ? p : p + '.md';
   createNote(side, path, split(path)[1].replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()));
 };
-$('#healthbtn').onclick = e => { e.target.closest('dialog').close(); show('health'); };
 $('#daily').hidden = !DIR.journal;  // JOURNAL_DIR set empty: no journal
 $('#daily').onclick = () => createNote('mcp', `${DIR.journal}${today()}.md`, today(), '[journal]');
 
@@ -1689,7 +1697,13 @@ window.addEventListener('drop', e => {
 });
 
 // ---------- settings ----------
-$('#setbtn').onclick = () => {
+// the cog: settings plus the pages you look at now and then
+$('#setbtn').onclick = e => { const b = e.currentTarget.getBoundingClientRect();
+  menu({preventDefault() {}, clientX: b.right - 200, clientY: b.bottom + 4, target: e.currentTarget}, 'hjernefnutt', [
+    {label: 'Settings…', run: openSettings}, '-',
+    {label: 'API keys', run: () => show('keys')}, {label: 'Agent stats', run: () => show('activity')}, {label: 'Brain health', run: () => show('health')},
+    {label: "What's new", run: () => show('changelog')}, '-', {label: 'Log out', run: logout}]); };
+function openSettings() {
   $$('#set-mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (settings.mode || 'preview')));
   $$('#set-theme button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (settings.theme || '')));
   $('#set-homeask').checked = settings.homeAsk !== false;
@@ -1697,14 +1711,22 @@ $('#setbtn').onclick = () => {
   const opt = (side, p) => `<option value="${side}:${esc(p)}" ${settings.start === side + ':' + p ? 'selected' : ''}>${esc(side)}/${esc(p)}</option>`;
   $('#set-start').innerHTML = `<option value="">Brain (home screen)</option>` + SIDES.map(side =>
     `<optgroup label="${side}">${paths[side].filter(p => !p.startsWith('files/')).map(p => opt(side, p)).join('')}</optgroup>`).join('');
-  $('#key-fresh').hidden = true; pwReset(false); pollIndex(); loadKeys(); $('#settings').showModal();
+  pwReset(false); $('#settings').showModal();
 };
+function openKeys() { $('#key-fresh').hidden = true; $('#key-fresh').innerHTML = ''; loadKeys(); }
+$('#key-list').addEventListener('click', e => { const a = e.target.closest('[data-watch]'); if (!a) return;
+  e.preventDefault(); live.key = a.dataset.watch; show('live'); });
 async function loadKeys() {
   const all = await api('/api/keys'), when = t => t ? ago(t) : 'never', ks = all.filter(k => k.id), tok = all.find(k => !k.id);
   const n = (c, one, many = one + 's') => `${c || 'no'} ${c === 1 ? one : many}`;
-  const w = k => ` · 7 days: ${n(k.writes_7d, 'write')}, ${n(k.reads_7d, 'read')}, ${n(k.searches_7d, 'search', 'searches')}`;
-  $('#key-list').innerHTML = (tok ? `<div class="krow"><b>MCP_TOKEN</b><code>from .env</code><span class="r">built-in, shared: agents name themselves${w(tok)}</span></div>` : '') +
-    ks.map(k => `<div class="krow">${badge(k.name)}<code>${esc(k.prefix)}…</code><span class="r">created ${ago(k.created)} · last used ${when(k.last_used)}${w(k)}</span>
+  const w = k => ` · 7 days: ${n(k.writes_7d, 'write')}, ${n(k.reads_7d, 'read')}, ${n(k.searches_7d, 'search', 'searches')}`
+    + (k.errors_7d ? `, <span class="kerr">${n(k.errors_7d, 'error')}</span>` : '');
+  const old = k => Date.now() - Date.parse(k.last_used || k.created) > 60 * 864e5;  // unused for 60+ days
+  const links = name => ` · <a href="#/live" data-watch="${esc(name)}">watch live</a> · <a href="#/activity">stats</a>`;
+  $('#key-list').innerHTML = (tok ? `<div class="krow"><b>MCP_TOKEN</b><code>from .env</code><span class="r">built-in and shared${w(tok)}<br>
+      <span class="kwarn">Agents using it can call themselves anything. Give each agent its own key above, then remove MCP_TOKEN from .env.</span></span></div>` : '') +
+    (ks.length ? '' : '<p class="note-msg">No keys yet. Make one per agent with New key.</p>') +
+    ks.map(k => `<div class="krow${old(k) ? ' kold' : ''}">${badge(k.name)}<code>${esc(k.prefix)}…</code><span class="r">created ${ago(k.created)} · last used ${when(k.last_used)}${w(k)}${links(k.name)}${old(k) ? `<br><span class="kwarn">Unused for over 60 days: revoke it if that agent is gone.</span>` : ''}</span>
       <select class="ro" data-ro="${esc(k.id)}" aria-label="What ${esc(k.name)} may do" title="Review writes: every write becomes a proposal you approve under Proposals. For agents that read the web or other untrusted text.">
         ${[['write', 'Can write'], ['review', 'Review writes'], ['read', 'Read-only']].map(([v, t]) =>
           `<option value="${v}" ${(k.readonly ? 'read' : k.review ? 'review' : 'write') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
@@ -1712,15 +1734,20 @@ async function loadKeys() {
       <button type="button" class="lnk" style="color:var(--bad)" data-revoke="${esc(k.id)}" data-name="${esc(k.name)}">Revoke</button></div>`).join('');
 }
 $('#key-new').onclick = async () => {
-  const name = await ask({title: 'New API key', body: 'Name it after the AI that will use it. The name shows up wherever it is listed. Tick "read-only" in the list afterwards to stop it writing.', ok: 'Create key', value: '', placeholder: 'e.g. scout'});
+  const name = await ask({title: 'New API key', body: 'Name it after the AI that will use it: every change it makes shows under this name. Pick what it may do in the list afterwards (it starts as Can write).', ok: 'Create key', value: '', placeholder: 'e.g. scout'});
   if (!name?.trim()) return;
   try {
     const k = await api('/api/keys', json('POST', {name}));
     $('#key-fresh').hidden = false;
+    const cc = `claude mcp add --transport http hjernefnutt ${location.origin}/mcp --header "Authorization: Bearer ${k.key}"`;
     $('#key-fresh').innerHTML = `<b>Key for ${esc(k.name)}</b>: copy it now, it won't be shown again.
-      <pre>${esc(k.key)}</pre><div class="mut" style="margin-top:10px">MCP: <code>${esc(location.origin)}/mcp</code> with header <code>Authorization: Bearer &lt;key&gt;</code>.</div>
-      <button type="button" class="btn" id="key-copy" style="margin-top:10px">Copy key</button>`;
-    $('#key-copy').onclick = () => navigator.clipboard.writeText(k.key).then(() => toast('Key copied'), () => toast('Select the key and copy it', 'bad'));
+      <pre>${esc(k.key)}</pre><button type="button" class="btn" data-copy="key">Copy key</button>
+      <div class="mut" style="margin-top:14px">Any MCP client: address <code>${esc(location.origin)}/mcp</code> (streamable HTTP) with the header <code>Authorization: Bearer &lt;key&gt;</code>.</div>
+      <div class="mut" style="margin-top:8px">Claude Code:</div><pre>${esc(cc)}</pre><button type="button" class="btn" data-copy="cc">Copy command</button>
+      <button type="button" class="lnk" data-close-fresh style="float:right">Done, hide the key</button>`;
+    $('#key-fresh').onclick = ev => { const b = ev.target.closest('[data-copy],[data-close-fresh]'); if (!b) return;
+      if (b.dataset.closeFresh !== undefined) { $('#key-fresh').hidden = true; $('#key-fresh').innerHTML = ''; return; }
+      navigator.clipboard.writeText(b.dataset.copy === 'key' ? k.key : cc).then(() => toast('Copied'), () => toast('Select it and copy it', 'bad')); };
   } catch (e) { toast(e.message, 'bad'); }
   loadKeys();
 };
@@ -1764,12 +1791,12 @@ async function pollIndex() {
     $('#idx').textContent = busy ? (setup ? 'Setting up semantic search' : `Indexing ${pending} change${pending === 1 ? '' : 's'}`) + (prog ? ` · ${prog.percent}%` : '…')
       : 'Semantic search failing';  // the embedding endpoint is down: keyword search still works, retried every minute
     $('#idx').title = prog ? `${prog.stage}${prog.total ? ` (${prog.done} of ${prog.total})` : ''}. Click for details.` : 'Click for details.';
-    $('#idx-info').innerHTML = sides.map(([side, v]) => `<div>${side === 'private' ? I.lock : I.server}<b>${esc(side)}</b>
+    if ($('#idx-info')) $('#idx-info').innerHTML = sides.map(([side, v]) => `<div>${side === 'private' ? I.lock : I.server}<b>${esc(side)}</b>
       <span class="mut">${v.notes} notes · ${v.chunks} chunks · semantic ${esc(v.embedder)} · ${v.pending ? `${v.pending} queued` : 'up to date'}${v.progress ? ` · ${v.progress.percent}%, ${esc(v.progress.stage)}${v.progress.total ? ` ${v.progress.done}/${v.progress.total}` : ''}` : ''}${v.error ? ` · ${esc(v.error)}` : ''}</span></div>`).join('');
   } catch { $('#idx').hidden = true; $('pre.brain').classList.remove('busy'); }
   idxTimer = setTimeout(pollIndex, busy ? 2000 : 10000);
 }
-$('#idx').onclick = () => $('#setbtn').click();
+$('#idx').onclick = () => show('health');
 $('#pw-open').onclick = () => pwReset(true);
 $('#pw-cancel').onclick = () => pwReset(false);
 $('#pw-save').onclick = async () => {
@@ -1781,8 +1808,8 @@ $('#pw-save').onclick = async () => {
   catch (e) { msg(e.status === 403 ? 'The current password is wrong.' : e.message); }
 };
 $('#pw-form').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#pw-save').click(); } });  // don't submit (close) the dialog
-$('#logout').onclick = async () => { await api('/api/logout', {method: 'POST'}).catch(() => {});
-  await clearOffline(); location.href = '/login'; };
+async function logout() { await api('/api/logout', {method: 'POST'}).catch(() => {});
+  await clearOffline(); location.href = '/login'; }
 $('#set-mode').onclick = e => { const b = e.target.closest('button[data-v]'); if (!b) return;
   settings.mode = b.dataset.v; store.settings = JSON.stringify(settings);
   $$('#set-mode button').forEach(x => x.setAttribute('aria-pressed', x === b)); };
@@ -2480,7 +2507,7 @@ function liveRender() {
   live.lastShown = shown.at(-1) || null; live.unseen = 0; $('#lnew').hidden = true; liveBottom();
 }
 function liveKeys() {
-  const keys = [...new Set(live.recs.map(r => r.key || '?'))].sort(), sel = $('#lkey');
+  const keys = [...new Set([...live.recs.map(r => r.key || '?'), ...(live.key ? [live.key] : [])])].sort(), sel = $('#lkey');  // a key from "watch live" may have no calls yet
   if (sel && sel.options.length - 1 !== keys.length) sel.innerHTML = '<option value="">All keys</option>' + keys.map(k => `<option${k === live.key ? ' selected' : ''}>${esc(k)}</option>`).join('');
 }
 function liveAdd(recs) {
@@ -2584,7 +2611,7 @@ async function loadHealth() {
       ? rows.slice(0, 5).join('') + `<div class="hmore" hidden>${rows.slice(5).join('')}</div><button class="lnk" data-more>Show ${rows.length - 5} more</button>`
       : rows.join('')}</div>`; };
   const group = (label, ...secs) => `<div class="hgrp"><div class="glabel">${label}</div>${secs.join('')}</div>`;
-  const body = group('Safety', sec('Hidden characters', 'Invisible characters (zero-width, text-direction or Unicode tag characters) that hide text from you but not from an AI. Open the note: the editor shows them as red dots. Remove any you did not put there.', all('hidden').map(([s, x]) => row(s, x.path, `${x.count} hidden`)), 'bad'))
+  const body = `<div class="hsec"><h2>Search</h2><div class="hint">Meilisearch: keyword + semantic search. Changes are indexed as they're saved.</div><div id="idx-info"></div></div>` + group('Safety', sec('Hidden characters', 'Invisible characters (zero-width, text-direction or Unicode tag characters) that hide text from you but not from an AI. Open the note: the editor shows them as red dots. Remove any you did not put there.', all('hidden').map(([s, x]) => row(s, x.path, `${x.count} hidden`)), 'bad'))
     + group('Links', sec('Broken links', "[[Links]] to notes that don't exist in either vault (archive left out).", all('broken').map(([s, x]) => row(s, x.path, '→ [[' + esc(x.target) + ']]', 'broken', x.target)))
     , sec('Orphans', 'Notes nothing links to. Link them from their topic MOC so search and agents find them (inbox, journal, archive and MOCs left out).', all('orphans').map(([s, p]) => row(s, p, '', 'orphan'))))
     + group('Upkeep', sec('Projects without status', esc(DIR.projects) + ' notes with no <code>status:</code> in their frontmatter.', all('no_status').map(([s, p]) => row(s, p, '', 'status')))
@@ -2596,6 +2623,7 @@ async function loadHealth() {
       r.combine.pairs.map(x => row(x.side, x.path, `+ ${esc(x.other)}`, 'duplicate', x.other)), 'warn', true));
   $('#v-health').innerHTML = `<div class="page"><h1>Brain health</h1><div class="sub">Things that make the brain harder for you and the AIs to use. Click a note to open it${chatOn ? ', or press Suggest to let the local model propose a fix you can apply' : ''}.</div>
     <div class="hsum">${issues ? `<b>${issues}</b> thing${issues === 1 ? '' : 's'} to look at.` : '✓ All clear.'}</div>${body}</div>`;
+  pollIndex();  // fills the Search card
   // the scan already decided: show its verdict ready to apply (merge the smaller note into the other one)
   const csec = [...$('#v-health').querySelectorAll('.hsec')].find(x => x.querySelector('h2')?.textContent.startsWith('Could be combined'));
   r.combine.pairs.forEach((x, i) => csec?.querySelectorAll('.hrow')[i]?.after(fixBox('duplicate',
@@ -2811,7 +2839,7 @@ async function openShare(q) {
   })();
 })();
 function route(start) {  // URL hash → view; on startup an empty hash means the start view, on Back it means the brain view
-  const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health|activity|live|changelog)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
+  const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health|activity|live|keys|changelog)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
   if (c) return openChat(c[1]);
   const cl = location.hash.match(/^#\/clip(?:\?url=(.*))?$/);
   if (cl) return openClip(cl[1] ? dec(cl[1]) : '');

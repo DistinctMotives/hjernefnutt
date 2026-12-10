@@ -276,13 +276,13 @@ def list_keys():
     writes = Counter(approved(a) for c in shared._log("--since=7 days ago") for acts in c["actors"].values() for a in acts)
     with shared.lock:  # writers add to these sets from other threads
         writes.update(approved(a) for actors in shared.authors.values() for a in actors)
-    reads, searches = audit_counts()
-    out = [k | {"writes_7d": writes.get(k["name"], 0), "reads_7d": reads[k["name"]], "searches_7d": searches[k["name"]]}
-           for k in keys.list()]
+    reads, searches, errors = audit_counts()
+    out = [k | {"writes_7d": writes.get(k["name"], 0), "reads_7d": reads[k["name"]], "searches_7d": searches[k["name"]],
+                "errors_7d": errors[k["name"]]} for k in keys.list()]
     if MCP_TOKEN:  # the legacy shared token, only when one is set
         out.append({"id": "", "name": "MCP_TOKEN", "writes_7d": sum(n for a, n in writes.items()
                     if not a.startswith(("owner", "hjernefnutt")) and a not in {k["name"] for k in keys.keys}),
-                    "reads_7d": reads["mcp-token"], "searches_7d": searches["mcp-token"]})
+                    "reads_7d": reads["mcp-token"], "searches_7d": searches["mcp-token"], "errors_7d": errors["mcp-token"]})
     return out
 
 
@@ -304,15 +304,17 @@ def audit_records(days: int):
 
 
 def audit_counts() -> tuple:
-    """Reads and searches per key name in the last 7 days, from the MCP audit log and its rotated .1 file."""
+    """Reads, searches and failed calls per key name in the last 7 days, from the MCP audit log and its rotated .1 file."""
     from collections import Counter
-    reads, searches = Counter(), Counter()
+    reads, searches, errors = Counter(), Counter(), Counter()
     for r in audit_records(7):
+        if r.get("error"):
+            errors[r.get("key")] += 1
         c = reads if r.get("tool") in ("read_note", "read_notes") else \
             searches if r.get("tool") in ("search", "grep_notes", "list_notes") else None
         if c is not None:
             c[r.get("key")] += 1
-    return reads, searches
+    return reads, searches, errors
 
 
 class Live:
