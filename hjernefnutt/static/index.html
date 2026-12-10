@@ -1405,6 +1405,9 @@ async function fetchChanges() {
 }
 async function loadChanges(refetch = true) {
   if (refetch) await fetchChanges();
+  // a redraw (live refresh, filter chip) keeps the rows and diffs that were open
+  const keep = {rows: new Set([...$$('#v-changes .crow.open')].map(r => r.dataset.k)),
+    diffs: new Map([...$$('#v-changes [data-dk]')].filter(d => d.innerHTML).map(d => [d.dataset.dk, d.innerHTML]))};
   // the view already holds the whole window, so the actor chips filter here: chips for every actor stay visible
   const actors = [...new Set(changes.map(c => c.actor))].sort();
   if (!actors.includes(actorFilter)) actorFilter = '';
@@ -1421,15 +1424,18 @@ async function loadChanges(refetch = true) {
     ${groups.length ? groups.map((g, gi) => {
       const d = dayLabel(g.edits[0].date), head = d !== day ? `<div class="grp"><div class="day">${esc(day = d)}</div></div>` : '';
       const [dir, name] = split(g.path), actors = [...new Set(g.edits.map(e => e.actor))];
-      return head + `<div class="crow" data-g="${gi}">${I.chev}<span class="dot ${g.edits.some(isUnseen) ? 'on' : ''}"></span>
+      return head + `<div class="crow" data-g="${gi}" data-k="${esc(g.side + ':' + g.path + ':' + g.day)}">${I.chev}<span class="dot ${g.edits.some(isUnseen) ? 'on' : ''}"></span>
         <span class="nm">${g.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name)}</span>
         ${g.edits.some(e => e.status === 'created') ? '<span class="new">new</span>' : ''}
         <span class="r">${actors.map(badge).join('')}<span>${g.edits.length} edit${g.edits.length === 1 ? '' : 's'}</span><span>${fmtTime(g.edits[0].date)}</span></span></div>
         <div class="cbody" id="cg-${gi}" hidden><button class="btn" data-open="${gi}">Open note</button>
         ${g.edits.map((e, ei) => `<div class="edit"><span class="t">${fmtTime(e.date)}</span>${badge(e.actor)}<span class="mut">${e.status}</span>
           <span class="acts">${e.commit ? `<button class="lnk" data-diff="${gi}.${ei}">Diff</button><button class="lnk" data-undo="${gi}.${ei}">Revert</button>` : '<span class="mut">not committed yet</span>'}</span></div>
-          <div id="cd-${gi}-${ei}"></div>`).join('')}</div>`;
+          <div id="cd-${gi}-${ei}" data-dk="${esc(e.commit + ':' + g.path)}"></div>`).join('')}</div>`;
     }).join('') : '<p class="note-msg">No changes by agents in the last 7 days.</p>'}</div>`;
+  for (const r of $$('#v-changes .crow')) if (keep.rows.has(r.dataset.k)) { r.classList.add('open'); $(`#cg-${r.dataset.g}`).hidden = false; }
+  for (const d of $$('#v-changes [data-dk]')) if (keep.diffs.has(d.dataset.dk)) {
+    d.innerHTML = keep.diffs.get(d.dataset.dk); const b = d.previousElementSibling.querySelector('[data-diff]'); if (b) b.textContent = 'Hide diff'; }
   if ($('#digestbtn')) $('#digestbtn').onclick = async () => {
     try { const r = await api('/api/digest', {method: 'POST'}); await loadTree(); openNote('mcp', r.path); }
     catch (e) { toast('Could not write the digest: ' + e.message, 'bad'); }
@@ -2178,9 +2184,12 @@ async function status() {
   // notes agents create show up without a reload: redraw the tree only when the list changed, so scroll and folders stay put
   const refreshTree = async () => { const p = await api('/api/tree'); if (JSON.stringify(p) !== JSON.stringify(paths)) loadTree(p); };
   // notes and chats made elsewhere (another device, an agent) show up within 15 s, and at once when the tab is shown again
-  setInterval(() => { if (!document.hidden) { refreshTree().catch(() => {}); loadChats(); loadChannels(); } }, 15000);
+  // the Changes view follows new agent edits too, redrawn only when the list changed
+  const refreshChanges = async () => { if (view !== 'changes') return; const before = JSON.stringify(changes);
+    await fetchChanges(); if (JSON.stringify(changes) !== before) loadChanges(false); };
+  setInterval(() => { if (!document.hidden) { refreshTree().catch(() => {}); loadChats(); loadChannels(); refreshChanges().catch(() => {}); } }, 15000);
   setInterval(() => { status(); refreshCounts(); }, 60000);
-  resync = () => { refreshTree().catch(() => {}); loadChats(); loadChannels(); refreshCounts().catch(() => {}); status().catch(() => {}); pollIndex(); };
+  resync = () => { refreshTree().catch(() => {}); refreshChanges().catch(() => {}); loadChats(); loadChannels(); refreshCounts().catch(() => {}); status().catch(() => {}); pollIndex(); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshCounts().catch(() => {}); refreshTree().catch(() => {}); loadChats(); loadChannels(); } });
   route(true);
   window.addEventListener('popstate', () => route(false));
