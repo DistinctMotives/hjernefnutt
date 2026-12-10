@@ -62,3 +62,23 @@ def test_keys_listing_counts_reads_and_searches(app, client):  # noqa: F811
     mcp_server.audit_write(app.AUDIT, {"time": "2000-01-01T00:00:00+00:00", "key": "reader-bot", "tool": "search"})
     k = next(k for k in client.get("/api/keys").json() if k["name"] == "reader-bot")
     assert (k["reads_7d"], k["searches_7d"]) == (3, 2)
+
+
+def test_each_agent_write_is_its_own_commit(tmp_path, monkeypatch):
+    """Two agents editing within the same minute stay apart in git, so the change marks can credit each line."""
+    import subprocess
+    for k in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{k}_NAME", "tester")
+        monkeypatch.setenv(f"GIT_{k}_EMAIL", "t@t")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    v = Vault("x", tmp_path, Client("http://127.0.0.1:1"), tmp_path / "f")
+    v.index_text = v.unindex = lambda *a, **k: None
+    v.write("n.md", "one\ntwo\n", "owner (web UI)"); v.git_sync()
+    m = mcp_server.build(v)
+    agent = lambda k: SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(
+        state=SimpleNamespace(key=k, readonly=False, review=False))))
+    asyncio.run(m.call_tool("edit_note", {"path": "n.md", "old": "one", "new": "ONE"}, agent("scout")))
+    asyncio.run(m.call_tool("append_note", {"path": "n.md", "text": "three"}, agent("planner")))
+    assert [c["actors"] for c in v._log("-n2")] == [{"n.md": ["planner"]}, {"n.md": ["scout"]}]
+    u = v.unseen("n.md", "1 day ago")
+    assert u["edits"] == 2 and {c["line"]: c["by"] for c in u["changed"]} == {1: "scout", 3: "planner"}

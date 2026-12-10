@@ -262,6 +262,16 @@
   .titem { padding:3px 8px 3px 22px; border-radius:5px; text-indent:-14px; } .titem:hover { background:var(--sel); } .titem input { margin:0 6px 0 0; vertical-align:-2px; accent-color:var(--c-green); cursor:pointer; } .titem.done .tx { text-decoration:line-through; color:var(--mut); }
   .titem .sec { color:var(--mut); font-size:12px; margin-left:6px; }
   .titem a { color:var(--acc); text-decoration:none; } .titem a:hover { text-decoration:underline; } .titem .br { color:var(--dim); font:.75em var(--mono); }
+  /* what agents changed since you last looked: bar above the note, marks on the lines (editor) or blocks (preview) */
+  .chgbar { display:flex; align-items:center; gap:10px; padding:8px 14px; background:color-mix(in srgb, var(--acc) 10%, transparent); border-bottom:1px solid var(--line); font-size:13px; }
+  .chgbar .btn { margin-left:auto; }
+  .cm-chg { background:color-mix(in srgb, var(--ok) 13%, transparent); box-shadow:inset 3px 0 var(--ok); }
+  .cm-was { display:inline-block; width:3px; height:1.1em; margin-right:4px; vertical-align:text-bottom; background:var(--bad); border-radius:2px; cursor:help; }
+  #pv .md > .chg, #pv .md > .was { position:relative; }
+  #pv .md > .chg { background:color-mix(in srgb, var(--ok) 13%, transparent); border-radius:4px; }
+  #pv .md > .chg::before, #pv .md > .was::after { content:""; position:absolute; left:-10px; top:0; bottom:0; width:3px; border-radius:2px; background:var(--ok); }
+  #pv .md > .was::after { left:-15px; bottom:auto; height:1.1em; background:var(--bad); }
+  .hver { border:1px solid var(--line); border-radius:8px; padding:4px 18px; margin:6px 0 14px; max-height:60vh; overflow:auto; }
   .conflict { display:flex; align-items:center; gap:10px; padding:10px 14px; background:rgb(240 180 41 / .12); border-bottom:1px solid var(--warn); }
 
   /* documents */
@@ -501,6 +511,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
           <button data-md="code" title="Inline code">&lt;/&gt;</button><button data-md="codeblock" title="Code block">{ }</button><button data-md="table" title="Table">⊞</button><button data-md="hr" title="Divider">—</button><span class="sep"></span>
           <button data-md="wikilink" title="Wikilink">[[ ]]</button><button data-md="callout" title="Callout">[!]</button>
         </div>
+        <div id="chgbar" class="chgbar" role="status" hidden></div>
         <div id="conflict" class="conflict" hidden></div>
         <div class="split" id="split"><div id="ed"></div><div id="pv"></div></div>
       </div>
@@ -943,17 +954,85 @@ async function loadCM() {
     {tag: [t.squareBracket, t.brace, t.punctuation], color: v('mut')}, {tag: t.definition(t.propertyName), color: v('c-pink')},
   ]);
   const markdown = () => yaml.yamlFrontmatter({content: md.markdown({codeLanguages: data.languages})});
-  return {...cm, ...md, markdown, keymap: view.keymap, theme: [dark ? od.oneDarkTheme : [], lang.syntaxHighlighting(style)]};
+  return {...cm, ...md, markdown, keymap: view.keymap, Decoration: view.Decoration, ViewPlugin: view.ViewPlugin, WidgetType: view.WidgetType, theme: [dark ? od.oneDarkTheme : [], lang.syntaxHighlighting(style)]};
+}
+// ---------- agent changes since you last looked: bar + marks ----------
+function chgBar() {
+  const m = current?.marks, b = $('#chgbar'); b.hidden = !m; if (!m) return;
+  b.innerHTML = `<span>Changed by ${m.actors.map(badge).join(' ')} · ${m.edits} edit${m.edits === 1 ? '' : 's'} since you last looked.
+    <span class="mut">Green: added or changed. Red mark: text replaced or removed there (hover it).</span></span>
+    <button class="btn" id="chgseen">Mark seen</button>`;
+  $('#chgseen').onclick = () => {
+    const key = current.side + ':' + current.path, s = seenNotes(); s[key] = new Date().toISOString(); store.seenNotes = JSON.stringify(s);
+    unseen.delete(key); $('#ccount').textContent = unseen.size || ''; markTreeDots(); clearMarks();
+  };
+}
+function clearMarks() { if (!current) return; current.marks = null; chgBar(); cmView?.plugin && chgP && cmView.dispatch({}); if (view === 'note') preview(); }
+async function reloadMarks() {
+  const {side, path} = current, key = side + ':' + path;
+  await fetchChanges().catch(() => {}); if (!unseen.has(key)) return;
+  const m = await api(`/api/unseen/${side}/${enc(path)}?since=${encodeURIComponent(seenFor(key))}`).catch(() => null);
+  if (current?.side !== side || current?.path !== path) return;
+  current.marks = m?.actors ? m : null; chgBar(); chgP && cmView?.plugin?.(chgP)?.reset(cmView); }
+const markWho = x => x.by ? `${x.by} · ${dayLabel(x.at)} ${fmtTime(x.at)}` : '';  // hover text: which edit wrote it
+let chgP = null;  // the editor plugin: line marks that follow edits; a line you edit yourself loses its mark
+function chgPlugin() {
+  if (!CM.ViewPlugin) return [];
+  class Was extends CM.WidgetType { constructor(w) { super(); this.w = w; } eq(o) { return o.w === this.w; }
+    toDOM() { const s = document.createElement('span'); s.className = 'cm-was';
+      s.title = (this.w.by ? `Removed by ${markWho(this.w)}` : 'Removed') + ':\n' + this.w.text; return s; } }
+  const build = doc => { const m = current?.marks; if (!m) return CM.Decoration.none;
+    const line = n => doc.line(Math.min(Math.max(n, 1), doc.lines)).from;
+    return CM.Decoration.set([...m.changed.filter(c => c.line <= doc.lines).map(c =>
+        CM.Decoration.line({class: 'cm-chg', attributes: {title: markWho(c)}, chg: c}).range(line(c.line))),
+      ...m.was.map(w => CM.Decoration.widget({widget: new Was(w), side: -1}).range(line(w.line)))], true); };
+  return chgP = CM.ViewPlugin.fromClass(class {
+    constructor(v) { this.deco = build(v.state.doc); }
+    reset(v) { this.deco = build(v.state.doc); v.dispatch({}); }
+    update(u) {
+      if (!current?.marks) { this.deco = CM.Decoration.none; return; }
+      if (!u.docChanged) return;
+      this.deco = this.deco.map(u.changes); if (applyingRemote) return;
+      const hit = []; u.changes.iterChangedRanges((a, b, fa, fb) => hit.push([u.state.doc.lineAt(fa).from, u.state.doc.lineAt(fb).to]));
+      this.deco = this.deco.update({filter: f => !hit.some(([a, b]) => f >= a && f <= b)});
+    }
+  }, {decorations: p => p.deco});
+}
+function liveMarks() {  // the editor's marks have followed your typing; without an editor, the server's line numbers
+  const p = chgP && cmView?.plugin?.(chgP); if (!p || !current?.marks) return current?.marks;
+  const doc = cmView.state.doc, changed = [], was = [];
+  p.deco.between(0, doc.length, (f, t, d) => { const line = doc.lineAt(f).number;
+    d.spec.widget ? was.push({...d.spec.widget.w, line}) : changed.push({...d.spec.chg, line}); });
+  return {changed, was};
+}
+function markPreview(art, m, md) {  // top-level blocks ↔ marked's tokens, one to one; if they don't line up, the bar alone says it
+  if (!m || !art) return;
+  const fm = md.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)?.[0] ?? '', off = (fm.match(/\n/g) || []).length;
+  const els = [...art.children], blocks = [];
+  if (fm && els[0]?.matches('dl.props')) blocks.push({el: els.shift(), from: 1, to: off});
+  let line = off + 1, toks;
+  try { toks = marked.lexer(linkify(md.slice(fm.length), current.side)); } catch { return; }
+  for (const t of toks) { const n = (t.raw.match(/\n/g) || []).length, last = line + (t.raw.trimEnd().match(/\n/g) || []).length;
+    if (t.type !== 'space' && t.type !== 'def') blocks.push({from: line, to: last}); line += n; }
+  if (blocks.length - (blocks[0]?.el ? 1 : 0) !== els.length) return;
+  blocks.forEach(b => b.el ??= els.shift());
+  const note = (el, t) => el.title = (el.title ? el.title + '\n\n' : '') + t;
+  for (const b of blocks) { const cs = m.changed.filter(c => c.line >= b.from && c.line <= b.to); if (!cs.length) continue;
+    b.el.classList.add('chg'); const ws = [...new Set(cs.map(markWho).filter(Boolean))]; if (ws.length) note(b.el, 'Changed by ' + ws.join('\n')); }
+  for (const w of m.was) { const b = blocks.find(b => b.to >= w.line) || blocks.at(-1); if (!b) continue;
+    b.el.classList.add('was'); note(b.el, (w.by ? `Removed by ${markWho(w)}` : 'Removed') + ':\n' + w.text); }
 }
 let noteSeq = 0;  // the last note/channel asked for wins, however the responses arrive
 async function openNote(side, path, {keepMode} = {}) {
   if (!await leaveOk()) return;
   if (side === 'mcp' && path.startsWith(DIR.channels)) return openChannel(path);
-  const seq = ++noteSeq, n = await api(`/api/note/${side}/${enc(path)}`);
+  const seq = ++noteSeq, key = side + ':' + path;
+  const [n, marks] = await Promise.all([api(`/api/note/${side}/${enc(path)}`),
+    unseen.has(key) ? api(`/api/unseen/${side}/${enc(path)}?since=${encodeURIComponent(seenFor(key))}`).catch(() => null) : null]);
   if (seq !== noteSeq) return;
   dirty = false; clearTimeout(saveTimer); conflictText = null; $('#conflict').hidden = true;
-  current = {...n, side, path};
-  show('note'); setHash(`${side}/${enc(path)}`);
+  current = {...n, side, path, marks: marks?.actors ? marks : null};
+  show('note'); setHash(`${side}/${enc(path)}`); chgBar();
   $('#welcome').hidden = true; $('#noteui').hidden = false;
   $('#noteui').style.display = 'contents';
   const isFile = isDoc(path), pdf = isFile && !path.startsWith('files/');
@@ -997,6 +1076,7 @@ async function applyRemote(side, path) {
     applyingRemote = true;
     try { cmView.dispatch({changes: {from: a, to: old.length - b, insert: nw.slice(a, nw.length - b)}}); } finally { applyingRemote = false; }
   }
+  if (current.marks || !isOwner(n.last?.actor || 'owner')) await reloadMarks();
   const st = $('#pv').scrollTop; preview(); $('#pv').scrollTop = st;
   const who = n.last?.actor;  // the server knows the author before git commits it
   setCrumb(current); setSaved(!who ? 'Updated elsewhere' : isOwner(who) ? 'Updated in another tab' : `Updated by ${who}`);
@@ -1025,6 +1105,7 @@ async function mermaidBlocks(root) {  // ```mermaid fences → diagrams; library
 const highlight = root => window.hljs && root.querySelectorAll('pre code').forEach(el => hljs.highlightElement(el));
 function preview() {
   $('#pv').innerHTML = `<article class="md">${render(text(), current.side)}</article>`;
+  markPreview($('#pv article'), liveMarks(), text());
   mermaidBlocks($('#pv')); highlight($('#pv'));  // mermaid first: it swaps its fences out synchronously
   fillEmbeds($('#pv')).then(() => { mermaidBlocks($('#pv')); highlight($('#pv')); });
   const hs = [...$('#pv article').querySelectorAll('h1,h2,h3,h4,h5,h6')];
@@ -1053,7 +1134,7 @@ async function mountEditor() {
       CM.EditorView.domEventHandlers({
         paste: (e, v) => attachImages([...(e.clipboardData?.files || [])], v, null, e),
         drop: (e, v) => attachImages([...(e.dataTransfer?.files || [])], v, v.posAtCoords({x: e.clientX, y: e.clientY}), e)}),
-      CM.EditorView.updateListener.of(u => { if (u.docChanged) onChange(); })]});
+      CM.EditorView.updateListener.of(u => { if (u.docChanged) onChange(); }), chgPlugin()]});
   } catch (err) {  // CDN unavailable: a textarea still works
     console.warn('CodeMirror failed, using textarea', err);
     $('#ed').innerHTML = `<textarea aria-label="Note content">${esc(current.content)}</textarea>`;
@@ -1380,12 +1461,28 @@ async function showHistory(side, path) {
     ${hs.length} version${hs.length === 1 ? '' : 's'} · <a href="#" id="hback" style="color:var(--acc)">back to note</a></div>
     ${hs.length ? '' : '<p class="note-msg">No committed versions yet; commits happen within a minute of a change.</p>'}
     ${hs.map((h, i) => `<div class="edit"><span class="t">${fmtTime(h.date)}</span><span class="mut" style="width:120px">${esc(dayLabel(h.date))}</span>${badge(h.actor)}
-      <span class="acts"><button class="lnk" data-diff="${i}">Diff</button><button class="lnk" data-restore="${i}">Restore</button></span></div><div id="hd-${i}"></div>`).join('')}</div>`;
+      <span class="acts"><button class="lnk" data-diff="${i}">Diff</button><button class="lnk" data-view="${i}">View</button>
+      <button class="lnk" data-copy="${i}">Copy to new note</button><button class="lnk" data-restore="${i}">Restore</button></span></div><div id="hd-${i}"></div>`).join('')}</div>`;
   $('#hback').onclick = e => { e.preventDefault(); openNote(side, path); };
   $('#v-history').onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.diff) { const i = b.dataset.diff, out = $(`#hd-${i}`); b.textContent = out.innerHTML ? 'Diff' : 'Hide diff';
-      out.innerHTML = out.innerHTML ? '' : `<pre class="diff">${diffHtml((await api(`/api/diff/${side}/${hs[i].commit}/${enc(path)}`)).diff)}</pre>`; }
+    const i = b.dataset.diff ?? b.dataset.view ?? b.dataset.copy, out = i != null && $(`#hd-${i}`);
+    const other = b.parentElement.querySelector(b.dataset.diff ? '[data-view]' : '[data-diff]');  // one panel per version
+    if (b.dataset.diff || b.dataset.view) {
+      const showing = b.textContent.startsWith('Hide'); other.textContent = other.dataset.diff ? 'Diff' : 'View';
+      b.textContent = showing ? (b.dataset.diff ? 'Diff' : 'View') : (b.dataset.diff ? 'Hide diff' : 'Hide');
+      out.innerHTML = showing ? '' : b.dataset.diff
+        ? `<pre class="diff">${diffHtml((await api(`/api/diff/${side}/${hs[i].commit}/${enc(path)}`)).diff)}</pre>`
+        : `<article class="md hver">${render((await api(`/api/version/${side}/${hs[i].commit}/${enc(path)}`)).content, side)}</article>`;
+    }
+    if (b.dataset.copy) {  // that version as a new note beside the original: name-YYYY-MM-DD.md (-2, -3 … if taken)
+      const day = new Date(hs[i].date).toLocaleDateString('sv'), stem = path.replace(/\.md$/, '') + '-' + day;
+      let np = stem + '.md'; for (let k = 2; paths[side].includes(np); k++) np = `${stem}-${k}.md`;
+      try { const {content} = await api(`/api/version/${side}/${hs[i].commit}/${enc(path)}`);
+        await api(`/api/note/${side}/${enc(np)}`, json('PUT', {content, base_revision: null}));
+        await loadTree(); openNote(side, np); toast(`Copied the ${dayLabel(hs[i].date)} ${fmtTime(hs[i].date)} version to ${np}`); }
+      catch (err) { toast(err.message, 'bad'); }
+    }
     if (b.dataset.restore && await ask({title: 'Restore this version?', body: 'The current text stays in history.', ok: 'Restore'})) {
       try { await api(`/api/restore/${side}/${hs[b.dataset.restore].commit}/${enc(path)}`, {method: 'POST'}); openNote(side, path); }
       catch (err) { toast(err.message, 'bad'); }
@@ -1395,13 +1492,17 @@ async function showHistory(side, path) {
 
 // ---------- changes ----------
 const seenAt = () => store.seenAt || new Date(Date.now() - 7 * 864e5).toISOString();
-const isUnseen = c => Date.parse(c.date) > Date.parse(seenAt());
+// "Mark seen" on one note: its own time, newer than the global one (Mark all seen clears these)
+const seenNotes = () => JSON.parse(store.seenNotes || '{}');
+const seenFor = key => { const t = seenNotes()[key]; return t && t > seenAt() ? t : seenAt(); };
+const isUnseen = c => Date.parse(c.date) > Date.parse(seenFor(c.side + ':' + c.path));
+const markTreeDots = () => $$('#tree a[data-path]').forEach(a => a.classList.toggle('unseen', unseen.has(a.dataset.side + ':' + a.dataset.path)));
 let changes = [], actorFilter = '';  // the chip picked in Changes; '' = all
 async function fetchChanges() {
   const since = new Date(Math.min(Date.parse(seenAt()), Date.now() - 7 * 864e5)).toISOString();
   changes = await api(`/api/changes?since=${encodeURIComponent(since)}`);
   unseen = new Set(changes.filter(isUnseen).map(c => c.side + ':' + c.path));
-  $('#ccount').textContent = unseen.size || '';
+  $('#ccount').textContent = unseen.size || ''; markTreeDots();
 }
 async function loadChanges(refetch = true) {
   if (refetch) await fetchChanges();
@@ -1440,7 +1541,7 @@ async function loadChanges(refetch = true) {
     try { const r = await api('/api/digest', {method: 'POST'}); await loadTree(); openNote('mcp', r.path); }
     catch (e) { toast('Could not write the digest: ' + e.message, 'bad'); }
   };
-  $('#seen').onclick = () => { store.seenAt = new Date().toISOString(); loadChanges(); loadTree(); };
+  $('#seen').onclick = () => { store.seenAt = new Date().toISOString(); delete store.seenNotes; loadChanges(); loadTree(); clearMarks(); };
   $('#v-changes').onclick = async e => {
     const row = e.target.closest('.crow');
     if (row) { row.classList.toggle('open'); $(`#cg-${row.dataset.g}`).hidden ^= 1; return; }

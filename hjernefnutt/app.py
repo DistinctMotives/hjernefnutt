@@ -570,6 +570,12 @@ def diff(side: str, commit: str, path: str):
     return {"diff": vault(side).diff(commit, path)}
 
 
+@app.get("/api/unseen/{side}/{path:path}")
+def unseen(side: str, path: str, since: str):
+    """Agent changes to one note since the owner last looked (the UI's seen time): drives the highlights."""
+    return vault(side).unseen(path, since) or {}
+
+
 @app.get("/api/version/{side}/{commit}/{path:path}")
 def version(side: str, commit: str, path: str):
     content = vault(side).version(commit, path)
@@ -688,6 +694,7 @@ def _pid(pid: str) -> str:
 def approve(pid: str):
     _pid(pid)
     chat.approve(private, shared, pid)
+    shared.commit_now()  # an approved proposal is one agent edit, like an MCP write
     return {"ok": True}
 
 

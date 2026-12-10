@@ -113,6 +113,26 @@ def test_conflict_update_properties_backlinks(tmp_path):
     assert v.tags() == []
 
 
+def test_unseen_lines(tmp_path, monkeypatch):
+    import subprocess
+    for k in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{k}_NAME", "tester")
+        monkeypatch.setenv(f"GIT_{k}_EMAIL", "t@t")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    v = Vault("x", tmp_path, Client("http://unused"), tmp_path / "f")
+    v.index_text = v.unindex = lambda *a, **k: None
+    v.write("n.md", "a\nb\nc\nd\n", "owner (web UI)"); v.git_sync()
+    assert v.unseen("n.md", "1 day ago") is None  # only the owner wrote it
+    v.write("n.md", "a\nB\nc\nd\n", "scout"); v.git_sync()   # committed edit
+    v.write("n.md", "a\nB\nc\nnew\n", "coder")              # pending edit on top
+    u = v.unseen("n.md", "1 day ago")
+    assert u["actors"] == ["coder", "scout"] and u["edits"] == 2
+    assert [(c["line"], c["by"]) for c in u["changed"]] == [(2, "scout"), (4, "coder")]  # each line credited to its edit
+    assert [(w["line"], w["text"], w["by"]) for w in u["was"]] == [(2, "b", "scout"), (4, "d", "coder")]
+    v.write("n.md", "a\nB\nd\n", "coder")  # c deleted: nothing changed in its place
+    assert [(w["text"], w["by"]) for w in v.unseen("n.md", "1 day ago")["was"]] == [("b\nc", "coder, scout")]  # b+c became B
+
+
 def test_history_changes_undo_restore(tmp_path, monkeypatch):
     import subprocess
     from hjernefnutt.vault import ConflictError

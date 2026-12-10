@@ -1370,6 +1370,61 @@ class Vault:
             return "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), f"a/{rel}", f"b/{rel}"))
         return self._git("show", "--format=", _commit(commit), "--", rel)
 
+    def unseen(self, rel: str, since: str) -> dict | None:
+        """What agents changed in a note since an ISO date, against the note as it was before their first edit:
+        who, how many edits, the 1-based lines of today's note they added or changed, and the text they replaced or
+        removed, placed at the line where it used to be. Each carries by/at: the edit that wrote or removed it (agent
+        writes are committed one by one, so a commit is one edit; edits in one commit share it). None if no agent
+        touched it."""
+        rel = self.canon(rel)
+        edits = [c for c in self.changes(since) if c["path"] == rel]
+        if not edits:
+            return None
+        first = next((c["commit"] for c in reversed(edits) if c["commit"]), "")  # newest first: the oldest commit is last
+        old = (self.content_at(f"{first}^", rel) if first else self.content_at("HEAD", rel)) or ""
+        p = self.root / rel
+        new = p.read_text() if p.exists() else ""
+        a, b = old.splitlines(), new.splitlines()
+        # replay the edits oldest first, carrying who wrote each line and which of the old lines each edit removed
+        steps = []  # (commit, [actors], date)
+        for c in reversed(edits):  # oldest first; an uncommitted edit ("") is newest
+            if steps and steps[-1][0] == c["commit"]:
+                steps[-1][1].append(c["actor"])
+            else:
+                steps.append((c["commit"], [c["actor"]], c["date"]))
+        lines, attr, origin, removed = a, [None] * len(a), list(range(len(a))), {}
+
+        def step(text, who):  # who None: someone else's change in between (the owner's): carried, not credited
+            nonlocal lines, attr, origin
+            nl, na, no = text.splitlines(), [], []
+            for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, lines, nl, autojunk=False).get_opcodes():
+                if op == "equal":
+                    na += attr[i1:i2]; no += origin[i1:i2]
+                    continue
+                for k in range(i1, i2):
+                    if who and origin[k] is not None:
+                        removed.setdefault(origin[k], who)
+                na += [who] * (j2 - j1); no += [None] * (j2 - j1)
+            lines, attr, origin = nl, na, no
+
+        for commit, actors, date in steps:
+            if commit:
+                step(self.content_at(f"{commit}^", rel) or "", None)
+                step(self.content_at(commit, rel) or "", (", ".join(sorted(set(actors))), date))
+            else:
+                step(new, (", ".join(sorted(set(actors))), date))
+        step(new, None)
+        by = lambda w: {"by": w[0], "at": w[1]} if w else {}
+        changed, was = [], []
+        for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+            if op in ("replace", "insert"):
+                changed += [{"line": n + 1, **by(attr[n])} for n in range(j1, j2)]
+            if op in ("replace", "delete"):
+                who = [removed[k] for k in range(i1, i2) if k in removed]
+                was.append({"line": j1 + 1, "text": "\n".join(a[i1:i2])[:2000],
+                            **({"by": ", ".join(sorted({w[0] for w in who})), "at": max(w[1] for w in who)} if who else {})})
+        return {"actors": sorted({c["actor"] for c in edits}), "edits": len(steps), "changed": changed, "was": was}
+
     def content_at(self, rev: str, rel: str) -> str | None:
         try:
             return self._git("show", f"{rev}:{rel}")
@@ -1410,6 +1465,19 @@ class Vault:
                                   for path, actors in sorted(self.authors.items()) for a in sorted(actors))
             self._git("commit", "-q", "-m", f"hjernefnutt: {time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n\n{trailers}")
             self.authors.clear()
+
+    def commit_now(self):
+        """Commit what is pending right away, after an agent's write: one commit per write lets git (and the UI's
+        change marks) tell which agent wrote which line. Pushing stays with git_sync."""
+        if not (self.root / ".git").exists():
+            return
+        with self.lock:
+            if self._rebasing():
+                return
+            try:
+                self._commit_all()
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:  # git_sync retries and reports it
+                log.warning("%s: commit after agent write failed: %s", self.name, e)
 
     def _rebasing(self) -> bool:
         return any((self.root / ".git" / d).exists() for d in ("rebase-merge", "rebase-apply"))

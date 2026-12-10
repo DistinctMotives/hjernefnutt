@@ -1,4 +1,5 @@
 """MCP server for cloud and local AIs. It is given the SHARED vault only and cannot reach the private one."""
+import asyncio
 import functools
 import inspect
 import json
@@ -207,6 +208,14 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     mcp = MCPServer("hjernefnutt", instructions=RULES)
     if audit:
         mcp.call_tool = _audited(mcp.call_tool, audit)
+    call, writes = mcp.call_tool, {"write_note", "edit_note", "append_note", "update_properties", "move_note"}
+
+    async def committing(name, arguments, context=None):  # each agent write its own commit: git knows who wrote what
+        res = await call(name, arguments, context)
+        if name in writes:
+            await asyncio.to_thread(shared.commit_now)
+        return res
+    mcp.call_tool = committing
     ro = ToolAnnotations(readOnlyHint=True)
     tool = lambda **kw: lambda fn: mcp.tool(**kw)(_expose(fn))  # noqa: E731
 
