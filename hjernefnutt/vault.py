@@ -393,7 +393,7 @@ class Vault:
         self.git_error = ""
         self.git_fails = 0  # sync rounds failed in a row
         self.last_sync = ""  # UTC ISO time of the last successful sync
-        self.synced_at = 0.0  # monotonic time of the same: sync_round pushes again once push_interval has passed
+        self.synced_at = float("-inf")  # monotonic time of the same (monotonic counts from boot: 0.0 could be recent): sync_round pushes again once push_interval has passed
         self.notify = None  # (title, text) -> None: the owner's NOTIFY_URL, set by the app
         self.stopping = threading.Event()  # set on shutdown
         self.embedder = embedder  # None: keyword search only
