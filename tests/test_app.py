@@ -263,3 +263,60 @@ def test_version_and_changelog(client, app):
     r = client.get("/api/changelog").json()
     assert r["version"] == app.VERSION == want and f"## {want} (" in r["markdown"]  # this release has its entry
     assert f'"version": "{want}"' in client.get("/").text
+
+
+def test_chat_to_note_and_auto_archive(app, client, monkeypatch):
+    import time as _t
+    msgs = [{"role": "user", "content": "Which glue for the shed?"},
+            {"role": "assistant", "content": "PU glue [1], within budget [2]", "sources": [{"n": 1, "side": "mcp", "path": "projects/shed.md"},
+                                                                       {"n": 2, "side": "private", "path": "money.md"},
+                                                                       {"n": 3, "side": "mcp", "path": "uncited.md"}]}]
+    app.shared.write("projects/shed.md", "# Shed\n", "t")
+    for cid in ("chat-note0001", "chat-note0002", "chat-note0003"):
+        client.put(f"/api/chats/{cid}", json={"messages": msgs})
+    # private, new note: written at once, chat archived, transcript linked, private source listed
+    r = client.post("/api/chats/chat-note0001/note", json={"title": "Shed glue", "text": "Use PU glue.", "side": "private"}).json()
+    text = app.private.read(r["path"])
+    assert r["path"] == "inbox/shed-glue.md" and "Use PU glue." in text and "[[money]]" in text and "[[projects/shed]]" in text and "uncited" not in text
+    assert f"Full chat: [[{r['transcript'].removesuffix('.md')}]]" in text and app.private.safe_path(r["transcript"]).exists()
+    # mcp, add to a note: a proposal, never naming private notes or the private transcript
+    r = client.post("/api/chats/chat-note0002/note", json={"title": "Glue", "text": "PU.", "side": "mcp", "path": "projects/shed.md"}).json()
+    assert r["proposal"] and app.shared.read("projects/shed.md") == "# Shed\n"
+    body = app.private.read(f"outbox/{r['proposal']}.md")
+    assert "PU." in body and "money" not in body and "chats/" not in body
+    # a missing target is refused before the chat is archived
+    assert client.post("/api/chats/chat-note0003/note", json={"title": "x", "text": "y", "side": "private", "path": "nope.md"}).status_code == 404
+    assert client.get("/api/chats/chat-note0003").status_code == 200
+    # untouched for 14 days and not pinned: archived when the list loads
+    p = app.chats_store._p("chat-note0003"); c = app.json.loads(p.read_text()); c["updated"] = int(_t.time()) - 15 * 86400
+    p.write_text(app.json.dumps(c))
+    assert "chat-note0003" not in [x["id"] for x in client.get("/api/chats").json()]
+    # archived transcripts are a log: never "nothing links here" or stale in Brain health
+    assert not [o for o in app.private.health(set())["orphans"] if o.startswith("chats/")]
+
+
+def test_chat_title_keeps_a_rename(tmp_path):
+    from hjernefnutt.chats import Chats
+    c = Chats(tmp_path)
+    c.save("chat-title001", {"messages": [{"role": "user", "content": "how  do I glue   wood?"}]})
+    assert c.autotitle("chat-title001", "Gluing wood")["title"] == "Gluing wood"
+    c.save("chat-title002", {"messages": [{"role": "user", "content": "q"}], "title": "Mine"})
+    assert c.autotitle("chat-title002", "Model title") is None and c.get("chat-title002")["title"] == "Mine"
+
+
+def test_chat_note_without_a_working_model(app, client, monkeypatch):
+    msgs = [{"role": "user", "content": "q?"}, {"role": "assistant", "content": "a"}]
+    client.put("/api/chats/chat-down0001", json={"messages": msgs})
+    monkeypatch.setattr(app, "CHAT_BASE_URL", "http://127.0.0.1:1")  # nothing listens: connection refused
+    r = client.post("/api/chats/chat-down0001/summary")
+    assert r.status_code == 502 and "unavailable" in r.text
+    assert client.post("/api/chats/chat-down0001/title").json()["title"] == "q?"  # title just stays the question
+
+    async def nonsense(*a, **k):
+        raise ValueError("the model gave no usable suggestion; try again")
+    monkeypatch.setattr(app.chat, "ask_json", nonsense)
+    assert client.post("/api/chats/chat-down0001/summary").status_code == 400
+    assert client.post("/api/chats/chat-down0001/title").json()["title"] == "q?"
+    # saving what you wrote yourself needs no model
+    r = client.post("/api/chats/chat-down0001/note", json={"title": "Mine", "text": "typed by hand", "side": "private", "archive": False})
+    assert "typed by hand" in app.private.read(r.json()["path"]) and client.get("/api/chats/chat-down0001").status_code == 200

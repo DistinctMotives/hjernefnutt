@@ -1092,7 +1092,7 @@ class Vault:
     def health(self, known: set[str], stale_days: int = 180) -> dict:
         """Broken [[links]] (digests and archive left out: they name old paths), notes nothing links to, projects without status, notes untouched for stale_days.
         known = every link key (name and path) that resolves in any vault."""
-        skip = folders(ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, WEEKLY)
+        skip = folders(ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, WEEKLY) + (("chats/",) if self.side == "private" else ())  # chat transcripts are a log
         texts = {self.rel(p): p.read_text(errors="replace") for p in self.notes()}
         broken, linked = [], set()
         for rel, text in texts.items():

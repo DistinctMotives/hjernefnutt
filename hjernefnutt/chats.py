@@ -82,6 +82,23 @@ class Chats:
     def delete(self, cid: str):
         self._p(cid).unlink(missing_ok=False)
 
+    def stale(self, days: int) -> list[str]:
+        """Ids of unpinned chats untouched for `days` days: archived on their own so the list stays short."""
+        cutoff = time.time() - days * 86400
+        return [c["id"] for p in self.root.glob("*.json") if (c := _load(p)) and isinstance(c.get("id"), str)
+                and not c.get("pinned") and isinstance(c.get("updated"), int) and c["updated"] < cutoff]
+
+    def autotitle(self, cid: str, title: str) -> dict | None:
+        """Set a model-made title, unless the owner renamed the chat meanwhile (its title is still the first question)."""
+        with self.lock:
+            c = self.get(cid)
+            first = next((m["content"] for m in c.get("messages", []) if m.get("role") == "user"), "New chat")
+            if not title or c.get("title") != (" ".join(first.split())[:60].strip()[:200] or "New chat"):
+                return None
+            c["title"] = title[:200]
+            _write_private(self._p(cid), c)
+        return {k: c.get(k) for k in ("id", "title", "pinned", "updated", "model")}
+
     def archive(self, cid: str, private: Vault) -> str:
         """Write the chat as private/chats/<date>-<slug>.md and drop the saved copy. Returns the note path."""
         c = self.get(cid)

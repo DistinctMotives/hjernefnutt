@@ -975,7 +975,7 @@ async def inbox_suggest(body: NoteRef):
     try:
         d = await chat.suggest(body.path, text, folders, related, tags, CHAT_BASE_URL, CHAT_MODEL)
     except httpx.HTTPError as e:
-        raise HTTPException(502, f"chat model unavailable: {e}")
+        raise HTTPException(502, f"chat model unavailable: {e or type(e).__name__}")
     lst = lambda k: [str(x) for x in d.get(k) or [] if isinstance(x, (str, int))] if isinstance(d.get(k), list) else []
     folder = str(d.get("folder") or "").strip().strip("/") + "/"
     name = re.sub(r"[^\w-]+", "-", str(d.get("name") or "").lower()).strip("-")[:60]
@@ -1116,7 +1116,7 @@ async def health_suggest(body: FixIn):
             text += f"\n\n----- {body.target}:\n" + v.read(body.target)
         d = await chat.fix(body.kind, body.path, text, options, body.target, CHAT_BASE_URL, CHAT_MODEL)
     except httpx.HTTPError as e:
-        raise HTTPException(502, f"chat model unavailable: {e}")
+        raise HTTPException(502, f"chat model unavailable: {e or type(e).__name__}")
     choice = str(d.get("choice") or "")
     return {"options": options, "choice": choice if choice in options else None, "reason": str(d.get("reason") or "")[:300]}
 
@@ -1232,9 +1232,96 @@ def new_proposal(body: ProposalIn):
     return {"id": chat.propose(private, body.path, body.content, body.reason or "saved from chat", shared)}
 
 
+CHAT_ARCHIVE_DAYS = 14  # unpinned chats untouched this long become transcripts in private/chats/
+
+
 @app.get("/api/chats")
 def list_chats():
+    for cid in chats_store.stale(CHAT_ARCHIVE_DAYS):
+        try:
+            chats_store.archive(cid, private)
+        except Exception as e:  # a damaged chat stays listed; the rest still get tidied
+            log.warning("auto-archive of chat %s failed: %s", cid, e)
     return chats_store.list()
+
+
+@app.post("/api/chats/{cid}/title")
+async def title_chat(cid: str):
+    """A short title from the local model, after the first answer (kept if the owner renamed the chat)."""
+    c = chats_store.get(cid)
+    if not CHAT_BASE_URL:
+        return {"title": c["title"]}
+    try:
+        t = await chat.title(c["messages"], CHAT_BASE_URL, CHAT_MODEL)
+    except (httpx.HTTPError, ValueError) as e:  # model busy or odd answer: the first question stays the title
+        log.info("chat title failed: %s", e)
+        return {"title": c["title"]}
+    return await asyncio.to_thread(chats_store.autotitle, cid, t) or {"title": c["title"]}
+
+
+@app.post("/api/chats/{cid}/summary")
+async def chat_summary(cid: str):
+    """A draft note distilled from the chat, for the owner to edit before saving, plus the note it used most."""
+    if not CHAT_BASE_URL:
+        raise HTTPException(503, "CHAT_BASE_URL not configured")
+    c = chats_store.get(cid)
+    try:
+        d = await chat.summarize(c["messages"], CHAT_BASE_URL, CHAT_MODEL)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"chat model unavailable: {e or type(e).__name__}")
+    from collections import Counter
+    used = Counter((s["side"], s["path"]) for m in c["messages"] for s in m.get("sources") or []
+                   if f"[{s.get('n')}]" in m.get("content", "") and s.get("side") in ("mcp", "private") and str(s.get("path", "")).endswith(".md"))
+    cited = [{"side": side, "path": p} for (side, p), _ in used.most_common() if vault(side).safe_path(p).exists()][:8]
+    return {"title": " ".join(str(d.get("title") or c["title"]).split())[:80], "text": str(d.get("note") or "").strip(),
+            "suggest": cited[0] if cited else None, "cited": cited}
+
+
+class ChatNoteIn(BaseModel):
+    title: str
+    text: str
+    side: Literal["mcp", "private"]
+    path: str = ""  # an existing note to add to; "" = a new note in the inbox
+    archive: bool = True
+
+
+@app.post("/api/chats/{cid}/note")
+def chat_note(cid: str, body: ChatNoteIn):
+    """Save a chat's distilled note: private notes are written at once, mcp ones become a proposal (the text came from a
+    chat that can read private notes, so it gets the usual review). Optionally archives the chat, linking the transcript
+    from private notes only (an mcp note must not name private paths)."""
+    title, text = " ".join(body.title.split())[:120] or "Chat", body.text.strip()
+    if not text:
+        raise HTTPException(400, "the note is empty")
+    c = chats_store.get(cid)
+    cited = lambda m, s: f"[{s.get('n')}]" in m.get("content", "")  # only notes an answer cited, not every search hit
+    srcs = dict.fromkeys(f"[[{s['path'].removesuffix('.md')}]]" for m in c["messages"] for s in m.get("sources") or []
+                         if cited(m, s) and str(s.get("path", "")).endswith(".md")
+                         and (s.get("side") == "mcp" or (body.side == "private" and s.get("side") == "private")))
+    if body.path:
+        vault(body.side).read(body.path)  # the note to add to must exist (404), checked before the chat is archived
+    transcript = chats_store.archive(cid, private) if body.archive else None
+    tail = ("\n\nSources: " + ", ".join(srcs) if srcs else "") + \
+        (f"\n\nFull chat: [[{transcript.removesuffix('.md')}]]" if transcript and body.side == "private" else "")
+    today = date.today().isoformat()
+    if body.path:
+        add = f"\n## {title} ({today})\n\n{text}{tail}\n"
+        if body.side == "private":
+            private.append(body.path, add, "owner (web UI)")
+            return {"side": "private", "path": body.path, "transcript": transcript}
+        return {"side": "mcp", "path": body.path, "transcript": transcript,
+                "proposal": chat.propose(private, body.path, add, f"note from the chat \"{c['title']}\"", shared, kind="append")}
+    slug = re.sub(r"[^\w]+", "-", title.lower()).strip("-")[:60] or "chat-note"
+    v = vault(body.side)
+    path, i = f"{INBOX}{slug}.md", 2
+    while v.safe_path(path).exists():
+        path, i = f"{INBOX}{slug}-{i}.md", i + 1
+    content = f"---\ncreated: {today}\ntags: [chat]\n---\n\n# {title}\n\n{text}{tail}\n"
+    if body.side == "private":
+        private.write(path, content, "owner (web UI)", base_revision="")
+        return {"side": "private", "path": path, "transcript": transcript}
+    return {"side": "mcp", "path": path, "transcript": transcript,
+            "proposal": chat.propose(private, path, content, f"note from the chat \"{c['title']}\"", shared, base="")}
 
 
 @app.get("/api/chats/{cid}")
