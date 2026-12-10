@@ -31,7 +31,7 @@
   .ib .dotc { position:absolute; top:-2px; right:-3px; min-width:17px; height:17px; padding:0 4px; border-radius:9px; background:var(--accbg);
               color:#fff; font-size:10.5px; line-height:17px; text-align:center; font-weight:600; }
   .ib .dotc:empty { display:none; } .ib .dotc.n { background:var(--mut); } .ib .dotc.bad { background:var(--bad); }
-  #hiddenbtn { color:var(--bad); }
+  #review.new::after { content:""; position:absolute; top:3px; right:3px; width:8px; height:8px; border-radius:50%; background:var(--acc); box-shadow:0 0 0 2px var(--side, var(--bg)); }
   /* connection bar: the server can't be reached, or it was updated since this page loaded */
   #connbar { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); z-index:50; display:flex; align-items:center; gap:12px;
              padding:8px 10px 8px 16px; border-radius:10px; background:var(--side); border:1px solid var(--line); box-shadow:0 4px 18px rgba(0,0,0,.25); }
@@ -50,7 +50,7 @@
   #searchbar kbd { font:11.5px var(--mono); border:1px solid var(--line2); border-radius:5px; padding:1px 6px; color:var(--mut); }
   #crumb .dir { color:var(--mut); } #crumb b { font-weight:500; }
   #crumb .meta { color:var(--mut); overflow:hidden; text-overflow:ellipsis; }
-  .tools { display:flex; align-items:center; gap:4px; }
+  .tools { display:flex; align-items:center; gap:10px; }  /* room for the badges between icons */
   #saved { display:flex; align-items:center; gap:7px; color:var(--mut); margin-right:10px; white-space:nowrap; }
   #saved::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--ok); }
   #idx { display:flex; align-items:center; gap:7px; color:var(--mut); font-size:12.5px; white-space:nowrap; margin-right:8px; background:none; border:0; cursor:pointer; }
@@ -222,6 +222,13 @@
   .hsec { border:1px solid var(--line); border-radius:10px; padding:12px 14px 8px; margin:0 0 10px; }
   .hsec.ok { padding:8px 14px; } .hsec.ok h2 { color:var(--mut); font-weight:400; }
   .hsec h2 { font:500 15px var(--sans); margin:0; display:flex; align-items:center; gap:8px; }
+  .atabs { display:inline-flex; gap:4px; margin:0 6px 0 0; } .page > .atabs { margin:0 0 10px; }
+  .atabs a { font:500 20px var(--sans); color:var(--mut); text-decoration:none; padding:2px 10px; border-radius:8px; }
+  .atabs a[aria-current] { color:var(--fg); background:var(--hover); } .atabs a:hover { color:var(--fg); }
+  /* agents working: the icon glows in the home brain's spark red, fading in and out (colour only, no movement) */
+  #agentsbtn.on { animation:glow 2.4s ease-in-out infinite; } #agentsbtn[aria-pressed=true] { background:none; }  /* the Live/Stats tabs show where you are */
+  @keyframes glow { 0%, 100% { color:var(--mut); } 50% { color:color-mix(in srgb, var(--spark) 80%, var(--mut)); } }
+  @media (prefers-reduced-motion: reduce) { #agentsbtn.on { animation:none; color:var(--spark); } }
   .lbar { position:sticky; top:0; z-index:2; background:var(--bg); display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:14px 24px 10px; border-bottom:1px solid var(--line); }
   .lbar h1 { font:500 20px var(--sans); margin:0 6px 0 0; } .lbar .seg button { padding:4px 10px; } .lbar select { max-width:180px; background:var(--panel); color:var(--fg); border:1px solid var(--line2); border-radius:7px; padding:5px 8px; font:inherit; font-size:13px; }
   .ltxt a { color:var(--acc); text-decoration:none; } .ltxt a:hover { text-decoration:underline; }
@@ -237,9 +244,10 @@
   .lmsg-err { color:var(--mut); font-size:13px; }
   .ltxt { font-size:14px; overflow-wrap:anywhere; } .ltxt .mut { font-size:12px; }
   .lmsg.w .ltxt { border-left:3px solid var(--c-orange); padding-left:8px; } .lmsg.e { box-shadow:inset 3px 0 0 var(--bad); }
+  .lnk.ldiff { font-size:12.5px; margin-left:2px; padding:0 3px; color:var(--acc); } .ldiffbox { margin:2px 8px 8px 90px; } .ldiffbox pre.diff { margin:0; max-height:360px; overflow:auto; }
   .lnew { position:sticky; bottom:18px; left:50%; transform:translateX(-50%); display:block; margin:0 auto; box-shadow:0 4px 14px rgba(0,0,0,.3); }
-  @media (max-width:760px) { .lbar { padding:8px 12px; gap:8px; } .lbar h1 { display:none; } .lfeed { padding:6px 6px 80px; } .lbar .seg button { padding:8px 9px; }
-    .lmsg { grid-template-columns:58px 1fr; gap:6px; padding:2px 4px; } .ltm { font-size:11.5px; } .lms { display:none; } .lmsg-err { display:block; } }
+  @media (max-width:760px) { .lbar { padding:8px 12px; gap:8px; } .atabs a { font-size:16px; padding:6px 10px; } .lfeed { padding:6px 6px 80px; } .lbar .seg button { padding:8px 9px; }
+    .lmsg { grid-template-columns:58px 1fr; gap:6px; padding:2px 4px; } .ltm { font-size:11.5px; } .lms { display:none; } .lmsg-err { display:block; } .ldiffbox { margin:2px 0 8px; } }
   .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:10px; margin:14px 0; }
   .tile { border:1px solid var(--line); border-radius:10px; padding:10px 12px; } .tile b { display:block; font:500 24px var(--sans); }
   .tile span { color:var(--mut); font-size:12.5px; } .tile.bad b { color:var(--bad); } .tile.jump { cursor:pointer; } .tile.jump:hover { background:var(--hover); }
@@ -454,7 +462,7 @@
   @keyframes shimmer { from { background-position:100% 0; } to { background-position:0 0; } }
   /* neurons firing: single characters light up at random moments (more often while indexing) */
   /* a spark is red at its centre; rings around it light up a moment later, each fainter (r1…r4), then fade back */
-  pre.brain { --spark:#ff4f7b; } :root[data-theme=light] pre.brain { --spark:#e5345a; }
+  pre.brain, #agentsbtn { --spark:#ff4f7b; } :root[data-theme=light] :is(pre.brain, #agentsbtn) { --spark:#e5345a; }
   pre.brain span { transition:color 1.1s, text-shadow 1.1s; }
   pre.brain span:is(.fire, .r1, .r2, .r3, .r4) { transition-duration:.12s; }
   pre.brain span.fire { color:var(--spark); text-shadow:0 0 6px var(--spark), 0 0 14px color-mix(in srgb, var(--spark) 70%, transparent); }
@@ -486,8 +494,8 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
   <button id="idx" hidden title="Search index status (Settings)"></button>
   <div class="tools">
     <span id="saved"></span>
-    <button class="ib" id="review" title="Review: agent changes, inbox, proposals, brain health" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="dotc" id="rcount"></span><span hidden><span id="ccount"></span><span id="icount"></span><span id="pcount"></span></span></button>
-    <button class="ib" id="hiddenbtn" data-view="health" title="Notes with hidden characters: text you can't see but an AI can. Open Brain health." hidden><svg class="i" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></svg><span class="dotc bad" id="hbadge"></span></button>
+    <button class="ib" id="review" title="Waiting for you: approvals, agent edits to look at, inbox" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="dotc" id="rcount"></span><span hidden><span id="ccount"></span><span id="icount"></span><span id="pcount"></span><span id="hcount"></span></span></button>
+    <button class="ib" id="agentsbtn" data-view="live" title="Agents: live feed and stats"><svg class="i" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></button>
     <button class="ib" data-view="tasks" title="Open tasks: unchecked - [ ] items across your notes"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m8 12 3 3 5-6"/></svg><span class="dotc n" id="tbadge"></span></button>
     <button class="ib" id="daily" title="Today's journal note"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></button>
     <button class="ib" data-view="graph" title="Graph: how notes link together"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="17" r="2.5"/><path d="m10.8 7.2-4.6 8.6M13.2 7.2l4.6 7.6M7.5 17.8h9"/></svg></button>
@@ -605,6 +613,8 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
     <select class="txt" id="set-digest" aria-label="Weekly digest"><option value="auto">Automatic</option><option value="manual">Only when I ask</option><option value="off">Off</option></select></div>
   <div class="setrow"><div><b>Ask box on the home view</b><div class="mut">"Ask your brain" under the brain; it opens the chat with your question.</div></div>
     <input type="checkbox" id="set-homeask" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Ask box on the home view"></div>
+  <div class="setrow"><div><b>Count on the Tasks button</b><div class="mut">How many open <code>- [ ]</code> tasks there are across your notes, in grey.</div></div>
+    <input type="checkbox" id="set-taskcount" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Count on the Tasks button"></div>
   <div class="setrow" style="display:block"><div style="display:flex;align-items:center;gap:12px"><div><b>API keys</b>
       <div class="mut">One per AI agent or tool. They give read/write access to the mcp vault only, never private.</div></div>
       <button type="button" class="btn" id="key-new" style="margin-left:auto;flex:none">New key</button></div>
@@ -624,7 +634,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
     </div></div>
   <div class="mut" style="font-size:13px;margin:4px 0 12px">hjernefnutt <span id="version"></span> ·
     <a href="#/changelog" id="whatsnew" style="color:var(--acc)">What's new</a></div>
-  <div class="row" style="justify-content:space-between"><button type="button" class="btn" id="logout">Log out</button><button class="btn p" value="ok">Done</button></div>
+  <div class="row" style="justify-content:space-between"><button type="button" class="btn" id="logout">Log out</button><span style="flex:1"></span><button type="button" class="btn" id="healthbtn">Brain health…</button><button class="btn p" value="ok">Done</button></div>
 </form></dialog>
 <div id="ctx" role="menu" hidden></div>
 <dialog id="askdlg" aria-labelledby="ask-t"><form method="dialog" class="body">
@@ -872,9 +882,10 @@ async function show(name) {
   for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'activity', 'live', 'table', 'clip', 'share', 'folder', 'changelog']) $(`#v-${v}`).hidden = v !== name;
   $$('.tools .ib[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === name));
   $('#review').setAttribute('aria-pressed', REVIEW.some(r => r[0] === name));
+  $('#agentsbtn').setAttribute('aria-pressed', ['live', 'activity'].includes(name));
   if (!['note', 'channel', 'history', 'table', 'folder'].includes(name)) setHash(name === 'chat' && chatId ? '/chat/' + chatId : '/' + name);
   if (name === 'channel') return true;
-  if (name !== 'note') setCrumb(null, {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', activity: 'Activity', live: 'Live', table: 'Table', clip: 'Clip a web page', share: 'Save to brain', changelog: "What's new"}[name]);
+  if (name !== 'note') setCrumb(null, {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', activity: 'Agents · Stats', live: 'Agents · Live', table: 'Table', clip: 'Clip a web page', share: 'Save to brain', changelog: "What's new"}[name]);
   else if (current) setCrumb(current);
   ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth, activity: loadActivity, live: openLive, changelog: loadChangelog})[name]?.();
   return true;
@@ -1260,12 +1271,14 @@ async function createNote(side, path, title, tags) {
 }
 $('#newnote').onclick = async () => {
   const side0 = current?.side ?? 'mcp', dir = current && !current.path.startsWith('files/') ? split(current.path)[0] : DIR.inbox;
-  const name = await ask({title: `New note in ${side0}`, body: 'Name or path; folders are created as needed. Start with "private:" or "mcp:" to pick the vault.', ok: 'Create', value: dir});
+  const name = await ask({title: `New note in ${side0}`, body: 'Name or path; folders are created as needed. Start with "private:" or "mcp:" to pick the vault. Or paste a web address to clip that page.', ok: 'Create', value: dir});
+  if (/^\s*https?:\/\//i.test(name || '')) return openClip(name.trim());
   if (!name || name.endsWith('/')) return;
   const m = name.match(/^(mcp|private):(.*)$/), side = m ? m[1] : side0, p = (m ? m[2] : name).trim().replace(/^\/+/, '');
   const path = p.endsWith('.md') ? p : p + '.md';
   createNote(side, path, split(path)[1].replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()));
 };
+$('#healthbtn').onclick = e => { e.target.closest('dialog').close(); show('health'); };
 $('#daily').hidden = !DIR.journal;  // JOURNAL_DIR set empty: no journal
 $('#daily').onclick = () => createNote('mcp', `${DIR.journal}${today()}.md`, today(), '[journal]');
 
@@ -1367,12 +1380,17 @@ function menu(e, title, items) {
 const closeMenu = () => { $('#ctx').hidden = true; };
 // header "Review" menu: the views that collect things waiting for you; its badge = changes + inbox + proposals.
 // Open tasks and notes with hidden characters have their own header buttons.
-const REVIEW = [['changes', 'Changes by agents', 'ccount'], ['inbox', 'Inbox', 'icount'], ['proposals', 'Proposals', 'pcount'],
-  ['health', 'Brain health'], ['activity', 'Agent activity'], ['live', 'Live agent feed'], ['docs', 'Documents'], ['clip', 'Clip a web page…']];
-$('#review').onclick = e => { const b = e.currentTarget.getBoundingClientRect();
-  menu({preventDefault() {}, clientX: b.right - 220, clientY: b.bottom + 4, target: e.currentTarget}, 'Review',
-    REVIEW.map(([v, label, c]) => ({label: label + (c && $('#' + c).textContent ? ` (${$('#' + c).textContent})` : ''), run: () => v === 'clip' ? openClip() : show(v)}))); };
-new MutationObserver(() => { $('#rcount').textContent = ['ccount', 'icount', 'pcount'].reduce((n, c) => n + (+$('#' + c).textContent || 0), 0) || '';
+// header bell: only what's waiting for you, each with its count. Agents (live feed + stats) has its own button.
+const REVIEW = [['changes', 'Agent edits to look at', 'ccount'], ['proposals', 'Waiting for your approval', 'pcount'], ['inbox', 'Inbox: notes to sort', 'icount']];
+$('#review').onclick = e => { const b = e.currentTarget.getBoundingClientRect(), hid = $('#hcount').textContent;
+  menu({preventDefault() {}, clientX: b.right - 220, clientY: b.bottom + 4, target: e.currentTarget}, 'Waiting for you',
+    [...(hid ? [{label: `Hidden characters in ${hid} note${hid === '1' ? '' : 's'}`, danger: true, run: () => show('health')}] : []),
+     ...REVIEW.map(([v, label, c]) => ({label: label + ($('#' + c).textContent ? ` (${$('#' + c).textContent})` : ''), run: () => show(v)}))]); };
+// The bell's badge: a number only for what is stuck waiting on you (approvals, and hidden characters in red);
+// unseen agent edits just give it a dot; the inbox count lives on the sidebar's Inbox.
+new MutationObserver(() => { const n = k => +$('#' + k).textContent || 0, block = n('pcount') + n('hcount');
+  $('#rcount').textContent = block || ''; $('#rcount').classList.toggle('bad', n('hcount') > 0);
+  $('#review').classList.toggle('new', !block && n('ccount') > 0);
   $('#inboxn').textContent = $('#icount').textContent; $('#inboxbar').hidden = !$('#icount').textContent; })  // sidebar Inbox: only when something waits
   .observe($('#review > [hidden]'), {subtree: true, childList: true, characterData: true});
 document.addEventListener('mousedown', e => { if (!e.target.closest('#ctx')) closeMenu(); });
@@ -1675,6 +1693,7 @@ $('#setbtn').onclick = () => {
   $$('#set-mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (settings.mode || 'preview')));
   $$('#set-theme button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (settings.theme || '')));
   $('#set-homeask').checked = settings.homeAsk !== false;
+  $('#set-taskcount').checked = !!settings.taskCount;
   const opt = (side, p) => `<option value="${side}:${esc(p)}" ${settings.start === side + ':' + p ? 'selected' : ''}>${esc(side)}/${esc(p)}</option>`;
   $('#set-start').innerHTML = `<option value="">Brain (home screen)</option>` + SIDES.map(side =>
     `<optgroup label="${side}">${paths[side].filter(p => !p.startsWith('files/')).map(p => opt(side, p)).join('')}</optgroup>`).join('');
@@ -1787,6 +1806,7 @@ const digestMode = () => ['auto', 'manual', 'off'].includes(settings.digest) ? s
 $('#set-digest').value = digestMode();
 $('#set-digest').onchange = () => { settings.digest = $('#set-digest').value; store.settings = JSON.stringify(settings);
   if (view === 'changes') loadChanges(); };
+$('#set-taskcount').onchange = () => { settings.taskCount = $('#set-taskcount').checked; store.settings = JSON.stringify(settings); refreshCounts().catch(() => {}); };
 $('#set-homeask').onchange = () => { settings.homeAsk = $('#set-homeask').checked; store.settings = JSON.stringify(settings); $('#homeask').hidden = !settings.homeAsk; };
 $('#homeask').hidden = settings.homeAsk === false;
 $('#homeask').onsubmit = async e => {  // hand the question to the chat view and send it there
@@ -1891,10 +1911,9 @@ $('#newchan').onclick = async () => {
 // ---------- graph: notes as dots, [[links]] as lines ----------
 let graph = null, graphScope = null;
 let taskRows = [];
-const setTaskCount = n => $('#tbadge').textContent = n || '';
 async function loadTasks() {
-  const r = await api('/api/tasks'), n = r.reduce((a, t) => a + t.items.length, 0);
-  taskRows = r.flatMap(t => t.items.map(i => ({...i, side: t.side, path: t.path, done: false}))); setTaskCount(n);
+  const r = await api('/api/tasks');
+  taskRows = r.flatMap(t => t.items.map(i => ({...i, side: t.side, path: t.path, done: false})));
   let k = 0;
   const md = (x, side) => clean(marked.parseInline(linkify(x, side)));
   $('#v-tasks').innerHTML = `<div class="page"><h1>Tasks</h1>
@@ -1917,7 +1936,6 @@ async function tickTask(box) {
     lines[i] = to + (lines[i].endsWith('\r') ? '\r' : ''); t.line = i + 1;
     await api(`/api/note/${t.side}/${enc(t.path)}`, json('PUT', {content: lines.join('\n'), base_revision: n.revision}));
     t.done = !t.done; box.closest('.titem').classList.toggle('done', t.done);
-    setTaskCount(taskRows.filter(x => !x.done).length);
   } catch (e) {
     toast(e.status === 409 ? 'The note was just edited elsewhere; reloading the list.' : 'Could not update: ' + e.message, 'bad');
     if (e.status === 409) loadTasks();
@@ -2324,15 +2342,14 @@ async function loadProposals() {
 
 // ---------- status ----------
 async function refreshCounts() {
-  const [ps, ts] = await Promise.all([api('/api/proposals'), api('/api/tasks'), fetchChanges()]);
+  const [ps, ts] = await Promise.all([api('/api/proposals'), settings.taskCount ? api('/api/tasks') : null, fetchChanges()]);
   $('#pcount').textContent = ps.length || '';
-  setTaskCount(ts.reduce((a, t) => a + t.items.length, 0));
+  $('#tbadge').textContent = ts ? ts.reduce((a, t) => a + t.items.length, 0) || '' : '';  // optional (Settings), off by default
 }
 async function status() {
   const s = await api('/api/status');
   chatOn = !!s.chat;
-  $('#hbadge').textContent = SIDES.reduce((n, k) => n + (s[k]?.hidden || 0), 0) || '';
-  $('#hiddenbtn').hidden = !$('#hbadge').textContent;  // only there when something needs a look
+  $('#hcount').textContent = SIDES.reduce((n, k) => n + (s[k]?.hidden || 0), 0) || '';  // shown in the bell
   const errs = SIDES.filter(k => s[k]?.git_error).map(k => `${k}: git sync failing`);
   if (errs.length) setSaved(errs.join(' · '), 'bad');
   if (s.version && DIR.version && s.version !== DIR.version)  // the server was updated under this page: reload to get the matching UI
@@ -2352,8 +2369,9 @@ navigator.serviceWorker?.register('/sw.js').catch(e => console.warn('offline rea
     await fetchChanges(); if (JSON.stringify(changes) !== before) loadChanges(false); };
   setInterval(() => { if (!document.hidden) { refreshTree().catch(() => {}); loadChats(); loadChannels(); refreshChanges().catch(() => {}); } }, 15000);
   setInterval(() => { status(); refreshCounts(); }, 60000);
-  resync = () => { refreshTree().catch(() => {}); refreshChanges().catch(() => {}); loadChats(); loadChannels(); refreshCounts().catch(() => {}); status().catch(() => {}); pollIndex(); };
+  resync = () => { agentStream(); refreshTree().catch(() => {}); refreshChanges().catch(() => {}); loadChats(); loadChannels(); refreshCounts().catch(() => {}); status().catch(() => {}); pollIndex(); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshCounts().catch(() => {}); refreshTree().catch(() => {}); loadChats(); loadChannels(); } });
+  agentStream();
   route(true);
   window.addEventListener('popstate', () => route(false));
 })();
@@ -2419,13 +2437,14 @@ async function loadChangelog() {
     <p class="mut"><a href="https://github.com/DistinctMotives/hjernefnutt/releases" target="_blank" rel="noopener">All releases on GitHub</a></p></div>`;
   highlight($('#v-changelog'));
 }
+const agentTabs = on => `<nav class="atabs">${[['live', 'Live'], ['activity', 'Stats']].map(([v, l]) => `<a href="#/${v}"${v === on ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
 // ---------- live feed: every MCP call as it happens (server-sent events from /api/live) ----------
-let liveES = null, liveTimer = 0;
-const live = {recs: [], key: '', kind: '', paused: false, unseen: 0, lastShown: null};
+let liveTimer = 0;
+const live = {recs: [], key: '', kind: '', paused: false, unseen: 0, lastShown: null, ready: false};
 const LKIND = t => ['search', 'grep_notes', 'list_notes', 'related_notes'].includes(t) ? 'search'
   : ['write_note', 'edit_note', 'append_note', 'update_properties', 'move_note'].includes(t) ? 'write' : 'read';
 const lhue = k => [...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
-function liveStop() { liveES?.close(); liveES = null; clearTimeout(liveTimer); }
+function liveStop() { clearTimeout(liveTimer); }
 function liveText(r) {
   const a = r.args || {}, n = x => x ? `<a href="#mcp/${enc(x)}">${esc(x)}</a>` : '?', q = `“${esc(a.query || '')}”`;
   const res = r.results != null ? ` <span class="mut">→ ${r.results} result${r.results === 1 ? '' : 's'}</span>` : '';
@@ -2440,7 +2459,8 @@ function liveText(r) {
     append_note: () => a.path?.startsWith(DIR.channels) ? `posted in ${n(a.path)}` : `added to ${n(a.path)}`,
     update_properties: () => `updated the properties of ${n(a.path)}`, move_note: () => `moved ${esc(a.path || '')} → ${n(a.new_path)}`,
     wait_for_change: () => `listened for changes in ${n(a.path)}`, whoami: () => 'checked in', current_datetime: () => 'asked for the date and time'};
-  const t = (V[r.tool] || (() => esc(r.tool) + (a.path ? ' ' + n(a.path) : '')))();
+  const dl = !r.error && r.commit && a.path && r.tool !== 'move_note' ? ` <button class="lnk ldiff" data-path="${esc(a.path)}" data-commit="${esc(r.commit)}">(diff)</button>` : '';
+  const t = (V[r.tool] || (() => esc(r.tool) + (a.path ? ' ' + n(a.path) : '')))() + dl;
   return r.error ? `${t} <span class="lerr">failed</span><span class="lmsg-err">${esc(r.message || r.error)}</span>` : t;
 }
 const liveMatch = r => (!live.key || r.key === live.key) && (!live.kind || (live.kind === 'errors' ? r.error : LKIND(r.tool) === live.kind && !r.error));
@@ -2459,10 +2479,14 @@ function liveRender() {
   $('#lfeed').innerHTML = shown.length ? shown.map((r, i) => liveRow(r, shown[i - 1])).join('') : '<p class="note-msg">Nothing yet. Calls show up here the moment an agent makes them.</p>';
   live.lastShown = shown.at(-1) || null; live.unseen = 0; $('#lnew').hidden = true; liveBottom();
 }
-function liveAdd(recs) {
-  live.recs.push(...recs); if (live.recs.length > 2000) live.recs.splice(0, live.recs.length - 2000);
+function liveKeys() {
   const keys = [...new Set(live.recs.map(r => r.key || '?'))].sort(), sel = $('#lkey');
   if (sel && sel.options.length - 1 !== keys.length) sel.innerHTML = '<option value="">All keys</option>' + keys.map(k => `<option${k === live.key ? ' selected' : ''}>${esc(k)}</option>`).join('');
+}
+function liveAdd(recs) {
+  live.recs.push(...recs); if (live.recs.length > 2000) live.recs.splice(0, live.recs.length - 2000);
+  if (view !== 'live') return;
+  liveKeys();
   if (live.paused) { live.unseen += recs.filter(liveMatch).length; $('#lpause').textContent = live.unseen ? `Resume (${live.unseen} new)` : 'Resume'; return; }
   const add = recs.filter(liveMatch); if (!add.length) return;
   const bottom = liveAtBottom();
@@ -2471,9 +2495,10 @@ function liveAdd(recs) {
   live.lastShown = add.at(-1);
   if (bottom) liveBottom(); else { live.unseen += add.length; $('#lnew').textContent = `↓ ${live.unseen} new`; $('#lnew').hidden = false; }
 }
+const liveState = on => { const x = $('#lstate'); if (x) x.innerHTML = `<span class="ldot${on ? ' on' : ''}"></span>${on ? 'live' : 'reconnecting…'}`; };
 function openLive() {
-  liveStop(); Object.assign(live, {recs: [], paused: false, unseen: 0, lastShown: null});
-  $('#v-live').innerHTML = `<div class="lbar"><h1>Live</h1><span class="mut" id="lstate"><span class="ldot"></span>connecting…</span>
+  clearTimeout(liveTimer); Object.assign(live, {paused: false, unseen: 0, lastShown: null});
+  $('#v-live').innerHTML = `<div class="lbar">${agentTabs('live')}<span class="mut" id="lstate"><span class="ldot"></span>connecting…</span>
     <select id="lkey" aria-label="Key"><option value="">All keys</option></select>
     <div class="seg" id="lkind">${['', 'search', 'read', 'write', 'errors'].map(k => `<button data-k="${k}" aria-pressed="${k === live.kind}">${k || 'all'}</button>`).join('')}</div>
     <button class="btn" id="lpause">Pause</button></div><div class="lfeed" id="lfeed"><p class="note-msg">Loading…</p></div><button class="btn p lnew" id="lnew" hidden></button>`;
@@ -2483,20 +2508,42 @@ function openLive() {
   $('#lpause').onclick = () => { live.paused = !live.paused; $('#lpause').textContent = live.paused ? 'Resume' : 'Pause'; if (!live.paused) liveRender(); };
   $('#lnew').onclick = () => { live.unseen = 0; $('#lnew').hidden = true; liveBottom(); };
   $('#v-live').onscroll = () => { if (!$('#lnew').hidden && liveAtBottom()) { live.unseen = 0; $('#lnew').hidden = true; } };
-  const state = on => { $('#lstate').innerHTML = `<span class="ldot${on ? ' on' : ''}"></span>${on ? 'live' : 'reconnecting…'}`; };
+  $('#lfeed').onclick = async e => { const b = e.target.closest('.ldiff'); if (!b) return;
+    const row = b.closest('.lmsg'), open = row.nextElementSibling?.classList.contains('ldiffbox');
+    if (open) { row.nextElementSibling.remove(); b.textContent = '(diff)'; return; }
+    b.textContent = '(loading…)';
+    const box = document.createElement('div'); box.className = 'ldiffbox';
+    try { const r = await api(`/api/live/diff?commit=${encodeURIComponent(b.dataset.commit)}&path=${encodeURIComponent(b.dataset.path)}`);
+      box.innerHTML = `<pre class="diff">${diffHtml(r.diff)}</pre>`; }
+    catch (err) { box.innerHTML = `<p class="note-msg">${esc(err.message)}</p>`; }
+    row.after(box); b.textContent = '(hide diff)'; };
+  agentStream();
+  if (agentES?.readyState === 1) liveState(true);
+  if (live.ready) { liveKeys(); liveRender(); }
+}
+// One stream of MCP calls for the whole page: it fills the Live view and makes the Agents button pulse while agents work.
+let agentES = null, beatTimer = 0;
+function beat(recs) {  // pulse for a minute after the newest call (history older than that doesn't count)
+  const newest = Math.max(...recs.map(r => Date.parse(r.time) || 0)), left = 60e3 - (Date.now() - newest);
+  if (left <= 0) return;
+  const b = $('#agentsbtn'); b.classList.add('on'); b.title = 'Agents: working right now. Live feed and stats';
+  clearTimeout(beatTimer); beatTimer = setTimeout(() => { b.classList.remove('on'); b.title = 'Agents: live feed and stats'; }, left);
+}
+function agentStream() {
+  if (agentES && agentES.readyState !== 2) return;  // 2 = closed for good (e.g. the proxy answered 502 while the server was away)
   let batch = [], first = true;
-  liveES = new EventSource('/api/live');
-  liveES.onopen = () => { clearTimeout(liveTimer); state(true);
-    setTimeout(() => { if (first && !batch.length) { first = false; liveRender(); } }, 500); };  // no history at all
-  liveES.onerror = () => { clearTimeout(liveTimer); liveTimer = setTimeout(() => state(false), 2500); };  // each stream ends after ~25 s and reconnects: only say so if it stays down
-  liveES.addEventListener('reset', () => { live.recs = []; live.lastShown = null; first = true; });
-  liveES.onmessage = e => { batch.push(JSON.parse(e.data)); if (batch.length === 1) queueMicrotask(() => setTimeout(() => {  // the history arrives as one burst: render it in one go
-    const b = batch; batch = [];
-    if (first) { first = false; live.recs.push(...b); liveAdd([]); liveRender(); } else liveAdd(b); })); };
+  agentES = new EventSource('/api/live');
+  agentES.onopen = () => { clearTimeout(liveTimer); if (view === 'live') liveState(true);
+    setTimeout(() => { if (first && !batch.length) { first = false; live.ready = true; if (view === 'live') liveRender(); } }, 500); };  // no history at all
+  agentES.onerror = () => { clearTimeout(liveTimer); liveTimer = setTimeout(() => view === 'live' && liveState(false), 2500); };  // each stream ends after ~25 s and reconnects
+  agentES.addEventListener('reset', () => { live.recs = []; live.lastShown = null; live.ready = false; first = true; });
+  agentES.onmessage = e => { batch.push(JSON.parse(e.data)); if (batch.length === 1) setTimeout(() => {  // the history arrives as one burst: handle it in one go
+    const b = batch; batch = []; beat(b);
+    if (first) { first = false; live.recs.push(...b); live.ready = true; if (view === 'live') { liveKeys(); liveRender(); } } else liveAdd(b); }); };
 }
 async function loadActivity() {
-  const el = $('#v-activity'), sub = 'What agents did over MCP: searches, reads and writes per day, key and tool. Your own use of the web UI is not counted. <a href="#/live">Watch it live →</a>';
-  el.innerHTML = `<div class="page"><h1>Agent activity</h1><div class="sub">${sub}</div><p class="note-msg">Loading…</p></div>`;
+  const el = $('#v-activity'), sub = 'What agents did over MCP: searches, reads and writes per day, key and tool. Your own use of the web UI is not counted.';
+  el.innerHTML = `<div class="page">${agentTabs('activity')}<div class="sub">${sub}</div><p class="note-msg">Loading…</p></div>`;
   const r = await api('/api/activity?days=14'), K = ['search', 'read', 'write', 'other'], n = x => (x || 0).toLocaleString();
   const ms = v => v == null ? '–' : v < 1000 ? v + ' ms' : (v / 1000).toFixed(1) + ' s';
   const tile = (label, week, today, tone = '') => `<div class="tile ${tone}"${tone.includes('jump') ? ' role="button" tabindex="0" title="Show the errors"' : ''}><b>${n(week)}</b><span>${label}${today != null ? ` · ${n(today)} today` : ''}</span></div>`;
@@ -2510,7 +2557,7 @@ async function loadActivity() {
   const note = p => `<a href="#mcp/${enc(p)}">${esc(p)}</a>`;
   const list = (title, hint, rows, link) => `<div class="hsec"><h2>${title}</h2>${hint ? `<div class="hint">${hint}</div>` : ''}${table(['', '#Times'], rows.map(x => `<tr>${td(link ? note(x.name) : esc(x.name))}${td(n(x.count), 1)}</tr>`))}</div>`;
   const git = Object.entries(r.git).map(([s, g]) => `${s === 'mcp' ? 'Shared' : 'Private'} vault: ${g.error ? `<span class="cnt bad">git error</span> ${esc(g.error)}` : `last commit ${g.last_commit ? ago(g.last_commit) : 'none'}, last push ${g.pushed ? ago(g.pushed) : 'not yet since start'}`}`).join('<br>');
-  el.innerHTML = `<div class="page"><h1>Agent activity</h1><div class="sub">${sub} ${r.since ? `The audit log goes back to ${new Date(r.since).toLocaleDateString()}.` : 'No agent calls logged in the last 14 days.'}</div>
+  el.innerHTML = `<div class="page">${agentTabs('activity')}<div class="sub">${sub} ${r.since ? `The audit log goes back to ${new Date(r.since).toLocaleDateString()}.` : 'No agent calls logged in the last 14 days.'}</div>
     <div class="tiles">${tile('searches, 7 days', w.search, d.search)}${tile('reads, 7 days', w.read, d.read)}${tile('writes, 7 days', w.write, d.write)}
       ${tile('errors, 7 days', w.errors, d.errors, w.errors ? 'bad jump' : '')}${tile('searches with no results', r.no_results_total)}${tile('proposals waiting', r.proposals)}
       <div class="tile"><b>${ms(r.ms.p50)}</b><span>typical call · slowest 5% ${ms(r.ms.p95)}</span></div></div>

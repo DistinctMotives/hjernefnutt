@@ -2,6 +2,16 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.36 (2026-12-10)
+
+- **Agents button** in the header (pulse icon): opens the Live feed and Stats (the former Activity page) as two tabs. While an agent has made a call in the last minute, the icon slowly glows in the home brain's spark red; it doesn't move.
+- **Live feed: a (diff) link after every write** opens exactly what that write changed, right under the line. Each agent write's audit record now names its commit, so two edits in the same second each show their own diff. Writes logged before this version have no link.
+- **Calmer header:** the bell (now "Waiting for you") shows a number only for what is stuck on you: approvals, plus notes with hidden characters (then the number is red, and they're the first line of its menu). New agent edits just give the bell a dot, and the inbox count stays on the sidebar's Inbox. The separate hidden-characters button is gone.
+- **Clearer names** in the bell menu: "Agent edits to look at", "Waiting for your approval", "Inbox: notes to sort".
+- **Tasks count is optional** (Settings → "Count on the Tasks button", off by default); while it's off the page no longer scans for tasks every minute.
+- **Brain health** moved to Settings ("Brain health…"); **clipping a page**: paste a web address into New note. Documents stay in the sidebar.
+- More room between the header icons, so badges don't crowd the next icon.
+
 ## 0.0.35 (2026-12-10)
 
 - **Live feed reads better on desktop:** it uses the full width, call times sit in their own right-aligned column, and a failed call keeps its normal text with a small red "failed" label and the message in grey (plus a thin red bar), instead of the whole line turning red.

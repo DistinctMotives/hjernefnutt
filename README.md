@@ -56,10 +56,13 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
 - **Brain health:** broken links, orphan notes, projects with no status, and notes untouched for six months.
 - **Agent changes:** see what each agent changed, live in Changes, with diffs and undo. Every agent write is its own git
   commit under the agent's name.
-- **Agent activity page:** searches, reads, writes and errors per day, key and tool, how long calls take, what agents
+- **Agent stats:** searches, reads, writes and errors per day, key and tool, how long calls take, what agents
   searched for (and found nothing for), which notes they read and write most, and recent errors with what went wrong.
   Built from the audit log.
-- **Live agent feed:** every MCP call as it happens, like a chat: who searched, read or wrote what, with errors in red.
+- **Live agent feed:** every MCP call as it happens, like a chat: who searched, read or wrote what, with errors in red
+  and a diff for every write. The Agents button in the header glows while agents are working.
+- **Calm header:** the bell shows a number only for what waits on you (approvals, and hidden characters in red); new
+  agent edits just give it a dot.
 - **Changes stand out:** open a note an agent changed since you last looked and the added or changed lines are green,
   with a red mark where text was removed. Hover a mark to see which agent did it, when, and the old text.
 - **History for every note:** view any old version in full, diff it, restore it, or copy it to a new note.

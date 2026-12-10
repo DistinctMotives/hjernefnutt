@@ -412,6 +412,12 @@ async def live_stream(request: Request, last: str = ""):
     return StreamingResponse(run(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
+@app.get("/api/live/diff")
+def live_diff(commit: str, path: str):
+    """The change one agent write made to a note, for the live feed (the audit record names its commit)."""
+    return {"diff": shared.diff(commit, path)}
+
+
 SEARCH_TOOLS = {"search", "grep_notes", "list_notes", "related_notes"}
 WRITE_TOOLS = {"write_note", "edit_note", "append_note", "update_properties", "move_note"}
 READ_TOOLS = {"read_note", "read_notes", "get_backlinks", "get_diff", "list_changes", "list_recent", "list_tags"}

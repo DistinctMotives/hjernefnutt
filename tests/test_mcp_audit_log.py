@@ -149,3 +149,27 @@ def test_audit_records_reach_the_live_feed(app, client):  # noqa: F811
     app.live.load()
     mcp_server.audit_write(app.AUDIT, {"time": "2999-01-01T00:00:00+00:00", "key": "live-bot", "tool": "whoami"})
     assert app.live.recs[-1][1]["key"] == "live-bot"
+
+
+def test_live_feed_shows_the_diff_of_each_agent_write(app, client, tmp_path, monkeypatch):  # noqa: F811
+    """Two writes in the same second each point at their own commit, through the audit record."""
+    import subprocess
+    for k in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{k}_NAME", "tester")
+        monkeypatch.setenv(f"GIT_{k}_EMAIL", "t@t")
+    subprocess.run(["git", "init", "-q", str(tmp_path / "v")], check=True)
+    v = Vault("x", tmp_path / "v", Client("http://127.0.0.1:1"), tmp_path / "f")
+    v.index_text = v.unindex = lambda *a, **k: None
+    v.write("n.md", "one\n", "owner (web UI)"); v.git_sync()
+    monkeypatch.setattr(app, "shared", v)
+    log = tmp_path / "a.jsonl"
+    m = mcp_server.build(v, audit=log)
+    agent = lambda k: SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(
+        state=SimpleNamespace(key=k, readonly=False, review=False))))
+    asyncio.run(m.call_tool("append_note", {"path": "n.md", "text": "two"}, agent("scout")))
+    asyncio.run(m.call_tool("edit_note", {"path": "n.md", "old": "two", "new": "TWO"}, agent("scout")))
+    asyncio.run(m.call_tool("read_note", {"path": "n.md"}, agent("scout")))
+    recs = [json.loads(x) for x in log.read_text().splitlines()]
+    assert recs[0]["commit"] != recs[1]["commit"] and "commit" not in recs[2]
+    diffs = [client.get("/api/live/diff", params={"commit": r["commit"], "path": "n.md"}).json()["diff"] for r in recs[:2]]
+    assert "+two" in diffs[0] and "-two" in diffs[1] and "+TWO" in diffs[1]

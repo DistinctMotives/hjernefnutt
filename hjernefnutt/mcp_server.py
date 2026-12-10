@@ -1,5 +1,6 @@
 """MCP server for cloud and local AIs. It is given the SHARED vault only and cannot reach the private one."""
 import asyncio
+import contextvars
 import functools
 import inspect
 import json
@@ -179,6 +180,9 @@ def _error_message(e: Exception) -> str:
     return msg if len(msg) <= 200 else msg[:200] + "…"
 
 
+_commit: contextvars.ContextVar[str] = contextvars.ContextVar("commit", default="")
+
+
 def _audited(call_tool, path: Path):
     """One JSONL record per tool call: when, which key, which tool, compact arguments, result size or error, duration.
     Wraps MCPServer.call_tool, the one place every call passes with its context (read tools take no ctx)."""
@@ -188,8 +192,11 @@ def _audited(call_tool, path: Path):
 
     async def run(name, arguments, context=None):
         when, start, rec = datetime.now(timezone.utc).isoformat(timespec="seconds"), time.monotonic(), {}
+        _commit.set("")
         try:
             res = await call_tool(name, arguments, context)
+            if _commit.get():
+                rec["commit"] = _commit.get()[:12]
             sc = getattr(res, "structured_content", None) or {}
             if isinstance(sc.get("result"), list):
                 rec["results"] = len(sc["result"])
@@ -229,16 +236,16 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         return (f"Saved as proposal {pid} for the owner to review; it is not in the brain until approved. "
                 "Don't retry or write it again.")
     mcp = MCPServer("hjernefnutt", instructions=RULES)
-    if audit:
-        mcp.call_tool = _audited(mcp.call_tool, audit)
     call, writes = mcp.call_tool, {"write_note", "edit_note", "append_note", "update_properties", "move_note"}
 
     async def committing(name, arguments, context=None):  # each agent write its own commit: git knows who wrote what
         res = await call(name, arguments, context)
         if name in writes:
-            await asyncio.to_thread(shared.commit_now)
+            _commit.set(await asyncio.to_thread(shared.commit_now))  # the audit record (outside this) notes it
         return res
     mcp.call_tool = committing
+    if audit:  # outermost, so its record can name the commit the write made
+        mcp.call_tool = _audited(mcp.call_tool, audit)
     ro = ToolAnnotations(readOnlyHint=True)
     tool = lambda **kw: lambda fn: mcp.tool(**kw)(_expose(fn))  # noqa: E731
 

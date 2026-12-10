@@ -1467,26 +1467,30 @@ class Vault:
             raise FileNotFoundError(f"{rel} does not exist in {commit[:8]}")
         self.write(rel, content, author)
 
-    def _commit_all(self):
+    def _commit_all(self) -> str:
+        """Commits everything pending; returns the new commit's hash, or "" when there was nothing to commit."""
         self._git("add", "-A")
         if subprocess.run(["git", "-C", str(self.root), "diff", "--cached", "--quiet"]).returncode:
             trailers = "\n".join(f"Changed-by: {path}\t{a}"
                                   for path, actors in sorted(self.authors.items()) for a in sorted(actors))
             self._git("commit", "-q", "-m", f"hjernefnutt: {time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n\n{trailers}")
             self.authors.clear()
+            return self._git("rev-parse", "HEAD").strip()
+        return ""
 
-    def commit_now(self):
+    def commit_now(self) -> str:
         """Commit what is pending right away, after an agent's write: one commit per write lets git (and the UI's
-        change marks) tell which agent wrote which line. Pushing stays with git_sync."""
+        change marks) tell which agent wrote which line. Pushing stays with git_sync. Returns the commit ("" if none)."""
         if not (self.root / ".git").exists():
-            return
+            return ""
         with self.lock:
             if self._rebasing():
-                return
+                return ""
             try:
-                self._commit_all()
+                return self._commit_all()
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:  # git_sync retries and reports it
                 log.warning("%s: commit after agent write failed: %s", self.name, e)
+                return ""
 
     def _rebasing(self) -> bool:
         return any((self.root / ".git" / d).exists() for d in ("rebase-merge", "rebase-apply"))
