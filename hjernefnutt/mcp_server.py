@@ -156,6 +156,14 @@ def audit_write(path: Path, rec: dict, max_bytes: int = AUDIT_MAX):
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         with os.fdopen(fd, "a") as f:
             f.write(line)
+    for listen in audit_listeners:  # e.g. the web UI's live feed
+        try:
+            listen(rec)
+        except Exception as e:
+            log.warning("audit listener failed: %r", e)
+
+
+audit_listeners: list = []  # callables that get each audit record after it is written
 
 
 def _error_message(e: Exception) -> str:

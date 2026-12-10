@@ -315,6 +315,103 @@ def audit_counts() -> tuple:
     return reads, searches
 
 
+class Live:
+    """The newest MCP audit records for the live page, each with an id "<boot>.<n>". The audit writer adds to it (from
+    whichever thread wrote the record); streams wake through their own event loop."""
+    def __init__(self, size: int = 500):
+        from collections import deque
+        self.boot, self.n, self.recs, self.waiters = format(int(time.time()), "x"), 0, deque(maxlen=size), set()
+        self.lock, self.loaded, self.closing, self.hooked = threading.Lock(), False, False, False
+
+    def hook_shutdown(self):
+        """End open streams the moment the server is told to stop. uvicorn waits for running responses before its
+        shutdown (and our final git push), and Docker kills it after 10 s: chain onto its SIGTERM/SIGINT handlers.
+        Called from a request, when uvicorn's handlers are in place; signals can only be set on the main thread."""
+        if self.hooked or threading.current_thread() is not threading.main_thread():
+            return
+        self.hooked = True
+        import signal
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            prev = signal.getsignal(sig)
+
+            def handler(signum, frame, prev=prev):
+                self.closing = True
+                for loop, ev in list(self.waiters):
+                    loop.call_soon_threadsafe(ev.set)
+                if callable(prev):
+                    prev(signum, frame)
+            signal.signal(sig, handler)
+
+    def load(self):  # once: the tail of the audit log, so the page opens with history
+        with self.lock:
+            if self.loaded:
+                return
+            self.loaded = True
+            from collections import deque
+            for r in deque(audit_records(7), maxlen=self.recs.maxlen):
+                self.n += 1
+                self.recs.append((f"{self.boot}.{self.n}", r))
+
+    def add(self, rec: dict):
+        with self.lock:
+            self.n += 1
+            self.recs.append((f"{self.boot}.{self.n}", rec))
+            waiters = list(self.waiters)
+        for loop, ev in waiters:
+            loop.call_soon_threadsafe(ev.set)
+
+    def after(self, last: str, initial: int = 150) -> tuple[bool, list]:
+        """(reset, records after `last`). A different boot or an id that fell out of the buffer resets the page."""
+        self.load()
+        with self.lock:
+            recs = list(self.recs)
+        boot, _, n = last.partition(".")
+        if boot == self.boot and n.isdigit() and (not recs or int(n) >= int(recs[0][0].split(".")[1]) - 1):
+            return False, [x for x in recs if int(x[0].split(".")[1]) > int(n)]
+        return bool(last), recs[-initial:]
+
+
+live = Live()
+mcp_server.audit_listeners.append(lambda rec: live.add(rec) if live.loaded else None)
+
+
+@app.get("/api/live")
+async def live_stream(request: Request, last: str = ""):
+    """Server-sent events: every MCP call as it happens. Each stream ends after ~25 s (so a shutdown never waits long)
+    and the browser reconnects with Last-Event-ID, picking up where it left off."""
+    last = request.headers.get("last-event-id") or last
+    loop, ev = asyncio.get_running_loop(), asyncio.Event()
+    live.hook_shutdown()
+
+    def frame(i, r):
+        return f"id: {i}\ndata: {json.dumps(r, ensure_ascii=False)}\n\n"
+
+    async def run():
+        nonlocal last
+        waiter = (loop, ev)
+        live.waiters.add(waiter)
+        try:
+            reset, recs = await asyncio.to_thread(live.after, last)
+            yield "retry: 1000\n" + ("event: reset\ndata: {}\n\n" if reset else "") + "".join(frame(i, r) for i, r in recs) + ": hi\n\n"
+            if recs:
+                last = recs[-1][0]
+            elif not last or reset:
+                last = f"{live.boot}.{live.n}"
+            end = time.monotonic() + 25
+            while time.monotonic() < end and not live.closing and not await request.is_disconnected():
+                ev.clear()
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(ev.wait(), timeout=min(5, max(0.1, end - time.monotonic())))
+                _, recs = live.after(last)
+                if recs:
+                    last = recs[-1][0]
+                    yield "".join(frame(i, r) for i, r in recs)
+        finally:
+            live.waiters.discard(waiter)
+
+    return StreamingResponse(run(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
 SEARCH_TOOLS = {"search", "grep_notes", "list_notes", "related_notes"}
 WRITE_TOOLS = {"write_note", "edit_note", "append_note", "update_properties", "move_note"}
 READ_TOOLS = {"read_note", "read_notes", "get_backlinks", "get_diff", "list_changes", "list_recent", "list_tags"}

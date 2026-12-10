@@ -125,3 +125,27 @@ def test_grep_text_is_audited_as_its_query(tmp_path):
     asyncio.run(m.call_tool("grep_notes", {"text": "fortigate"}, ctx("scout")))
     r = json.loads(log.read_text())
     assert r["args"] == {"query": "fortigate"} and r["results"] == 0
+
+
+def test_live_feed_picks_up_where_the_page_left_off(app, client):  # noqa: F811
+    live = app.Live(size=5)
+    live.loaded = True  # skip loading the audit log
+    for i in range(3):
+        live.add({"tool": "search", "i": i})
+    reset, recs = live.after("")
+    assert not reset and [r["i"] for _, r in recs] == [0, 1, 2]
+    last = recs[1][0]
+    assert live.after(last) == (False, [recs[2]])  # a reconnect gets only what it missed
+    assert live.after(f"{live.boot}.{live.n}") == (False, [])
+    reset, recs = live.after("other-boot.2")  # the server restarted: start over
+    assert reset and len(recs) == 3
+    for i in range(3, 10):
+        live.add({"tool": "search", "i": i})
+    reset, recs = live.after(last)  # fell out of the buffer: start over with what's left
+    assert reset and [r["i"] for _, r in recs] == [5, 6, 7, 8, 9]
+
+
+def test_audit_records_reach_the_live_feed(app, client):  # noqa: F811
+    app.live.load()
+    mcp_server.audit_write(app.AUDIT, {"time": "2999-01-01T00:00:00+00:00", "key": "live-bot", "tool": "whoami"})
+    assert app.live.recs[-1][1]["key"] == "live-bot"

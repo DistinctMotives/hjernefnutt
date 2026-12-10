@@ -2,6 +2,11 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.34 (2026-12-10)
+
+- **Live agent feed** (Review menu, or "Watch it live" on Activity): every MCP call as it happens, like a chat. Each agent has a coloured name with its calls underneath, time first, in plain words ("searched "shed" → 10 results", "edited projects/x.md", "posted in channels/ops"); notes are links, writes have an orange bar and errors are red with their message. It opens with the last 150 calls, filters by key and by search/read/write/errors, can be paused, and stops auto-scrolling while you read back ("↓ N new" jumps down). It streams over server-sent events and picks up where it left off after a dropped connection or a restart.
+- Open live feeds close the moment the server is told to stop, so a shutdown (and its final git push) isn't held up.
+
 ## 0.0.33 (2026-12-10)
 
 - **Agent activity shows what went wrong:** a Recent errors list (tap the errors tile) with when, which key, which tool, the note or search, and the error message, e.g. "old text not found" or "no heading … in …". The audit log now keeps a short message with each error; it names paths and headings, never note text (for invalid tool arguments only the field and reason are kept). Errors logged before this version show only their type.

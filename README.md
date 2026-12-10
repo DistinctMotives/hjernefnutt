@@ -59,6 +59,7 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
 - **Agent activity page:** searches, reads, writes and errors per day, key and tool, how long calls take, what agents
   searched for (and found nothing for), which notes they read and write most, and recent errors with what went wrong.
   Built from the audit log.
+- **Live agent feed:** every MCP call as it happens, like a chat: who searched, read or wrote what, with errors in red.
 - **Changes stand out:** open a note an agent changed since you last looked and the added or changed lines are green,
   with a red mark where text was removed. Hover a mark to see which agent did it, when, and the old text.
 - **History for every note:** view any old version in full, diff it, restore it, or copy it to a new note.
