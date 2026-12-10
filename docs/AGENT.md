@@ -37,6 +37,9 @@ add the block from the hjernefnutt README ("Connect an agent").
   it, `write_note` with the `base_revision` you read; on a conflict, re-read and merge, never overwrite blindly. Use
   `append_note` for logs (`heading=` to add under a section; `position="auto"` puts it on the newer side of a
   dated log, `"start"` right below the heading) and `update_properties` for frontmatter.
+- Change only what needs changing. The owner sees each agent edit highlighted line by line under your key's name, and
+  each write is its own commit. Don't reflow, reorder or reformat text you aren't changing (a whole-note rewrite marks
+  every line as yours).
 - Long notes: `read_note` with `outline=True`, then `section=`, `lines=` or `tail=N` / `head=N` (the last / first N
   lines of the note or section). A note over 40,000 characters comes back as `truncated` with its outline instead of the text;
   narrow the read. `edit_note` and `append_note` don't need the full text.
