@@ -133,6 +133,21 @@ def test_unseen_lines(tmp_path, monkeypatch):
     assert [(w["text"], w["by"]) for w in v.unseen("n.md", "1 day ago")["was"]] == [("b\nc", "coder, scout")]  # b+c became B
 
 
+def test_changes_with_a_pending_edit_elsewhere(tmp_path, monkeypatch):
+    """An uncommitted edit to another note must not narrow the list to that note (a shadowed `path` once did)."""
+    import subprocess
+    for k in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{k}_NAME", "tester")
+        monkeypatch.setenv(f"GIT_{k}_EMAIL", "t@t")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    v = Vault("x", tmp_path, Client("http://unused"), tmp_path / "f")
+    v.index_text = v.unindex = lambda *a, **k: None
+    v.write("a.md", "by scout\n", "scout"); v.git_sync()
+    v.write("b.md", "owner typing\n", "owner (web UI)"); v.write("c.md", "pending\n", "coder")  # not committed yet
+    assert sorted((c["path"], c["actor"]) for c in v.changes("1 day ago")) == [("a.md", "scout"), ("c.md", "coder")]
+    assert [c["path"] for c in v.changes("1 day ago", path="a.md")] == ["a.md"]  # the filter skips other notes' pending edits
+
+
 def test_history_changes_undo_restore(tmp_path, monkeypatch):
     import subprocess
     from hjernefnutt.vault import ConflictError

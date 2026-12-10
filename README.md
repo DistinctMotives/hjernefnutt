@@ -54,8 +54,10 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
   diff and approve or reject it.
 - **Inbox triage:** notes in `inbox/` come with suggested folders based on where similar notes live.
 - **Brain health:** broken links, orphan notes, projects with no status, and notes untouched for six months.
-- **Agent activity:** see what each agent changed, live in Changes, with diffs and undo. Every agent write is its own git
+- **Agent changes:** see what each agent changed, live in Changes, with diffs and undo. Every agent write is its own git
   commit under the agent's name.
+- **Agent activity page:** searches, reads, writes and errors per day, key and tool, how long calls take, what agents
+  searched for (and found nothing for), and which notes they read and write most. Built from the audit log.
 - **Changes stand out:** open a note an agent changed since you last looked and the added or changed lines are green,
   with a red mark where text was removed. Hover a mark to see which agent did it, when, and the old text.
 - **History for every note:** view any old version in full, diff it, restore it, or copy it to a new note.
@@ -256,6 +258,11 @@ and don't use the `Authorization` header for the proxy's own authentication, bec
 
 The web UI has a mobile layout and can be installed as an app: in Chrome on Android, open the menu and choose **Install
 app** (or **Add to home screen**). It opens in its own window without the browser bar.
+
+- **Share to hjernefnutt:** once installed, it shows up in Android's Share menu. Sharing a link or text opens a filled-in
+  note for `inbox/`; you pick the vault and nothing is saved until you press Save.
+- **Offline reading:** notes you have opened stay readable when the server can't be reached (read-only until it's back).
+  This needs HTTPS. Logging out clears the copies kept on the phone.
 
 ## Configuration
 

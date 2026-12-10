@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>hjernefnutt</title>
 <link rel="manifest" href="/pwa/manifest.webmanifest" crossorigin="use-credentials"><meta name="theme-color" content="#1b1b1d">
 <link rel="icon" href="/pwa/icon-192.png"><link rel="apple-touch-icon" href="/pwa/icon-192.png">
@@ -222,6 +222,18 @@
   .hsec { border:1px solid var(--line); border-radius:10px; padding:12px 14px 8px; margin:0 0 10px; }
   .hsec.ok { padding:8px 14px; } .hsec.ok h2 { color:var(--mut); font-weight:400; }
   .hsec h2 { font:500 15px var(--sans); margin:0; display:flex; align-items:center; gap:8px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:10px; margin:14px 0; }
+  .tile { border:1px solid var(--line); border-radius:10px; padding:10px 12px; } .tile b { display:block; font:500 24px var(--sans); }
+  .tile span { color:var(--mut); font-size:12.5px; } .tile.bad b { color:var(--bad); }
+  .bars { display:flex; align-items:flex-end; gap:4px; height:120px; margin:10px 0 2px; }
+  .bars > div { flex:1; display:flex; flex-direction:column-reverse; height:100%; min-width:0; }
+  .bars i { display:block; } .k-search { background:var(--c-blue); } .k-read { background:var(--c-green); } .k-write { background:var(--c-orange); } .k-other { background:var(--dim); }
+  .bdays { display:flex; gap:4px; font-size:11px; color:var(--mut); } .bdays span { flex:1; text-align:center; min-width:0; overflow:hidden; }
+  .legend { display:flex; gap:12px; font-size:12.5px; color:var(--mut); flex-wrap:wrap; } .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; }
+  .atable { border-collapse:collapse; width:100%; font-size:13.5px; } .atable th, .atable td { text-align:left; padding:5px 10px 5px 0; border-bottom:1px solid var(--line); white-space:nowrap; }
+  .acols .atable td:first-child { white-space:normal; overflow-wrap:anywhere; }
+  .atable th { color:var(--mut); font-weight:500; } .atable td.n, .atable th.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .atable a { color:inherit; } .awrap { overflow-x:auto; } .acols { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:10px; }
   .hsec .cnt { font-size:12px; font-weight:600; padding:0 8px; border-radius:9px; line-height:19px; }
   .cnt.bad { background:color-mix(in srgb, var(--bad) 18%, transparent); color:var(--bad); }
   .cnt.warn { background:color-mix(in srgb, var(--warn) 18%, transparent); color:var(--warn); } .cnt.ok { color:var(--ok); }
@@ -361,7 +373,7 @@
   .btn.dangerbtn { background:var(--bad); border-color:var(--bad); color:#fff; } .btn.dangerbtn:hover { filter:brightness(1.1); }
   #toasts { position:fixed; right:18px; bottom:18px; z-index:60; display:flex; flex-direction:column; gap:8px; align-items:flex-end; }
   .toast { max-width:440px; padding:10px 14px; border-radius:9px; background:var(--panel); border:1px solid var(--line2); border-left:3px solid var(--acc);
-           box-shadow:0 12px 30px rgb(0 0 0 / .4); animation:tin .18s ease-out; } .toast.bad { border-left-color:var(--bad); }
+           box-shadow:0 12px 30px rgb(0 0 0 / .4); animation:tin .18s ease-out; } .toast.tip { white-space:pre-line; } .toast.bad { border-left-color:var(--bad); }
   @keyframes tin { from { opacity:0; transform:translateY(8px); } }
   [hidden] { display:none !important; }
 
@@ -375,13 +387,13 @@
     .krow { grid-template-columns:auto auto 1fr; } .krow code { display:none; } .krow > :first-child { grid-column:1 / -1; } .krow .r { grid-row:3; }
     #idx { order:5; margin:0; font-size:0; } #idx::before { margin:0 4px; }
     .tools { order:10; width:100%; justify-content:space-between; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; }
-    .tools .ib { padding:8px; }
+    .ib { padding:11px; }  /* finger-sized: 40px */
     .app { grid-template-columns:1fr; } #sidegrip { display:none; }
     aside { position:fixed; z-index:60; inset:0 auto 0 0; width:min(86vw, 340px); transform:translateX(-102%); transition:transform .2s ease;
             visibility:hidden; transition:transform .2s ease, visibility .2s; }
     body.nav aside { transform:none; visibility:visible; box-shadow:0 0 40px rgb(0 0 0 / .35); }
     body.nav #scrim { display:block; position:fixed; inset:0; z-index:55; background:rgb(0 0 0 / .45); }
-    aside details.sec > summary, .tree a, .tree summary, .side-list a { padding-top:10px; padding-bottom:10px; }  /* finger-sized rows */
+    aside details.sec > summary, .tree a, .tree details > summary, .side-list a { padding-top:10px; padding-bottom:10px; }  /* finger-sized rows */
     .split { grid-template-columns:1fr !important; grid-template-rows:1fr; }
     .split.mode-both { grid-template-rows:1fr 1fr; } .split.mode-both #ed { border-right:0; border-bottom:1px solid var(--line); }
     #pv { padding:18px 16px 70px; } #ed .cm-scroller { padding:14px 2px; font-size:14px; } #ed .cm-content { max-width:none; }
@@ -389,7 +401,10 @@
     .md { font-size:16px; } .md h1 { font-size:1.6em; } .md pre, .md table { max-width:100%; overflow-x:auto; display:block; }
     .props { padding:4px 12px; } .props div { grid-template-columns:84px 1fr; gap:8px; } .props dd { overflow-wrap:anywhere; }
     .bar { padding-left:8px; padding-right:8px; } .bar .seg button { padding-left:8px; padding-right:8px; }
-    .mdbar { overflow-x:auto; flex-wrap:nowrap; scrollbar-width:none; }
+    .mdbar { overflow-x:auto; flex-wrap:nowrap; scrollbar-width:none; } .mdbar button { min-width:40px; height:40px; }
+    .seg button { padding-top:9px; padding-bottom:9px; } .hrow .hs { padding:8px 12px; } .more { padding:10px 8px; }
+    input[type=checkbox] { width:22px; height:22px; }
+    #connbar { left:8px; right:8px; bottom:12px; transform:none; }
     dialog { width:calc(100vw - 16px); margin-top:5vh; max-height:88vh; overflow:auto; }
     .setrow { flex-wrap:wrap; gap:10px; }
     pre.brain { font-size:12px; }
@@ -400,12 +415,19 @@
     .crow .r { flex-basis:100%; margin-left:40px; justify-content:flex-start; flex-wrap:wrap; gap:4px 10px; font-size:12px; }
     .crow .r .badge, .edit .badge { font-size:11.5px; padding:0 6px; }
     .cbody { padding:4px 0 14px 8px; }
-    .edit { flex-wrap:wrap; gap:4px 10px; padding:8px 4px; } .edit .lnk { white-space:nowrap; padding:5px 8px; }
+    .edit { flex-wrap:wrap; gap:4px 10px; padding:8px 4px; } .edit .lnk { white-space:nowrap; padding:10px 8px; }
     pre.diff { font-size:12px; } pre.diff span { padding:0 10px 0 calc(10px + 1ch); }
     pre.diff .meta { display:none; }  /* git's header lines only repeat the note's path */
     .drop { padding:20px 14px; } .drop .choose { flex-direction:column; align-items:flex-start; gap:10px; }
     .chatform { padding:10px 12px; } #chatform .btn { white-space:nowrap; padding-left:12px; padding-right:12px; }
     .chatmeta select, #settings select, #settings .txt { max-width:100%; }
+    /* deep-dive pass: long URLs and words wrap instead of widening the page; small taps made finger-sized */
+    .md { overflow-wrap:break-word; }
+    .achips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; } .achips .btn { padding:8px 12px; flex:none; }  /* one swipeable row, not a screenful */
+    #saved:not(.bad) { font-size:0; gap:0; margin-right:2px; }  /* just the dot: "Saved" pushed Settings off a 360px screen */
+    @media (max-width: 380px) { .bar .seg button svg { display:none; } }  /* Editor/Preview/Both + move + history fit a 360px screen */
+    .edit .acts { flex-wrap:wrap; } #chatform #ask { min-width:0; flex:1 1 0; } #hback { display:inline-block; padding:10px 4px; }
+    .icard .acts .btn, .sug .acts .btn, .pcard .acts .btn { padding:8px 12px; }
   }
 
   /* home: while the search index works a highlight sweeps across the brain */
@@ -533,9 +555,11 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
     <section id="v-tasks" class="view" hidden></section>
     <section id="v-inbox" class="view" hidden></section>
     <section id="v-health" class="view" hidden></section>
+    <section id="v-activity" class="view" hidden></section>
     <section id="v-table" class="view" hidden></section>
     <section id="v-folder" class="view" hidden></section>
     <section id="v-clip" class="view" hidden></section>
+    <section id="v-share" class="view" hidden></section>
     <section id="v-changelog" class="view" hidden></section>
     <section id="v-chat" class="view" hidden>
       <div class="chat" id="log"><p class="sub">Local model on your own hardware. It sees both vaults, writes to private, and can only <i>propose</i> changes to mcp.</p></div>
@@ -665,12 +689,13 @@ function connBar(msg, update = false) {
 }
 function connDown() {
   if (offline) return;
-  offline = true; connBar("Can't reach the server. Retrying… (unsaved edits are kept)");
+  offline = true; connBar("Offline: read only. Notes you opened before still show; unsaved edits are kept and saved when the server is back.");
+  $('#ed textarea')?.toggleAttribute('readonly', true);  // CodeMirror refuses edits itself (readOnlyOffline)
   probeTimer = setInterval(() => fetch('/api/status', {headers: H}).then(r => { if (r.ok || r.status === 401) connUp(); }).catch(() => {}), 5000);
 }
 function connUp() {
   if (!offline) return;
-  offline = false; clearInterval(probeTimer); connBar('');
+  offline = false; clearInterval(probeTimer); connBar(''); $('#ed textarea')?.toggleAttribute('readonly', false);
   resync();  // tree, chats, channels, counts, status (which also compares versions)
   if (dirty && !conflictText) save();  // a save that failed meanwhile
 }
@@ -680,7 +705,7 @@ async function api(url, opt = {}) {
   try { r = await fetch(url, {...opt, headers: {...H, ...(opt.headers || {})}}); }
   catch (e) { if (e.name !== 'AbortError') connDown(); throw e; }
   if ([502, 503, 504].includes(r.status)) { connDown(); throw Object.assign(new Error("can't reach the server"), {status: r.status}); }
-  connUp();
+  if (r.headers.get('X-Hjernefnutt-Offline')) connDown(); else connUp();  // a copy kept by sw.js: the server is still away
   const body = r.headers.get('content-type')?.includes('json') ? await r.json() : {error: await r.text()};
   if (r.status === 401) { location.href = '/login' + location.hash; throw new Error('login required'); }
   if (!r.ok) { const e = new Error(body.error || body.detail || r.status); e.status = r.status; e.body = body; throw e; }
@@ -824,14 +849,14 @@ async function show(name) {
   if (name !== 'note') watchCtl?.abort();
   view = name;
   $('#v-note').style.display = name === 'note' ? 'contents' : 'none';
-  for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'table', 'clip', 'folder', 'changelog']) $(`#v-${v}`).hidden = v !== name;
+  for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'activity', 'table', 'clip', 'share', 'folder', 'changelog']) $(`#v-${v}`).hidden = v !== name;
   $$('.tools .ib[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === name));
   $('#review').setAttribute('aria-pressed', REVIEW.some(r => r[0] === name));
   if (!['note', 'channel', 'history', 'table', 'folder'].includes(name)) setHash(name === 'chat' && chatId ? '/chat/' + chatId : '/' + name);
   if (name === 'channel') return true;
-  if (name !== 'note') setCrumb(null, {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', table: 'Table', clip: 'Clip a web page', changelog: "What's new"}[name]);
+  if (name !== 'note') setCrumb(null, {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', activity: 'Activity', table: 'Table', clip: 'Clip a web page', share: 'Save to brain', changelog: "What's new"}[name]);
   else if (current) setCrumb(current);
-  ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth, changelog: loadChangelog})[name]?.();
+  ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth, activity: loadActivity, changelog: loadChangelog})[name]?.();
   return true;
 }
 $$('[data-view]').forEach(b => b.onclick = () => show(b.dataset.view));
@@ -954,13 +979,18 @@ async function loadCM() {
     {tag: [t.squareBracket, t.brace, t.punctuation], color: v('mut')}, {tag: t.definition(t.propertyName), color: v('c-pink')},
   ]);
   const markdown = () => yaml.yamlFrontmatter({content: md.markdown({codeLanguages: data.languages})});
-  return {...cm, ...md, markdown, keymap: view.keymap, Decoration: view.Decoration, ViewPlugin: view.ViewPlugin, WidgetType: view.WidgetType, theme: [dark ? od.oneDarkTheme : [], lang.syntaxHighlighting(style)]};
+  // while offline the note can be read but not changed (no EditorState in the bundle: taken from a throwaway view)
+  const readOnlyOffline = new view.EditorView().state.constructor.transactionFilter.of(tr => tr.docChanged && offline ? [] : tr);
+  return {...cm, ...md, markdown, readOnlyOffline, keymap: view.keymap, Decoration: view.Decoration, ViewPlugin: view.ViewPlugin, WidgetType: view.WidgetType, theme: [dark ? od.oneDarkTheme : [], lang.syntaxHighlighting(style)]};
 }
 // ---------- agent changes since you last looked: bar + marks ----------
+// touch has no hover: tapping a marked block shows the who/when the mouse gets as a tooltip
+$('#pv').addEventListener('click', e => { const m = matchMedia('(hover: none)').matches && !e.target.closest('a, button, input, summary, label')
+  && e.target.closest('.chg, .was'); if (m?.title) toast(m.title, 'tip'); });
 function chgBar() {
   const m = current?.marks, b = $('#chgbar'); b.hidden = !m; if (!m) return;
   b.innerHTML = `<span>Changed by ${m.actors.map(badge).join(' ')} · ${m.edits} edit${m.edits === 1 ? '' : 's'} since you last looked.
-    <span class="mut">Green: added or changed. Red mark: text replaced or removed there (hover it).</span></span>
+    <span class="mut">Green: added or changed. Red mark: text replaced or removed there (${matchMedia('(hover: none)').matches ? 'tap a mark for who and when' : 'hover it'}).</span></span>
     <button class="btn" id="chgseen">Mark seen</button>`;
   $('#chgseen').onclick = () => {
     const key = current.side + ':' + current.path, s = seenNotes(); s[key] = new Date().toISOString(); store.seenNotes = JSON.stringify(s);
@@ -1134,7 +1164,7 @@ async function mountEditor() {
       CM.EditorView.domEventHandlers({
         paste: (e, v) => attachImages([...(e.clipboardData?.files || [])], v, null, e),
         drop: (e, v) => attachImages([...(e.dataTransfer?.files || [])], v, v.posAtCoords({x: e.clientX, y: e.clientY}), e)}),
-      CM.EditorView.updateListener.of(u => { if (u.docChanged) onChange(); }), chgPlugin()]});
+      CM.EditorView.updateListener.of(u => { if (u.docChanged) onChange(); }), chgPlugin(), CM.readOnlyOffline]});
   } catch (err) {  // CDN unavailable: a textarea still works
     console.warn('CodeMirror failed, using textarea', err);
     $('#ed').innerHTML = `<textarea aria-label="Note content">${esc(current.content)}</textarea>`;
@@ -1318,7 +1348,7 @@ const closeMenu = () => { $('#ctx').hidden = true; };
 // header "Review" menu: the views that collect things waiting for you; its badge = changes + inbox + proposals.
 // Open tasks and notes with hidden characters have their own header buttons.
 const REVIEW = [['changes', 'Changes by agents', 'ccount'], ['inbox', 'Inbox', 'icount'], ['proposals', 'Proposals', 'pcount'],
-  ['health', 'Brain health'], ['docs', 'Documents'], ['clip', 'Clip a web page…']];
+  ['health', 'Brain health'], ['activity', 'Agent activity'], ['docs', 'Documents'], ['clip', 'Clip a web page…']];
 $('#review').onclick = e => { const b = e.currentTarget.getBoundingClientRect();
   menu({preventDefault() {}, clientX: b.right - 220, clientY: b.bottom + 4, target: e.currentTarget}, 'Review',
     REVIEW.map(([v, label, c]) => ({label: label + (c && $('#' + c).textContent ? ` (${$('#' + c).textContent})` : ''), run: () => v === 'clip' ? openClip() : show(v)}))); };
@@ -1395,8 +1425,15 @@ $('#tree').ondrop = e => {
   if (side !== src.side || np !== src.path) doMove({side: src.side, path: src.path, new_side: side, new_path: np});
 };
 
-const closeNav = () => document.body.classList.remove('nav');
-$('#menubtn').onclick = () => document.body.classList.toggle('nav');
+// Android's Back (and Escape) closes the open drawer instead of leaving the page: a CloseWatcher lives while it's open
+let navWatch = null;
+const closeNav = () => { document.body.classList.remove('nav'); navWatch?.destroy(); navWatch = null; };
+const openNav = () => { document.body.classList.add('nav'); if (window.CloseWatcher && !navWatch) (navWatch = new CloseWatcher()).onclose = closeNav; };
+$('#menubtn').onclick = () => document.body.classList.contains('nav') ? closeNav() : openNav();
+{ let x0 = null, y0 = 0; const a = $('#side');  // a left swipe on the drawer closes it
+  a.addEventListener('touchstart', e => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; y0 = e.touches[0].clientY; }, {passive: true});
+  a.addEventListener('touchend', e => { const t = e.changedTouches[0], dx = x0 === null ? 0 : x0 - t.clientX; x0 = null;
+    if (dx > 70 && dx > 2 * Math.abs(t.clientY - y0) && document.body.classList.contains('nav')) closeNav(); }); }
 $('#scrim').onclick = closeNav;
 // picking something in the drawer (a note, channel, heading, backlink, tag) closes it; folders just expand
 $('#side').addEventListener('click', e => { if (e.target.closest('a, [data-tag]') && !e.target.closest('summary')) setTimeout(closeNav, 0); });
@@ -1437,8 +1474,9 @@ function loadRail() {
         return; }
       const a = e.target.closest('a'); if (a?.dataset.path) { e.preventDefault(); toggleNote(a.dataset.side, a.dataset.path); }
     };
-  });
-  api(`/api/related/${side}/${enc(path)}`).then(r => { if (current?.side === side && current?.path === path) $('#related').innerHTML = r.length ? r.map(link).join('') : '<div class="empty">none</div>'; });
+  }).catch(() => { $('#backlinks').innerHTML = '<div class="empty">–</div>'; });  // offline
+  api(`/api/related/${side}/${enc(path)}`).then(r => { if (current?.side === side && current?.path === path) $('#related').innerHTML = r.length ? r.map(link).join('') : '<div class="empty">none</div>'; })
+    .catch(() => { $('#related').innerHTML = '<div class="empty">–</div>'; });
 }
 for (const id of ['#backlinks', '#related', '#outline']) $(id).onclick = e => {
   const a = e.target.closest('a'); if (!a) return; e.preventDefault();
@@ -1704,7 +1742,8 @@ $('#pw-save').onclick = async () => {
   catch (e) { msg(e.status === 403 ? 'The current password is wrong.' : e.message); }
 };
 $('#pw-form').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#pw-save').click(); } });  // don't submit (close) the dialog
-$('#logout').onclick = async () => { await api('/api/logout', {method: 'POST'}).catch(() => {}); location.href = '/login'; };
+$('#logout').onclick = async () => { await api('/api/logout', {method: 'POST'}).catch(() => {});
+  await clearOffline(); location.href = '/login'; };
 $('#set-mode').onclick = e => { const b = e.target.closest('button[data-v]'); if (!b) return;
   settings.mode = b.dataset.v; store.settings = JSON.stringify(settings);
   $$('#set-mode button').forEach(x => x.setAttribute('aria-pressed', x === b)); };
@@ -2279,9 +2318,12 @@ async function status() {
   if (s.version && DIR.version && s.version !== DIR.version)  // the server was updated under this page: reload to get the matching UI
     connBar(`hjernefnutt was updated to ${s.version}. Reload to use the new version.`, true);
 }
+// offline reading (sw.js); the kept copies go on logout, and the login page empties them too
+const clearOffline = () => window.caches?.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).catch(() => {});
+navigator.serviceWorker?.register('/sw.js').catch(e => console.warn('offline reading unavailable', e));
 (async () => {
   await refreshCounts().catch(() => {});
-  await loadTree(); loadTags(); status(); pollIndex(); loadChats();
+  await loadTree(); loadTags().catch(() => {}); status().catch(() => {}); pollIndex(); loadChats();
   // notes agents create show up without a reload: redraw the tree only when the list changed, so scroll and folders stay put
   const refreshTree = async () => { const p = await api('/api/tree'); if (JSON.stringify(p) !== JSON.stringify(paths)) loadTree(p); };
   // notes and chats made elsewhere (another device, an agent) show up within 15 s, and at once when the tab is shown again
@@ -2356,6 +2398,33 @@ async function loadChangelog() {
   $('#v-changelog').innerHTML = `<div class="page"><div class="md">${render(r.markdown, 'mcp')}</div>
     <p class="mut"><a href="https://github.com/DistinctMotives/hjernefnutt/releases" target="_blank" rel="noopener">All releases on GitHub</a></p></div>`;
   highlight($('#v-changelog'));
+}
+async function loadActivity() {
+  const el = $('#v-activity'), sub = 'What agents did over MCP: searches, reads and writes per day, key and tool. Your own use of the web UI is not counted.';
+  el.innerHTML = `<div class="page"><h1>Agent activity</h1><div class="sub">${sub}</div><p class="note-msg">Loading…</p></div>`;
+  const r = await api('/api/activity?days=14'), K = ['search', 'read', 'write', 'other'], n = x => (x || 0).toLocaleString();
+  const ms = v => v == null ? '–' : v < 1000 ? v + ' ms' : (v / 1000).toFixed(1) + ' s';
+  const tile = (label, week, today, tone = '') => `<div class="tile ${tone}"><b>${n(week)}</b><span>${label}${today != null ? ` · ${n(today)} today` : ''}</span></div>`;
+  const t = r.totals, w = t.week || {}, d = t.today || {};
+  const max = Math.max(1, ...r.per_day.map(x => K.reduce((s, k) => s + (x[k] || 0), 0)));
+  const bars = `<div class="bars">${r.per_day.map(x => `<div title="${x.day}: ${K.map(k => `${x[k] || 0} ${k}`).join(', ')}${x.errors ? `, ${x.errors} errors` : ''}">${K.map(k => x[k] ? `<i class="k-${k}" style="height:${x[k] / max * 100}%"></i>` : '').join('')}</div>`).join('')}</div>
+    <div class="bdays">${r.per_day.map((x, i) => `<span>${i % 2 === r.per_day.length % 2 ? '' : (dt => dt.getDate() === 1 || i < 2 ? dt.toLocaleDateString([], {day: 'numeric', month: 'short'}) : dt.getDate())(new Date(x.day + 'T12:00'))}</span>`).join('')}</div>
+    <div class="legend">${K.map(k => `<span><i class="k-${k}"></i>${k}</span>`).join('')}</div>`;
+  const table = (head, rows) => rows.length ? `<div class="awrap"><table class="atable"><thead><tr>${head.map(h => `<th class="${h.startsWith('#') ? 'n' : ''}">${esc(h.replace(/^#/, ''))}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<div class="mut">Nothing yet.</div>';
+  const td = (v, num) => `<td class="${num ? 'n' : ''}">${v}</td>`;
+  const note = p => `<a href="#mcp/${enc(p)}">${esc(p)}</a>`;
+  const list = (title, hint, rows, link) => `<div class="hsec"><h2>${title}</h2>${hint ? `<div class="hint">${hint}</div>` : ''}${table(['', '#Times'], rows.map(x => `<tr>${td(link ? note(x.name) : esc(x.name))}${td(n(x.count), 1)}</tr>`))}</div>`;
+  const git = Object.entries(r.git).map(([s, g]) => `${s === 'mcp' ? 'Shared' : 'Private'} vault: ${g.error ? `<span class="cnt bad">git error</span> ${esc(g.error)}` : `last commit ${g.last_commit ? ago(g.last_commit) : 'none'}, last push ${g.pushed ? ago(g.pushed) : 'not yet since start'}`}`).join('<br>');
+  el.innerHTML = `<div class="page"><h1>Agent activity</h1><div class="sub">${sub} ${r.since ? `The audit log goes back to ${new Date(r.since).toLocaleDateString()}.` : 'No agent calls logged in the last 14 days.'}</div>
+    <div class="tiles">${tile('searches, 7 days', w.search, d.search)}${tile('reads, 7 days', w.read, d.read)}${tile('writes, 7 days', w.write, d.write)}
+      ${tile('errors, 7 days', w.errors, d.errors, w.errors ? 'bad' : '')}${tile('searches with no results', r.no_results_total)}${tile('proposals waiting', r.proposals)}
+      <div class="tile"><b>${ms(r.ms.p50)}</b><span>typical call · slowest 5% ${ms(r.ms.p95)}</span></div></div>
+    <div class="hsec"><h2>Calls per day</h2>${bars}</div>
+    <div class="hsec"><h2>Per key</h2>${table(['Key', '#Searches', '#Reads', '#Writes', '#Errors', 'Last seen'], r.keys.map(k => `<tr>${td(esc(k.name))}${['search', 'read', 'write', 'errors'].map(c => td(n(k[c]), 1)).join('')}${td(ago(k.last))}</tr>`))}</div>
+    <div class="hsec"><h2>Per tool</h2>${table(['Tool', '#Calls', '#Errors', '#Typical', '#Slowest 5%'], r.tools.map(x => `<tr>${td(esc(x.name))}${td(n(x.calls), 1)}${td(n(x.errors), 1)}${td(ms(x.p50), 1)}${td(ms(x.p95), 1)}</tr>`))}</div>
+    <div class="acols">${list('Searched for', '', r.searches)}${list('Searched for, found nothing', 'Searches and greps that came back empty: a hint about what is missing from the brain, or named differently.', r.no_results)}
+      ${list('Most read', '', r.reads, 1)}${list('Most written', '', r.writes, 1)}</div>
+    <div class="hsec"><h2>Git</h2><div class="hint">${git}</div></div></div>`;
 }
 async function loadHealth() {
   $('#v-health').innerHTML = '<div class="page"><h1>Brain health</h1><p class="note-msg">Checking…</p></div>';
@@ -2542,6 +2611,36 @@ async function openClip(url = '') {
   };
   if (!url) $('#clip-url').focus();
 }
+// ---------- Android's Share menu: the manifest's share_target opens /share?title=…&text=…&url=…, the server makes it #/share?… ----------
+async function openShare(q) {
+  if (!await show('share')) return;
+  const p = new URLSearchParams(q), text = (p.get('text') || '').trim();
+  const url = (p.get('url') || text.match(/https?:\/\/\S+/)?.[0] || '').trim();  // most apps put the link in text
+  const body = [text, url && !text.includes(url) ? url : ''].filter(Boolean).join('\n\n');
+  $('#v-share').innerHTML = `<div class="page"><h1>Save to brain</h1>
+    <div class="sub">A new note in ${esc(DIR.inbox)}. Nothing is saved until you press Save.</div>
+    <form id="shareform" style="display:grid;gap:10px;max-width:640px;margin-top:16px">
+      <input class="txt" id="share-title" required placeholder="Title" aria-label="Title" autocomplete="off" value="${esc((p.get('title') || '').trim() || today())}">
+      <textarea class="txt" id="share-body" rows="8" aria-label="Text">${esc(body)}</textarea>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="txt" id="share-side" aria-label="Vault" style="flex:none;width:auto">
+        <option value="mcp">mcp/${esc(DIR.inbox)} (goes to GitHub)</option><option value="private">private/${esc(DIR.inbox)}</option></select>
+        <button class="btn p">Save</button>${url ? '<button type="button" class="btn" id="share-clip">Clip the page instead</button>' : ''}
+        <span class="mut" id="share-msg" role="status"></span></div></form></div>`;
+  if (url) $('#share-clip').onclick = () => openClip(url);
+  $('#shareform').onsubmit = async e => {
+    e.preventDefault();
+    const side = $('#share-side').value, title = $('#share-title').value.trim(), btn = e.target.querySelector('button.p');
+    const slug = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'shared';
+    const base = `${DIR.inbox}${slug.startsWith(today()) ? '' : today() + '-'}${slug}`;
+    const content = newNoteText(title, '[shared]') + $('#share-body').value.trim() + '\n';
+    btn.disabled = true;
+    for (let n = 1; ; n++) {  // never overwrite: a taken name gets -2, -3 …
+      const path = base + (n > 1 ? '-' + n : '') + '.md';
+      try { await api(`/api/note/${side}/${enc(path)}`, json('PUT', {content, base_revision: ''})); refreshCounts(); await loadTree(); return openNote(side, path); }
+      catch (err) { if (err.status !== 409 || n > 50) { $('#share-msg').textContent = err.message; btn.disabled = false; return; } }
+    }
+  };
+}
 // ---------- home: neurons firing in the brain ----------
 (() => {
   const brain = $('pre.brain'), still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -2567,10 +2666,12 @@ async function openClip(url = '') {
   })();
 })();
 function route(start) {  // URL hash → view; on startup an empty hash means the start view, on Back it means the brain view
-  const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health|changelog)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
+  const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health|activity|changelog)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
   if (c) return openChat(c[1]);
   const cl = location.hash.match(/^#\/clip(?:\?url=(.*))?$/);
   if (cl) return openClip(cl[1] ? dec(cl[1]) : '');
+  const sh = location.hash.match(/^#\/share(?:\?(.*))?$/);
+  if (sh) return openShare(sh[1] || '');
   if (tb) return openTable(tb[1], dec(tb[2]));
   const fo = location.hash.match(/^#\/folder\/(mcp|private)\/(.*)$/);
   if (fo) return openFolder(fo[1], dec(fo[2]));

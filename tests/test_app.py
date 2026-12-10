@@ -118,6 +118,24 @@ def test_mcp_needs_a_key(app, client):
     assert r.status_code == 401 and not app.shared.safe_path("x.md").exists()
 
 
+def test_share_target_survives_login(app):
+    from fastapi.testclient import TestClient
+    c = TestClient(app.app)
+    m = c.get("/pwa/manifest.webmanifest").json()["share_target"]
+    assert m["action"] == "/share" and m["method"] == "GET" and set(m["params"]) == {"title", "text", "url"}
+    r = c.get("/share?title=A%20b&text=see%20https%3A%2F%2Fx.test", follow_redirects=False)  # no session: still just a redirect
+    assert r.status_code == 303 and r.headers["location"] == "/#/share?title=A%20b&text=see%20https%3A%2F%2Fx.test"
+    assert c.get("/", follow_redirects=False).headers["location"] == "/login"  # no fragment, so the browser keeps #/share?…
+
+
+def test_service_worker_is_public_and_versioned(app):
+    from fastapi.testclient import TestClient
+    r = TestClient(app.app).get("/sw.js")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/javascript")
+    assert f"hjernefnutt-{app.VERSION}" in r.text and "__VERSION__" not in r.text
+    assert "api\\/keys" not in r.text and "api\\/note\\/" in r.text  # only note and tree reads are kept, never keys
+
+
 def test_secure_cookie_from_first_forwarded_proto(app):
     from fastapi.testclient import TestClient
     r = TestClient(app.app).post("/login", data={"username": "owner", "password": PW}, follow_redirects=False,

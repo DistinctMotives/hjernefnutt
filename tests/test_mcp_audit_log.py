@@ -82,3 +82,37 @@ def test_each_agent_write_is_its_own_commit(tmp_path, monkeypatch):
     assert [c["actors"] for c in v._log("-n2")] == [{"n.md": ["planner"]}, {"n.md": ["scout"]}]
     u = v.unseen("n.md", "1 day ago")
     assert u["edits"] == 2 and {c["line"]: c["by"] for c in u["changed"]} == {1: "scout", 3: "planner"}
+
+
+def test_activity_counts_from_the_audit_log(app, client):  # noqa: F811
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    for rec in ({"tool": "search", "args": {"query": "vpn"}, "results": 0, "ms": 40},
+                {"tool": "search", "args": {"query": "vpn"}, "results": 2, "ms": 60},
+                {"tool": "grep_notes", "args": {"query": "fortigate"}, "results": 0, "ms": 5},
+                {"tool": "read_note", "args": {"path": "net.md"}, "chars": 10, "ms": 1},
+                {"tool": "append_note", "args": {"path": "journal/x.md"}, "ms": 9},
+                {"tool": "edit_note", "args": {"path": "net.md"}, "error": "ConflictError", "ms": 3},
+                {"tool": "wait_for_change", "ms": 600000}):
+        mcp_server.audit_write(app.AUDIT, {"time": now, "key": "scout"} | rec)
+    mcp_server.audit_write(app.AUDIT, {"time": "2000-01-01T00:00:00+00:00", "key": "old", "tool": "search"})
+    r = client.get("/api/activity").json()
+    assert r["totals"]["today"] == {"search": 3, "read": 1, "write": 2, "other": 1, "errors": 1}
+    assert r["per_day"][-1]["search"] == 3 and len(r["per_day"]) == 14
+    scout = next(k for k in r["keys"] if k["name"] == "scout")
+    assert (scout["search"], scout["errors"]) == (3, 1) and "old" not in {k["name"] for k in r["keys"]}
+    assert r["searches"][0] == {"name": "vpn", "count": 2} and r["no_results_total"] == 2
+    assert {x["name"] for x in r["no_results"]} == {"vpn", "fortigate"}
+    assert r["writes"] == [{"name": "journal/x.md", "count": 1}]  # the failed edit isn't a write
+    assert r["ms"]["p95"] < 600000  # the long poll stays out of the timings
+
+
+def test_grep_text_is_audited_as_its_query(tmp_path):
+    (tmp_path / "v").mkdir()
+    v = Vault("x", tmp_path / "v", Client("http://127.0.0.1:1"), tmp_path / "f")
+    log = tmp_path / "a.jsonl"
+    m = mcp_server.build(v, audit=log)
+    m._tool_manager.get_tool("grep_notes").fn = lambda **kw: []
+    asyncio.run(m.call_tool("grep_notes", {"text": "fortigate"}, ctx("scout")))
+    r = json.loads(log.read_text())
+    assert r["args"] == {"query": "fortigate"} and r["results"] == 0

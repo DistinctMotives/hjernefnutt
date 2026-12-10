@@ -183,7 +183,8 @@ def _audited(call_tool, path: Path):
         finally:
             try:
                 audit_write(path, {"time": when, "key": _key_name(context), "tool": name,
-                                   "args": {k: short(arguments[k]) for k in AUDIT_ARGS if arguments.get(k) not in (None, "")},
+                                   "args": {k: short(arguments[k]) for k in AUDIT_ARGS if arguments.get(k) not in (None, "")}
+                                   | ({"query": short(arguments["text"])} if name == "grep_notes" and arguments.get("text") else {}),  # its search text; `text` elsewhere is note content
                                    **rec, "ms": round((time.monotonic() - start) * 1000)})
             except Exception as e:  # never fail a tool call over its log line
                 log.warning("MCP audit log not written: %r", e)

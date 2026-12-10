@@ -1,5 +1,6 @@
 """#10: settings are sent only when they differ; a slow bundled Meilisearch keeps its index."""
 import os
+import socket
 import sys
 import uuid
 
@@ -44,6 +45,12 @@ def test_setup_sends_settings_only_when_they_differ(tmp_path, embedder):
         c.delete_index(name)
 
 
+def _addr():  # a free port, so parallel test runs don't collide
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return f"127.0.0.1:{s.getsockname()[1]}"
+
+
 def _fake(tmp_path, body: str):
     p = tmp_path / "fake-meili"
     p.write_text(f"#!{sys.executable}\nimport sys, time\n{body}\n")
@@ -54,7 +61,7 @@ def _fake(tmp_path, body: str):
 def test_exited_meili_moves_index_aside(tmp_path):
     (tmp_path / "data.ms").mkdir()
     with pytest.raises(SystemExit):  # the fresh start exits too
-        meili.start(tmp_path, _fake(tmp_path, "sys.exit(1)"), timeout=0.5, addr="127.0.0.1:7791")
+        meili.start(tmp_path, _fake(tmp_path, "sys.exit(1)"), timeout=0.5, addr=_addr())
     assert (tmp_path / "data.ms.old").exists() and not (tmp_path / "data.ms").exists()
 
 
@@ -68,6 +75,6 @@ class H(BaseHTTPRequestHandler):
 time.sleep(1.5)  # longer than the timeout: still opening its index
 host, port = sys.argv[sys.argv.index("--http-addr") + 1].split(":")
 HTTPServer((host, int(port)), H).serve_forever()"""
-    url, _, stop = meili.start(tmp_path, _fake(tmp_path, serve), timeout=0.3, addr="127.0.0.1:7792")
+    url, _, stop = meili.start(tmp_path, _fake(tmp_path, serve), timeout=0.3, addr=_addr())
     stop()
     assert (tmp_path / "data.ms").exists() and not (tmp_path / "data.ms.old").exists()

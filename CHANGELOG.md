@@ -2,6 +2,15 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.32 (2026-12-10)
+
+- **Fix: Changes no longer goes blank while one of your edits waits to be committed.** Since 0.0.29, an owner edit that hadn't been committed yet (up to a minute) shrank the list of agent changes to just that note, so Changes often said "No changes by agents", and the tree dots, the change bar and the agents' `list_changes` were off too.
+- **Agent activity page** (Review menu): searches, reads, writes and errors per day for the last 14 days, per key and per tool, with typical and slowest call times. It lists what agents searched for, what they searched for and found nothing (a hint about what's missing from the brain), and which notes they read and write most, plus the last commit and push per vault. It's built from the MCP audit log; your own use of the web UI isn't counted. `grep_notes` calls now log their search text as the query.
+- **Share to hjernefnutt:** once the app is installed on Android, it shows up in the Share menu. Sharing a link or text opens a filled-in "Save to brain" form for `inbox/`; you pick the vault, and nothing is saved until you press Save. A shared link can also be clipped as a page.
+- **Offline reading:** notes you have opened, and the note list, stay readable when the server can't be reached; the app says it's offline and the editor is read-only until it's back. Writes, keys, login and search are never cached. Logging out (or landing on the login page) clears the cache. Needs HTTPS.
+- **Phone fixes:** bigger tap targets across the header, sidebar, note bar, editor toolbar, History, Health and Inbox; Android Back and a left swipe close the sidebar; long URLs no longer make the preview scroll sideways; tap a highlighted block in Preview to see who changed it and when; nothing gets pushed off screen on small phones; the Changes agent filter is one row you swipe sideways; the connection notice spans the screen.
+- Fewer errors when the server is unreachable (side panel, tags and status at startup), and tests no longer collide on fixed ports when two runs overlap.
+
 ## 0.0.31 (2026-12-10)
 
 - **Fix: a vault that had never synced now pushes on its first round** even on a machine that booted less than an hour ago. The hourly push check measured time from boot, so a fresh machine could take a never-synced vault for a recently synced one. Running installs weren't affected, because startup always does a full sync first; this mainly made the 0.0.30 test run fail on GitHub's fresh test machines.

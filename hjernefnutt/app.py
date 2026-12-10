@@ -70,7 +70,7 @@ sessions = Sessions(OWNER_USERNAME, OWNER_PASSWORD, PASSWORD_FILE, files / "sess
 chats_store = Chats(files / "chats")  # saved conversations; never in the mcp vault
 keys = ApiKeys(Path(env.get("KEYS_FILE", files / "api-keys.json")), MCP_TOKEN)
 COOKIE = "hf_session"
-PUBLIC = {"/login", "/favicon.ico"}
+PUBLIC = {"/login", "/favicon.ico", "/share", "/sw.js"}
 
 rerank = (functools.partial(chat.rerank, RERANK_URL, RERANK_MODEL, api_key=env.get("RERANK_API_KEY", ""))
           if RERANK_URL and RERANK_MODEL else None)
@@ -185,6 +185,20 @@ def favicon():  # browsers and bookmark tools ask for it without reading the pag
     return FileResponse(Path(__file__).parent / "static" / "pwa" / "icon-192.png", media_type="image/png")
 
 
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    """Offline reading (static/sw.js). Public: it holds no data, and the browser checks it for updates without asking."""
+    js = (Path(__file__).parent / "static" / "sw.js").read_text().replace("__VERSION__", VERSION)
+    return Response(js, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/share", include_in_schema=False)
+def share(request: Request):
+    """Android's Share menu (manifest share_target) lands here. Public, and it only moves the query into the fragment: the
+    fragment survives the login redirect, and the page just fills in a form the owner saves (or not)."""
+    return RedirectResponse("/#/share?" + request.url.query, 303)
+
+
 @app.get("/login")
 def login_page():
     """Only the saved light/dark choice is passed to the (public) login page, nothing else from the preferences."""
@@ -272,11 +286,9 @@ def list_keys():
     return out
 
 
-def audit_counts() -> tuple:
-    """Reads and searches per key name in the last 7 days, from the MCP audit log and its rotated .1 file."""
-    from collections import Counter
-    since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds")
-    reads, searches = Counter(), Counter()
+def audit_records(days: int):
+    """MCP audit log lines from the last `days` days, oldest first (the rotated .1 file, then the current one)."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
     for p in (AUDIT.with_name(AUDIT.name + ".1"), AUDIT):
         try:
             lines = p.read_text(errors="replace").splitlines()
@@ -287,12 +299,95 @@ def audit_counts() -> tuple:
                 r = json.loads(line)
             except ValueError:
                 continue
-            if r.get("time", "") >= since:  # ISO UTC strings sort by time
-                c = reads if r.get("tool") in ("read_note", "read_notes") else \
-                    searches if r.get("tool") in ("search", "grep_notes", "list_notes") else None
-                if c is not None:
-                    c[r.get("key")] += 1
+            if isinstance(r, dict) and r.get("time", "") >= since:  # ISO UTC strings sort by time
+                yield r
+
+
+def audit_counts() -> tuple:
+    """Reads and searches per key name in the last 7 days, from the MCP audit log and its rotated .1 file."""
+    from collections import Counter
+    reads, searches = Counter(), Counter()
+    for r in audit_records(7):
+        c = reads if r.get("tool") in ("read_note", "read_notes") else \
+            searches if r.get("tool") in ("search", "grep_notes", "list_notes") else None
+        if c is not None:
+            c[r.get("key")] += 1
     return reads, searches
+
+
+SEARCH_TOOLS = {"search", "grep_notes", "list_notes", "related_notes"}
+WRITE_TOOLS = {"write_note", "edit_note", "append_note", "update_properties", "move_note"}
+READ_TOOLS = {"read_note", "read_notes", "get_backlinks", "get_diff", "list_changes", "list_recent", "list_tags"}
+
+
+def kind(tool: str) -> str:
+    return "search" if tool in SEARCH_TOOLS else "write" if tool in WRITE_TOOLS else "read" if tool in READ_TOOLS else "other"
+
+
+@app.get("/api/activity")
+def activity(days: int = 14):
+    """Agent activity from the MCP audit log: per day, key, tool, and what was searched, read and written.
+    The owner's own use of the web UI isn't in the audit log, so it isn't counted."""
+    from collections import Counter, defaultdict
+    days = max(1, min(days, 90))
+    today = datetime.now().astimezone().date()
+    per_day = {(today - timedelta(days=i)).isoformat(): Counter() for i in range(days - 1, -1, -1)}
+    keys_, tools = defaultdict(Counter), defaultdict(lambda: {"calls": 0, "errors": 0, "ms": []})
+    last_seen, queries, empty, read_paths, write_paths = {}, Counter(), Counter(), Counter(), Counter()
+    totals = {"today": Counter(), "week": Counter(), "all": Counter()}
+    week_start, first = (today - timedelta(days=6)).isoformat(), None
+    for r in audit_records(days):
+        try:
+            day = datetime.fromisoformat(r["time"]).astimezone().date().isoformat()
+        except (KeyError, TypeError, ValueError):
+            continue
+        first = first or r["time"]
+        tool, key, err = str(r.get("tool", "")), str(r.get("key") or "?"), bool(r.get("error"))
+        k = kind(tool)
+        for bucket, on in ((per_day.get(day), day in per_day), (totals["today"], day == today.isoformat()),
+                           (totals["week"], day >= week_start), (totals["all"], True)):
+            if on:
+                bucket[k] += 1
+                bucket["errors"] += err
+        keys_[key][k] += 1
+        keys_[key]["errors"] += err
+        last_seen[key] = max(last_seen.get(key, ""), r["time"])
+        t = tools[tool]
+        t["calls"] += 1
+        t["errors"] += err
+        if tool != "wait_for_change" and isinstance(r.get("ms"), (int, float)):  # a long poll would swamp the timings
+            t["ms"].append(r["ms"])
+        args = r.get("args") or {}
+        q = args.get("query")
+        if tool in ("search", "grep_notes") and q and not err:
+            queries[q] += 1
+            empty[q] += r.get("results") == 0
+        if tool == "read_note" and args.get("path") and not err:
+            read_paths[args["path"]] += 1
+        if tool in WRITE_TOOLS and args.get("path") and not err:
+            write_paths[args["path"]] += 1
+
+    def pct(ms, p):
+        return sorted(ms)[min(len(ms) - 1, int(len(ms) * p))] if ms else None
+
+    all_ms = [m for t in tools.values() for m in t["ms"]]
+    top = lambda c, n=10: [{"name": k, "count": v} for k, v in c.most_common(n)]
+    return {
+        "days": days, "since": first,
+        "totals": {k: dict(v) for k, v in totals.items()},
+        "ms": {"p50": pct(all_ms, .5), "p95": pct(all_ms, .95)},
+        "per_day": [{"day": d} | dict(c) for d, c in per_day.items()],
+        "keys": sorted(({"name": k, "last": last_seen[k]} | dict(c) for k, c in keys_.items()), key=lambda x: x["last"], reverse=True),
+        "tools": sorted(({"name": k, "calls": t["calls"], "errors": t["errors"], "p50": pct(t["ms"], .5), "p95": pct(t["ms"], .95)}
+                         for k, t in tools.items()), key=lambda x: -x["calls"]),
+        "searches": top(queries), "no_results": [{"name": q, "count": n} for q, n in empty.most_common(10) if n],
+        "no_results_total": sum(empty.values()), "reads": top(read_paths), "writes": top(write_paths),
+        "proposals": len(chat.list_proposals(private, shared)),
+        "git": {s: {"error": v.git_error, "last_commit": (v._log("-n1") or [{}])[0].get("date"),
+                    "pushed": None if v.synced_at == float("-inf") else
+                    datetime.fromtimestamp(time.time() - (time.monotonic() - v.synced_at)).astimezone().isoformat(timespec="seconds")}
+                for s, v in vaults.items()},
+    }
 
 
 @app.post("/api/keys")

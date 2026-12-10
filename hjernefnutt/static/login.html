@@ -62,6 +62,7 @@
   </form>
 </main>
 <script>
+  window.caches?.keys().then(ks => ks.forEach(k => caches.delete(k)));  // notes kept for offline reading don't outlive the session
   // keep the deep link (#mcp/…): the fragment survives the redirect after posting
   document.getElementById('f').action = '/login' + location.hash;
   const e = new URLSearchParams(location.search).get('e');
