@@ -49,7 +49,10 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
   uploaded documents (PDF, Word, PowerPoint, Excel).
 - **Chat with your brain:** a local LLM answers from both vaults with numbered, clickable sources. It rewrites follow-up
   questions into proper searches, can rerank its sources with a local reranker model, takes `@note` to attach a specific note, and keeps a sidebar of chats you can pin,
-  rename and archive to a note.
+  rename and archive to a note. Chats name themselves after an answer, and ones left untouched for 14 days are archived on their own.
+- **Save to note:** the model distils a chat into a short note (conclusions, decisions, open questions, the notes it cited) that
+  you edit, then save as a new note or add to an existing one; for the shared vault it becomes a proposal. The full transcript
+  is archived and linked from private notes.
 - **Proposals:** the chat may write to your private vault, but it can only *propose* changes to the shared one. You see a
   diff and approve or reject it.
 - **Inbox triage:** notes in `inbox/` come with suggested folders based on where similar notes live.

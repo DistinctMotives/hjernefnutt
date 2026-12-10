@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.39 (2026-12-10)
+
+- **Save to note:** a button at the top of a chat (and in its ⋯ and right-click menus) has the local model distil the chat into a short note: conclusions, decisions, open questions, and links to the notes the answers cited. You edit it, then save it as a new note in the private or mcp inbox, or add it to an existing note. The note this chat cited most is suggested, and "Add to another note…" is a search box that starts with the chat's notes. mcp notes become a proposal. By default the chat is then archived, and a private note links to the transcript ("Full chat: [[chats/…]]"). If the model is down or silent, you can still write the note yourself.
+- **Chats tidy themselves:** unpinned chats untouched for 14 days are archived to `private/chats/` when the chat list loads. "Archived chats" at the end of the list opens that folder, and Brain health no longer flags transcripts as unlinked or stale.
+- **Chats name themselves:** after an answer, a chat still named after its first question gets a short title from the model. A name you gave it yourself is kept.
+- **Calmer chat screen:** a header with the chat's name, Save to note, New chat and ⋯; one composer box with a compact model picker (short name when closed), the folder picker, the context used and Send. The intro line shows only on an empty chat; per-answer "Save this answer…" is quieter.
+- The inbox suggestions and the summary now say why the chat model failed (e.g. `ReadTimeout`) instead of an empty reason.
+
 ## 0.0.38 (2026-12-10)
 
 - **Hidden characters are visible where you read and edit:** Preview shows each zero-width, text-direction or Unicode tag character as a red `U+…` label, and the editor shows each one as a red dot (hover it for its code). Before, the editor only marked some of them and Preview none, so invisible tag text (a whole hidden sentence) showed only in diffs.
