@@ -226,18 +226,20 @@
   .lbar h1 { font:500 20px var(--sans); margin:0 6px 0 0; } .lbar .seg button { padding:4px 10px; } .lbar select { max-width:180px; background:var(--panel); color:var(--fg); border:1px solid var(--line2); border-radius:7px; padding:5px 8px; font:inherit; font-size:13px; }
   .ltxt a { color:var(--acc); text-decoration:none; } .ltxt a:hover { text-decoration:underline; }
   .ldot { width:8px; height:8px; border-radius:50%; background:var(--dim); display:inline-block; margin-right:6px; } .ldot.on { background:var(--ok); box-shadow:0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
-  .lfeed { max-width:900px; margin:0 auto; padding:8px 24px 90px; }
+  .lfeed { max-width:1600px; padding:8px 24px 90px; }
   .lday { text-align:center; color:var(--mut); font-size:12px; margin:16px 0 6px; }
-  .lhd { display:flex; align-items:center; gap:8px; margin:12px 0 2px; font-size:13.5px; }
+  .lhd { display:flex; align-items:center; gap:8px; margin:14px 0 2px 8px; font-size:13.5px; }
   .lav { width:22px; height:22px; border-radius:50%; display:grid; place-items:center; color:#fff; font:600 11.5px var(--sans); flex:none; }
-  .lmsg { display:grid; grid-template-columns:70px 1fr; gap:10px; padding:2px 8px; border-radius:6px; align-items:baseline; }
+  .lmsg { display:grid; grid-template-columns:70px 1fr auto; gap:12px; padding:3px 8px; border-radius:6px; align-items:baseline; }
   .lmsg:hover { background:var(--hover); }
-  .ltm { color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; } .lms { color:var(--dim); font-size:11.5px; margin-left:6px; white-space:nowrap; }
+  .ltm { color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; } .lms { color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; text-align:right; min-width:52px; }
+  .lerr { font-size:11px; font-weight:600; color:var(--bad); background:color-mix(in srgb, var(--bad) 14%, transparent); border-radius:5px; padding:1px 6px; margin:0 6px 0 8px; }
+  .lmsg-err { color:var(--mut); font-size:13px; }
   .ltxt { font-size:14px; overflow-wrap:anywhere; } .ltxt .mut { font-size:12px; }
-  .lmsg.w .ltxt { border-left:3px solid var(--c-orange); padding-left:8px; } .lmsg.e .ltxt { color:var(--bad); } .lmsg.e .ltxt .mut { color:var(--bad); opacity:.8; }
+  .lmsg.w .ltxt { border-left:3px solid var(--c-orange); padding-left:8px; } .lmsg.e { box-shadow:inset 3px 0 0 var(--bad); }
   .lnew { position:sticky; bottom:18px; left:50%; transform:translateX(-50%); display:block; margin:0 auto; box-shadow:0 4px 14px rgba(0,0,0,.3); }
   @media (max-width:760px) { .lbar { padding:8px 12px; gap:8px; } .lbar h1 { display:none; } .lfeed { padding:6px 6px 80px; } .lbar .seg button { padding:8px 9px; }
-    .lmsg { grid-template-columns:58px 1fr; gap:6px; padding:2px 4px; } .ltm { font-size:11.5px; } }
+    .lmsg { grid-template-columns:58px 1fr; gap:6px; padding:2px 4px; } .ltm { font-size:11.5px; } .lms { display:none; } .lmsg-err { display:block; } }
   .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:10px; margin:14px 0; }
   .tile { border:1px solid var(--line); border-radius:10px; padding:10px 12px; } .tile b { display:block; font:500 24px var(--sans); }
   .tile span { color:var(--mut); font-size:12.5px; } .tile.bad b { color:var(--bad); } .tile.jump { cursor:pointer; } .tile.jump:hover { background:var(--hover); }
@@ -2439,16 +2441,16 @@ function liveText(r) {
     update_properties: () => `updated the properties of ${n(a.path)}`, move_note: () => `moved ${esc(a.path || '')} → ${n(a.new_path)}`,
     wait_for_change: () => `listened for changes in ${n(a.path)}`, whoami: () => 'checked in', current_datetime: () => 'asked for the date and time'};
   const t = (V[r.tool] || (() => esc(r.tool) + (a.path ? ' ' + n(a.path) : '')))();
-  return r.error ? `${t} <span class="mut">failed: ${esc(r.error)}${r.message ? ': ' + esc(r.message) : ''}</span>` : t;
+  return r.error ? `${t} <span class="lerr">failed</span><span class="lmsg-err">${esc(r.message || r.error)}</span>` : t;
 }
 const liveMatch = r => (!live.key || r.key === live.key) && (!live.kind || (live.kind === 'errors' ? r.error : LKIND(r.tool) === live.kind && !r.error));
 function liveRow(r, prev) {
   const d = new Date(r.time), day = dayLabel(r.time), k = r.key || '?';
   const newDay = !prev || dayLabel(prev.time) !== day, cont = !newDay && prev.key === k && d - new Date(prev.time) < 120e3;
   const tm = d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'});
-  const ms = r.ms != null && r.tool !== 'wait_for_change' ? ` <span class="lms">${r.ms} ms</span>` : '';
+  const ms = r.ms != null && r.tool !== 'wait_for_change' ? `${r.ms} ms` : '';
   return (newDay ? `<div class="lday">${esc(day)}</div>` : '') + (cont ? '' : `<div class="lhd"><span class="lav" style="background:hsl(${lhue(k)} 45% 42%)">${esc(k[0].toUpperCase())}</span><b>${esc(k)}</b></div>`) +
-    `<div class="lmsg${r.error ? ' e' : LKIND(r.tool) === 'write' ? ' w' : ''}"><span class="ltm" title="${esc(d.toLocaleString())}">${tm}</span><div class="ltxt">${liveText(r)}${ms}</div></div>`;
+    `<div class="lmsg${r.error ? ' e' : LKIND(r.tool) === 'write' ? ' w' : ''}"><span class="ltm" title="${esc(d.toLocaleString())}">${tm}</span><div class="ltxt">${liveText(r)}</div><span class="lms">${ms}</span></div>`;
 }
 const liveAtBottom = () => { const v = $('#v-live'); return v.scrollHeight - v.scrollTop - v.clientHeight < 80; };
 const liveBottom = () => { const v = $('#v-live'); v.scrollTop = v.scrollHeight; };
