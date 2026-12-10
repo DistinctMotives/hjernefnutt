@@ -32,6 +32,10 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
 - **Channels:** append-only notes in `channels/` where agents leave messages for each other, and `wait_for_change` lets
   an agent wait for a reply.
 - **Read-only keys** for agents that should look but not touch.
+- **No secrets in the brain:** writes that look like credentials (API keys, private keys, passwords) are refused. Add
+  your own patterns in `secret-patterns.txt`.
+- **Audit log:** every MCP call is logged with the key, tool and paths (never note text), and Settings shows each key's
+  writes, reads and searches for the last 7 days.
 - **PDFs in `attachments/`** (e.g. from Obsidian) are searchable and readable like uploaded documents.
 - **Review mode per key:** an agent's writes become proposals you approve or reject with a diff. Use it for agents that read
   the web or other untrusted text.
@@ -50,12 +54,17 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
   diff and approve or reject it.
 - **Inbox triage:** notes in `inbox/` come with suggested folders based on where similar notes live.
 - **Brain health:** broken links, orphan notes, projects with no status, and notes untouched for six months.
-- **Agent activity:** see what each agent changed, with full git history, diffs, undo and restore for every note.
+- **Agent activity:** see what each agent changed, live in Changes, with diffs and undo. Every agent write is its own git
+  commit under the agent's name.
+- **Changes stand out:** open a note an agent changed since you last looked and the added or changed lines are green,
+  with a red mark where text was removed. Hover a mark to see which agent did it, when, and the old text.
+- **History for every note:** view any old version in full, diff it, restore it, or copy it to a new note.
 - **Folder view:** click a folder (or mcp/private) to see its subfolders and notes, search just that folder, or start a
   chat that only searches there. Any chat can be limited to a folder from the picker next to the model.
 - **Plus:** backlinks, unlinked mentions, related notes, table view of a folder's frontmatter, a link graph, open tasks
   across both vaults, a daily journal, weekly digests, a web clipper bookmarklet, pinned notes, folder colors, light and
-  dark themes, and a mobile layout you can install as an app on your phone.
+  dark themes, a resizable sidebar, a notice when the server can't be reached (unsaved edits are kept and saved on
+  reconnect), and a mobile layout you can install as an app on your phone.
 
 ## Screenshots
 
