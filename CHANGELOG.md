@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.31 (2026-12-10)
+
+- **Fix: a vault that had never synced now pushes on its first round** even on a machine that booted less than an hour ago. The hourly push check measured time from boot, so a fresh machine could take a never-synced vault for a recently synced one. Running installs weren't affected, because startup always does a full sync first; this mainly made the 0.0.30 test run fail on GitHub's fresh test machines.
+
 ## 0.0.30 (2026-12-10)
 
 - **Pushes to the git remote once an hour by default** (`PUSH_INTERVAL`, default 3600). Commits still happen every minute for your own edits (`GIT_INTERVAL`) and at once for each agent write, so the vault itself is always up to date; only the remote copy lags. Starting and stopping always push, and after a failed sync it retries every `GIT_INTERVAL`, so the failure notice still comes within minutes. Set `PUSH_INTERVAL=60` if you also edit the notes elsewhere (e.g. Obsidian on another device) through the same repo.
