@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.35 (2026-12-10)
+
+- **Live feed reads better on desktop:** it uses the full width, call times sit in their own right-aligned column, and a failed call keeps its normal text with a small red "failed" label and the message in grey (plus a thin red bar), instead of the whole line turning red.
+
 ## 0.0.34 (2026-12-10)
 
 - **Live agent feed** (Review menu, or "Watch it live" on Activity): every MCP call as it happens, like a chat. Each agent has a coloured name with its calls underneath, time first, in plain words ("searched "shed" → 10 results", "edited projects/x.md", "posted in channels/ops"); notes are links, writes have an orange bar and errors are red with their message. It opens with the last 150 calls, filters by key and by search/read/write/errors, can be paused, and stops auto-scrolling while you read back ("↓ N new" jumps down). It streams over server-sent events and picks up where it left off after a dropped connection or a restart.
