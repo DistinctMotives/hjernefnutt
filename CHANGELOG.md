@@ -2,6 +2,11 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.33 (2026-12-10)
+
+- **Agent activity shows what went wrong:** a Recent errors list (tap the errors tile) with when, which key, which tool, the note or search, and the error message, e.g. "old text not found" or "no heading … in …". The audit log now keeps a short message with each error; it names paths and headings, never note text (for invalid tool arguments only the field and reason are kept). Errors logged before this version show only their type.
+- **Proposals page text:** it now says proposals come from the local chat and from API keys set to Review writes.
+
 ## 0.0.32 (2026-12-10)
 
 - **Fix: Changes no longer goes blank while one of your edits waits to be committed.** Since 0.0.29, an owner edit that hadn't been committed yet (up to a minute) shrank the list of agent changes to just that note, so Changes often said "No changes by agents", and the tree dots, the change bar and the agents' `list_changes` were off too.

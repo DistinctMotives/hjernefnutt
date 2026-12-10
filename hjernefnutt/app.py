@@ -333,7 +333,7 @@ def activity(days: int = 14):
     today = datetime.now().astimezone().date()
     per_day = {(today - timedelta(days=i)).isoformat(): Counter() for i in range(days - 1, -1, -1)}
     keys_, tools = defaultdict(Counter), defaultdict(lambda: {"calls": 0, "errors": 0, "ms": []})
-    last_seen, queries, empty, read_paths, write_paths = {}, Counter(), Counter(), Counter(), Counter()
+    last_seen, queries, empty, read_paths, write_paths, errors = {}, Counter(), Counter(), Counter(), Counter(), []
     totals = {"today": Counter(), "week": Counter(), "all": Counter()}
     week_start, first = (today - timedelta(days=6)).isoformat(), None
     for r in audit_records(days):
@@ -352,6 +352,9 @@ def activity(days: int = 14):
         keys_[key][k] += 1
         keys_[key]["errors"] += err
         last_seen[key] = max(last_seen.get(key, ""), r["time"])
+        if err:
+            errors.append({"time": r["time"], "key": key, "tool": tool, "error": str(r["error"]), "message": str(r.get("message") or ""),
+                           "target": str((r.get("args") or {}).get("path") or (r.get("args") or {}).get("query") or "")})
         t = tools[tool]
         t["calls"] += 1
         t["errors"] += err
@@ -382,6 +385,7 @@ def activity(days: int = 14):
                          for k, t in tools.items()), key=lambda x: -x["calls"]),
         "searches": top(queries), "no_results": [{"name": q, "count": n} for q, n in empty.most_common(10) if n],
         "no_results_total": sum(empty.values()), "reads": top(read_paths), "writes": top(write_paths),
+        "errors": errors[::-1][:30],  # newest first
         "proposals": len(chat.list_proposals(private, shared)),
         "git": {s: {"error": v.git_error, "last_commit": (v._log("-n1") or [{}])[0].get("date"),
                     "pushed": None if v.synced_at == float("-inf") else

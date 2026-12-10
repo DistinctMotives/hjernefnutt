@@ -158,6 +158,19 @@ def audit_write(path: Path, rec: dict, max_bytes: int = AUDIT_MAX):
             f.write(line)
 
 
+def _error_message(e: Exception) -> str:
+    """What went wrong, for the audit log. Our messages name paths and headings, never note text; pydantic's
+    ValidationError would echo the input (which can be note text), so only its field names and reasons are kept."""
+    if hasattr(e, "errors") and callable(e.errors):
+        try:
+            msg = "; ".join(f"{'.'.join(map(str, x.get('loc', ())))}: {x.get('msg', '')}" for x in e.errors(include_input=False, include_url=False))
+        except TypeError:
+            msg = "invalid arguments"
+    else:
+        msg = str(e).splitlines()[0] if str(e) else ""
+    return msg if len(msg) <= 200 else msg[:200] + "…"
+
+
 def _audited(call_tool, path: Path):
     """One JSONL record per tool call: when, which key, which tool, compact arguments, result size or error, duration.
     Wraps MCPServer.call_tool, the one place every call passes with its context (read tools take no ctx)."""
@@ -179,6 +192,7 @@ def _audited(call_tool, path: Path):
             while e.__cause__:  # the SDK and _expose wrap it in ToolErrors: log what went wrong underneath
                 e = e.__cause__
             rec["error"] = type(e).__name__
+            rec["message"] = _error_message(e)
             raise
         finally:
             try:

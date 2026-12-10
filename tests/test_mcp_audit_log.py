@@ -36,7 +36,15 @@ def test_tool_calls_are_audited_without_note_text(tmp_path):
         asyncio.run(m.call_tool("read_note", {"path": "missing.md"}, ctx("scout")))
     except Exception:
         pass
-    assert json.loads(log.read_text().splitlines()[-1])["error"] == "FileNotFoundError"
+    last = json.loads(log.read_text().splitlines()[-1])
+    assert last["error"] == "FileNotFoundError" and last["message"] == "missing.md"
+    try:  # a bad argument: pydantic's message would include the input, which can be note text
+        asyncio.run(m.call_tool("append_note", {"path": "plan.md", "text": {"x": SECRET}}, ctx("scout")))
+    except Exception:
+        pass
+    text = log.read_text()
+    last = json.loads(text.splitlines()[-1])
+    assert SECRET not in text and last["error"] == "ValidationError" and "text" in last["message"]
 
 
 def test_audit_failure_does_not_fail_the_call(tmp_path):
@@ -105,6 +113,7 @@ def test_activity_counts_from_the_audit_log(app, client):  # noqa: F811
     assert {x["name"] for x in r["no_results"]} == {"vpn", "fortigate"}
     assert r["writes"] == [{"name": "journal/x.md", "count": 1}]  # the failed edit isn't a write
     assert r["ms"]["p95"] < 600000  # the long poll stays out of the timings
+    assert any(e["tool"] == "edit_note" and e["error"] == "ConflictError" and e["target"] == "net.md" for e in r["errors"])
 
 
 def test_grep_text_is_audited_as_its_query(tmp_path):

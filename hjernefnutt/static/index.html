@@ -224,14 +224,14 @@
   .hsec h2 { font:500 15px var(--sans); margin:0; display:flex; align-items:center; gap:8px; }
   .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:10px; margin:14px 0; }
   .tile { border:1px solid var(--line); border-radius:10px; padding:10px 12px; } .tile b { display:block; font:500 24px var(--sans); }
-  .tile span { color:var(--mut); font-size:12.5px; } .tile.bad b { color:var(--bad); }
+  .tile span { color:var(--mut); font-size:12.5px; } .tile.bad b { color:var(--bad); } .tile.jump { cursor:pointer; } .tile.jump:hover { background:var(--hover); }
   .bars { display:flex; align-items:flex-end; gap:4px; height:120px; margin:10px 0 2px; }
   .bars > div { flex:1; display:flex; flex-direction:column-reverse; height:100%; min-width:0; }
   .bars i { display:block; } .k-search { background:var(--c-blue); } .k-read { background:var(--c-green); } .k-write { background:var(--c-orange); } .k-other { background:var(--dim); }
   .bdays { display:flex; gap:4px; font-size:11px; color:var(--mut); } .bdays span { flex:1; text-align:center; min-width:0; overflow:hidden; }
   .legend { display:flex; gap:12px; font-size:12.5px; color:var(--mut); flex-wrap:wrap; } .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; }
   .atable { border-collapse:collapse; width:100%; font-size:13.5px; } .atable th, .atable td { text-align:left; padding:5px 10px 5px 0; border-bottom:1px solid var(--line); white-space:nowrap; }
-  .acols .atable td:first-child { white-space:normal; overflow-wrap:anywhere; }
+  .acols .atable td:first-child { white-space:normal; overflow-wrap:anywhere; } .atable td.emsg { white-space:normal; min-width:240px; }
   .atable th { color:var(--mut); font-weight:500; } .atable td.n, .atable th.n { text-align:right; font-variant-numeric:tabular-nums; }
   .atable a { color:inherit; } .awrap { overflow-x:auto; } .acols { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:10px; }
   .hsec .cnt { font-size:12px; font-weight:600; padding:0 8px; border-radius:9px; line-height:19px; }
@@ -2293,7 +2293,7 @@ $('#log').onclick = e => { const a = e.target.closest('a[data-path]:not(.wl)'); 
 async function loadProposals() {
   const ps = await api('/api/proposals');
   $('#pcount').textContent = ps.length || '';
-  $('#v-proposals').innerHTML = `<div class="page"><h1>Proposals</h1><div class="sub">The local chat can't write to the mcp vault. It proposes; you approve.</div>
+  $('#v-proposals').innerHTML = `<div class="page"><h1>Proposals</h1><div class="sub">Changes waiting for your approval before they reach the mcp vault: from the local chat, which can't write there, and from API keys set to Review writes. Nothing is written until you approve.</div>
     ${ps.length ? ps.map(p => `<div class="grp"><div class="day">→ mcp/${esc(p.target)}</div></div><p class="note-msg">${esc(p.reason)}${p.kind === 'append' ? ' · adds to the end' : ''} · ${esc(p.created)}</p>
       <pre class="diff">${diffHtml(p.diff)}</pre><div style="display:flex;gap:8px;margin-bottom:24px"><button class="btn p" data-a="approve" data-id="${esc(p.id)}">Approve: write to mcp</button>
       <button class="btn" data-a="reject" data-id="${esc(p.id)}">Reject</button></div>`).join('') : '<p class="note-msg">No pending proposals.</p>'}</div>`;
@@ -2404,7 +2404,7 @@ async function loadActivity() {
   el.innerHTML = `<div class="page"><h1>Agent activity</h1><div class="sub">${sub}</div><p class="note-msg">Loading…</p></div>`;
   const r = await api('/api/activity?days=14'), K = ['search', 'read', 'write', 'other'], n = x => (x || 0).toLocaleString();
   const ms = v => v == null ? '–' : v < 1000 ? v + ' ms' : (v / 1000).toFixed(1) + ' s';
-  const tile = (label, week, today, tone = '') => `<div class="tile ${tone}"><b>${n(week)}</b><span>${label}${today != null ? ` · ${n(today)} today` : ''}</span></div>`;
+  const tile = (label, week, today, tone = '') => `<div class="tile ${tone}"${tone.includes('jump') ? ' role="button" tabindex="0" title="Show the errors"' : ''}><b>${n(week)}</b><span>${label}${today != null ? ` · ${n(today)} today` : ''}</span></div>`;
   const t = r.totals, w = t.week || {}, d = t.today || {};
   const max = Math.max(1, ...r.per_day.map(x => K.reduce((s, k) => s + (x[k] || 0), 0)));
   const bars = `<div class="bars">${r.per_day.map(x => `<div title="${x.day}: ${K.map(k => `${x[k] || 0} ${k}`).join(', ')}${x.errors ? `, ${x.errors} errors` : ''}">${K.map(k => x[k] ? `<i class="k-${k}" style="height:${x[k] / max * 100}%"></i>` : '').join('')}</div>`).join('')}</div>
@@ -2417,14 +2417,17 @@ async function loadActivity() {
   const git = Object.entries(r.git).map(([s, g]) => `${s === 'mcp' ? 'Shared' : 'Private'} vault: ${g.error ? `<span class="cnt bad">git error</span> ${esc(g.error)}` : `last commit ${g.last_commit ? ago(g.last_commit) : 'none'}, last push ${g.pushed ? ago(g.pushed) : 'not yet since start'}`}`).join('<br>');
   el.innerHTML = `<div class="page"><h1>Agent activity</h1><div class="sub">${sub} ${r.since ? `The audit log goes back to ${new Date(r.since).toLocaleDateString()}.` : 'No agent calls logged in the last 14 days.'}</div>
     <div class="tiles">${tile('searches, 7 days', w.search, d.search)}${tile('reads, 7 days', w.read, d.read)}${tile('writes, 7 days', w.write, d.write)}
-      ${tile('errors, 7 days', w.errors, d.errors, w.errors ? 'bad' : '')}${tile('searches with no results', r.no_results_total)}${tile('proposals waiting', r.proposals)}
+      ${tile('errors, 7 days', w.errors, d.errors, w.errors ? 'bad jump' : '')}${tile('searches with no results', r.no_results_total)}${tile('proposals waiting', r.proposals)}
       <div class="tile"><b>${ms(r.ms.p50)}</b><span>typical call · slowest 5% ${ms(r.ms.p95)}</span></div></div>
     <div class="hsec"><h2>Calls per day</h2>${bars}</div>
+    ${r.errors.length ? `<div class="hsec" id="aerrors"><h2>Recent errors <span class="cnt bad">${r.errors.length}</span></h2><div class="hint">Calls that failed, newest first. Most are the agent's own mistakes (a wrong path, stale text in an edit, a refused write); the agent saw the same message and usually retried.</div>
+      ${table(['When', 'Key', 'Tool', 'Note or query', 'What went wrong'], r.errors.map(x => `<tr>${td(ago(x.time))}${td(esc(x.key))}${td(esc(x.tool))}${td(esc(x.target))}<td class="emsg"><b>${esc(x.error)}</b>${x.message ? ': ' + esc(x.message) : ''}</td></tr>`))}</div>` : ''}
     <div class="hsec"><h2>Per key</h2>${table(['Key', '#Searches', '#Reads', '#Writes', '#Errors', 'Last seen'], r.keys.map(k => `<tr>${td(esc(k.name))}${['search', 'read', 'write', 'errors'].map(c => td(n(k[c]), 1)).join('')}${td(ago(k.last))}</tr>`))}</div>
     <div class="hsec"><h2>Per tool</h2>${table(['Tool', '#Calls', '#Errors', '#Typical', '#Slowest 5%'], r.tools.map(x => `<tr>${td(esc(x.name))}${td(n(x.calls), 1)}${td(n(x.errors), 1)}${td(ms(x.p50), 1)}${td(ms(x.p95), 1)}</tr>`))}</div>
     <div class="acols">${list('Searched for', '', r.searches)}${list('Searched for, found nothing', 'Searches and greps that came back empty: a hint about what is missing from the brain, or named differently.', r.no_results)}
       ${list('Most read', '', r.reads, 1)}${list('Most written', '', r.writes, 1)}</div>
     <div class="hsec"><h2>Git</h2><div class="hint">${git}</div></div></div>`;
+  el.querySelector('.tile.jump')?.addEventListener('click', () => $('#aerrors')?.scrollIntoView({behavior: 'smooth'}));
 }
 async function loadHealth() {
   $('#v-health').innerHTML = '<div class="page"><h1>Brain health</h1><p class="note-msg">Checking…</p></div>';
