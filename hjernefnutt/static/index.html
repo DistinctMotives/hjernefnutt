@@ -478,7 +478,7 @@
   pre.brain span.r3 { color:color-mix(in srgb, var(--spark) 30%, var(--acc)); }
   pre.brain span.r4 { color:color-mix(in srgb, var(--spark) 15%, var(--acc)); }
   @media (prefers-reduced-motion: reduce) { pre.brain.busy { animation:none; } }
-  mark.hid { background:var(--bad); color:#fff; border-radius:3px; padding:0 3px; font-size:.85em; }
+  mark.hid { display:inline-block; background:var(--bad); color:#fff; border-radius:3px; padding:0 3px; margin:1px 1px 1px 0; font-size:.85em; line-height:1.3; }
   #ptr { position:fixed; top:6px; left:50%; z-index:50; transform:translate(-50%, -48px); padding:4px 12px; border-radius:99px; font-size:12.5px;
     background:var(--panel); border:1px solid var(--line2); color:var(--mut); pointer-events:none; } #ptr.go { color:var(--fg); }
 </style>
@@ -839,6 +839,7 @@ function render(md, side) {
     const u = new URL(img.src, location.href), p = dec(u.pathname);  // same origin: only the mcp vault's own files
     if (side !== 'private' && u.origin === location.origin && (!/^\/(api\/attachment|files)\/mcp\//.test(p) || /(^|[\/\\])\.\.([\/\\]|$)/.test(p))) img.remove();
   }
+  markHidden(t.content);
   return props + t.innerHTML;
 }
 // ![[note]] / ![[note#Heading]]: the embedded note's text, rendered in place (two levels deep at most)
@@ -1021,7 +1022,9 @@ async function loadCM() {
   const markdown = () => yaml.yamlFrontmatter({content: md.markdown({codeLanguages: data.languages})});
   // while offline the note can be read but not changed (no EditorState in the bundle: taken from a throwaway view)
   const readOnlyOffline = new view.EditorView().state.constructor.transactionFilter.of(tr => tr.docChanged && offline ? [] : tr);
-  return {...cm, ...md, markdown, readOnlyOffline, keymap: view.keymap, Decoration: view.Decoration, ViewPlugin: view.ViewPlugin, WidgetType: view.WidgetType, theme: [dark ? od.oneDarkTheme : [], lang.syntaxHighlighting(style)]};
+  return {...cm, ...md, markdown, readOnlyOffline, keymap: view.keymap, Decoration: view.Decoration,
+    // the editor's red dots: CodeMirror already marks zero-width and some direction characters; add the rest (Unicode tags too)
+    hidden: view.highlightSpecialChars({addSpecialChars: /[\u202a-\u202c\u2060-\u2064\u{E0000}-\u{E007F}]/u}), ViewPlugin: view.ViewPlugin, WidgetType: view.WidgetType, theme: [dark ? od.oneDarkTheme : [], lang.syntaxHighlighting(style)]};
 }
 // ---------- agent changes since you last looked: bar + marks ----------
 // touch has no hover: tapping a marked block shows the who/when the mouse gets as a tooltip
@@ -1197,7 +1200,7 @@ async function mountEditor() {
           view.dispatch({changes: {from, to: to + eat, insert: c.label + ']]'}, selection: {anchor: from + c.label.length + 2}}); }}))};
     };
     cmView = new CM.EditorView({doc: current.content, parent: $('#ed'), extensions: [
-      CM.basicSetup, CM.markdown(), CM.markdownLanguage.data.of({autocomplete: complete}), CM.EditorView.lineWrapping, CM.theme,
+      CM.basicSetup, CM.hidden, CM.markdown(), CM.markdownLanguage.data.of({autocomplete: complete}), CM.EditorView.lineWrapping, CM.theme,
       CM.EditorView.theme({'&': {backgroundColor: 'transparent'}, '.cm-content': {caretColor: 'var(--acc)'}, '&.cm-focused': {outline: 'none'},
         '.cm-activeLine': {backgroundColor: 'rgb(255 255 255 / .035)'}}),
       CM.keymap.of([{key: 'Mod-s', preventDefault: true, run: () => { save(); return true; }}]),
@@ -1533,7 +1536,13 @@ for (const id of ['#backlinks', '#related', '#outline']) $(id).onclick = e => {
 // ---------- diff + history ----------
 const diffHtml = d => d.split('\n').map(l => `<span class="${l.startsWith('@@') ? 'hunk' : /^(diff|index|---|\+\+\+|new file|deleted file)/.test(l) ? 'meta'
   : l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : ''}">${showHidden(esc(l)) || ' '}</span>`).join('');
-// invisible characters made visible in diffs, so an agent's hidden text can't slip through review or Changes
+// invisible characters made visible in diffs, Preview and the editor, so an agent's hidden text can't slip past you
+const HIDDEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{E0000}-\u{E007F}]/u;
+function markHidden(root) {  // Preview: each one becomes a red U+… mark
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), hits = [];
+  while (w.nextNode()) if (HIDDEN.test(w.currentNode.data)) hits.push(w.currentNode);
+  for (const n of hits) { const x = document.createElement('span'); x.innerHTML = showHidden(esc(n.data)); n.replaceWith(...x.childNodes); }
+}
 const showHidden = s => s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|\udb40[\udc00-\udc7f]/g,
   c => `<mark class="hid" title="hidden character">U+${c.codePointAt(0).toString(16).toUpperCase()}</mark>`);
 $('#histbtn').onclick = () => showHistory(current.side, current.path);
@@ -2611,7 +2620,7 @@ async function loadHealth() {
       ? rows.slice(0, 5).join('') + `<div class="hmore" hidden>${rows.slice(5).join('')}</div><button class="lnk" data-more>Show ${rows.length - 5} more</button>`
       : rows.join('')}</div>`; };
   const group = (label, ...secs) => `<div class="hgrp"><div class="glabel">${label}</div>${secs.join('')}</div>`;
-  const body = `<div class="hsec"><h2>Search</h2><div class="hint">Meilisearch: keyword + semantic search. Changes are indexed as they're saved.</div><div id="idx-info"></div></div>` + group('Safety', sec('Hidden characters', 'Invisible characters (zero-width, text-direction or Unicode tag characters) that hide text from you but not from an AI. Open the note: the editor shows them as red dots. Remove any you did not put there.', all('hidden').map(([s, x]) => row(s, x.path, `${x.count} hidden`)), 'bad'))
+  const body = `<div class="hsec"><h2>Search</h2><div class="hint">Meilisearch: keyword + semantic search. Changes are indexed as they're saved.</div><div id="idx-info"></div></div>` + group('Safety', sec('Hidden characters', 'Invisible characters (zero-width, text-direction or Unicode tag characters) that hide text from you but not from an AI. Open the note: Preview shows each one as a red U+… mark and the editor as a red dot (hover it for its code). Delete any you did not put there.', all('hidden').map(([s, x]) => row(s, x.path, `${x.count} hidden`)), 'bad'))
     + group('Links', sec('Broken links', "[[Links]] to notes that don't exist in either vault (archive left out).", all('broken').map(([s, x]) => row(s, x.path, '→ [[' + esc(x.target) + ']]', 'broken', x.target)))
     , sec('Orphans', 'Notes nothing links to. Link them from their topic MOC so search and agents find them (inbox, journal, archive and MOCs left out).', all('orphans').map(([s, p]) => row(s, p, '', 'orphan'))))
     + group('Upkeep', sec('Projects without status', esc(DIR.projects) + ' notes with no <code>status:</code> in their frontmatter.', all('no_status').map(([s, p]) => row(s, p, '', 'status')))

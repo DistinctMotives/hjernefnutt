@@ -2,6 +2,11 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.38 (2026-12-10)
+
+- **Hidden characters are visible where you read and edit:** Preview shows each zero-width, text-direction or Unicode tag character as a red `U+…` label, and the editor shows each one as a red dot (hover it for its code). Before, the editor only marked some of them and Preview none, so invisible tag text (a whole hidden sentence) showed only in diffs.
+- Brain health's Hidden characters section explains where to see and remove them.
+
 ## 0.0.37 (2026-12-10)
 
 - **The cog is a menu:** Settings… · API keys · Agent stats · Brain health · What's new · Log out.
