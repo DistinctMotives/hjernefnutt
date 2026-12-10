@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.30 (2026-12-10)
+
+- **Pushes to the git remote once an hour by default** (`PUSH_INTERVAL`, default 3600). Commits still happen every minute for your own edits (`GIT_INTERVAL`) and at once for each agent write, so the vault itself is always up to date; only the remote copy lags. Starting and stopping always push, and after a failed sync it retries every `GIT_INTERVAL`, so the failure notice still comes within minutes. Set `PUSH_INTERVAL=60` if you also edit the notes elsewhere (e.g. Obsidian on another device) through the same repo.
+
 ## 0.0.29 (2026-12-10)
 
 - **Agent changes stand out when you open a note.** A note an agent changed since you last looked has a bar above it naming who changed it and how many edits. Added or changed lines are green, and a red mark shows where text was replaced or removed. Hover a mark to see who changed it, when, and the old text. In Preview whole blocks are marked; in Editor single lines, and a line you edit yourself loses its mark.

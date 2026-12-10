@@ -162,7 +162,9 @@ git clone git@github.com:you/brain.git data/vault/shared
 sudo chown -R 1000:1000 data
 ```
 
-hjernefnutt commits changes, pulls and pushes every minute (`GIT_INTERVAL`). You can do the same for the private vault
+hjernefnutt commits changes every minute (`GIT_INTERVAL`; each agent write is committed at once) and pulls and pushes
+once an hour (`PUSH_INTERVAL`; set e.g. `60` if you also edit the notes elsewhere, such as Obsidian on another device
+syncing through the same repo). Starting and stopping always push. You can do the same for the private vault
 with a separate, private repo, or leave it local-only. Never put the private vault in a public repo.
 
 ### Without Docker
@@ -267,7 +269,8 @@ All settings are environment variables; [`.env.example`](.env.example) lists and
 | `TZ` | Time zone for dates the app writes, e.g. `Europe/Berlin`. Containers default to UTC. |
 | `SHARED_VAULT`, `PRIVATE_VAULT` | Paths to the two vaults (in the container: `/vault/shared`, `/vault/private`). |
 | `FILES_DIR` | Uploads, saved chats, API keys, login secrets, settings and the search index (in the container: `/files`). |
-| `GIT_INTERVAL` | Seconds between git commit / pull / push runs (default 60). |
+| `GIT_INTERVAL` | Seconds between git commits of your own edits (default 60). Agent writes are committed at once. |
+| `PUSH_INTERVAL` | Seconds between pulls and pushes with the vault's git remote (default 3600, an hour). Set e.g. `60` if you also edit the notes elsewhere through the same repo. Starting and stopping always push, and after a failed sync it retries every `GIT_INTERVAL`. |
 | `NOTIFY_URL`, `NOTIFY_TOKEN` | Optional. A plain-text POST (with a `Title` header, as ntfy expects) when a vault's git sync has failed 3 rounds in a row and again when it works, and when a proposal waits for review. No note content is sent. `NOTIFY_TOKEN` goes out as a Bearer token. |
 | `INBOX_DIR`, `JOURNAL_DIR`, `ARCHIVE_DIR`, … | Vault layout: the folders hjernefnutt gives a meaning to, for a vault organised differently (e.g. PARA). Defaults are `inbox`, `journal`, `archive` and so on; `.env.example` lists them all, and [`.env.para.example`](.env.para.example) has a set for a PARA vault. `EXCLUDE_DIRS` leaves folders out of search, lists and agent writes. |
 | `MEILI_URL`, `MEILI_MASTER_KEY` | Only to use a Meilisearch you already run; by default the app runs its own. |

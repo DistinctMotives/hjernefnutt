@@ -48,6 +48,8 @@ PASSWORD_FILE = Path(env.get("PASSWORD_FILE", files / "owner-password.json"))
 if len(OWNER_PASSWORD) < 12 and not PASSWORD_FILE.exists():  # a password changed in Settings replaces OWNER_PASSWORD
     raise SystemExit("OWNER_PASSWORD must be at least 12 characters (set it in .env)")
 GIT_INTERVAL = max(10, int(env.get("GIT_INTERVAL", 60)))  # 0 would run git back to back
+# pull/push with the remote only this often (commits stay every GIT_INTERVAL); start and stop always sync
+PUSH_INTERVAL = max(GIT_INTERVAL, int(env.get("PUSH_INTERVAL") or 3600))
 stop_meili = None
 if env.get("MEILI_URL"):  # an external Meilisearch
     meili = Client(env["MEILI_URL"], env.get("MEILI_MASTER_KEY"))
@@ -101,7 +103,7 @@ async def lifespan(_):
         await asyncio.to_thread(v.git_sync)
         await asyncio.to_thread(v.setup)
         tasks += [asyncio.create_task(index_then_watch(v), name=f"{v.name} index"),
-                  asyncio.create_task(v.git_loop(GIT_INTERVAL), name=f"{v.name} git")]
+                  asyncio.create_task(v.git_loop(GIT_INTERVAL, PUSH_INTERVAL), name=f"{v.name} git")]
     tasks.append(asyncio.create_task(digest.loop(shared, lambda: digest_mode() == "auto"), name="digest"))  # last week's digest, checked hourly
     for t in tasks:
         t.add_done_callback(died)

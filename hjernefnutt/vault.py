@@ -393,6 +393,7 @@ class Vault:
         self.git_error = ""
         self.git_fails = 0  # sync rounds failed in a row
         self.last_sync = ""  # UTC ISO time of the last successful sync
+        self.synced_at = 0.0  # monotonic time of the same: sync_round pushes again once push_interval has passed
         self.notify = None  # (title, text) -> None: the owner's NOTIFY_URL, set by the app
         self.stopping = threading.Event()  # set on shutdown
         self.embedder = embedder  # None: keyword search only
@@ -1514,6 +1515,7 @@ class Vault:
                     self._git("push", "-q")
                 self.git_error = ""
                 self.last_sync = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                self.synced_at = time.monotonic()
             except subprocess.CalledProcessError as e:
                 self.git_error = (e.stderr or str(e)).strip()[-500:]
                 log.error("%s: git sync failed: %s", self.name, self.git_error)
@@ -1535,9 +1537,17 @@ class Vault:
                             f"git sync of the {self.side} vault works again.")
             self.git_fails = 0
 
-    async def git_loop(self, interval: int = 60):
+    def sync_round(self, push_interval: int = 0):
+        """One git_loop round: a full sync (commit, pull, push) once push_interval has passed since the last one, or
+        while the last one failed (so failures are retried and reported every round); otherwise just commit locally."""
+        if self.git_error or time.monotonic() - self.synced_at >= push_interval:
+            self.git_sync()
+        else:
+            self.commit_now()
+
+    async def git_loop(self, interval: int = 60, push_interval: int = 0):
         while True:
-            await asyncio.to_thread(self.git_sync)
+            await asyncio.to_thread(self.sync_round, push_interval)
             try:
                 await asyncio.to_thread(self.retry_failed)
             except Exception:  # Meilisearch unreachable: try again next round

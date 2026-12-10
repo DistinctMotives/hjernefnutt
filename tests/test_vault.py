@@ -356,3 +356,24 @@ def test_remote_embedder_down_keeps_notes_and_retries(tmp_path):
     finally:
         srv.shutdown()
         meili.delete_index(v.name)
+
+
+def test_push_interval_commits_locally_between_pushes(tmp_path):
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    seed = tmp_path / "seed"
+    subprocess.run(["git", "clone", "-q", str(remote), str(seed)], check=True, capture_output=True)
+    (seed / "base.md").write_text("base\n")
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    git(seed, "add", "-A"); git(seed, *ident, "commit", "-q", "-m", "base"); git(seed, "push", "-q", "origin", "HEAD:main")
+    mine = tmp_path / "mine"
+    subprocess.run(["git", "clone", "-q", str(remote), str(mine)], check=True, capture_output=True)
+    git(mine, "config", "user.name", "t"); git(mine, "config", "user.email", "t@t")
+    v = mk(mine)
+    pushed = lambda: git(remote, "log", "--format=%s", "main").count("\n")
+    v.write("a.md", "one\n", "alice"); v.sync_round(3600)  # never synced yet: full sync
+    assert pushed() == 2 and not v.git_error
+    v.write("a.md", "two\n", "alice"); v.sync_round(3600)  # within the hour: committed here, not pushed
+    assert git(mine, "status", "--porcelain") == "" and pushed() == 2
+    v.sync_round(0)  # interval passed: pushed
+    assert pushed() == 3
