@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.29 (2026-12-10)
+
+- **Agent changes stand out when you open a note.** A note an agent changed since you last looked has a bar above it naming who changed it and how many edits. Added or changed lines are green, and a red mark shows where text was replaced or removed. Hover a mark to see who changed it, when, and the old text. In Preview whole blocks are marked; in Editor single lines, and a line you edit yourself loses its mark.
+- **Mark seen per note:** the bar's Mark seen button clears that note's marks and its dot in the tree. Mark all seen in Changes still clears everything. Tree dots now keep up within a minute.
+- **One git commit per agent write:** every MCP write and every approved proposal is committed at once under the agent's name, so History, Diff and the marks can tell agents apart even when they edit within the same minute. Your own edits are still committed once a minute, and pushing is unchanged.
+- **History: View and Copy to new note.** View shows an old version in full; Copy to new note saves it beside the original as `name-YYYY-MM-DD.md` without touching the original.
+- **Changes refreshes itself** every 15 seconds while open, keeping open rows and diffs, and reads up to 3000 commits so a busy week fits.
+
 ## 0.0.28 (2026-12-09)
 
 - **The web UI notices when the server is unreachable:** a bar says so while it retries every 5 seconds, and your unsaved edits are kept. Once the server answers again, the page reloads its lists and counts and saves what you typed meanwhile.

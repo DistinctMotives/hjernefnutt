@@ -147,6 +147,9 @@ def link_key(target: str) -> str:
     return Path(target.strip()).name.lower().removesuffix(".md")  # not .stem: "glm-5.3-notes" has no extension
 
 
+REPLAY = 50  # change marks credit the newest 50 edits one by one; older ones jointly
+
+
 def _commit(c: str) -> str:
     if not re.fullmatch(r"[0-9a-f]{7,40}", c):
         raise PathError(f"invalid commit id: {c!r}")
@@ -1336,9 +1339,10 @@ class Vault:
                  "actor": ", ".join(c["actors"].get(rel) or [c["author"]])}
                 for c in self._log(f"-n{limit}", "--", rel)]
 
-    def changes(self, since: str, limit: int = 300, actor: str = "") -> list[dict]:
+    def changes(self, since: str, limit: int = 3000, actor: str = "", path: str = "") -> list[dict]:
         """Per-file edits since an ISO date, excluding the owner's own web edits. Edits git hasn't committed yet come
-        first, with an empty commit. actor: only edits whose actor name contains it (any case)."""
+        first, with an empty commit. actor: only edits whose actor name contains it (any case). path: one note only.
+        limit counts commits: each agent write is one, so it's sized for a busy week."""
         out = []
         with self.lock:
             pending = sorted(self.authors.items())
@@ -1350,7 +1354,7 @@ class Vault:
             date = datetime.fromtimestamp(p.stat().st_mtime if p.exists() else time.time()).astimezone().isoformat()
             out += [{"side": self.side, "commit": "", "date": date, "path": path, "status": status,
                      "actor": a, "subject": "not committed yet"} for a in sorted(actors) if not a.startswith("owner")]
-        for c in self._log(f"--since={since}", f"-n{limit}"):
+        for c in self._log(f"--since={since}", f"-n{limit}", *(["--", path] if path else [])):
             for status, path in c["files"]:
                 if not path.endswith(".md") or self.skipped(path):
                     continue
@@ -1377,7 +1381,7 @@ class Vault:
         writes are committed one by one, so a commit is one edit; edits in one commit share it). None if no agent
         touched it."""
         rel = self.canon(rel)
-        edits = [c for c in self.changes(since) if c["path"] == rel]
+        edits = [c for c in self.changes(since, path=rel) if c["path"] == rel]
         if not edits:
             return None
         first = next((c["commit"] for c in reversed(edits) if c["commit"]), "")  # newest first: the oldest commit is last
@@ -1392,7 +1396,7 @@ class Vault:
                 steps[-1][1].append(c["actor"])
             else:
                 steps.append((c["commit"], [c["actor"]], c["date"]))
-        lines, attr, origin, removed = a, [None] * len(a), list(range(len(a))), {}
+        count, lines, attr, origin, removed = len(steps), a, [None] * len(a), list(range(len(a))), {}
 
         def step(text, who):  # who None: someone else's change in between (the owner's): carried, not credited
             nonlocal lines, attr, origin
@@ -1407,6 +1411,10 @@ class Vault:
                 na += [who] * (j2 - j1); no += [None] * (j2 - j1)
             lines, attr, origin = nl, na, no
 
+        if len(steps) > REPLAY:  # ponytail: older edits are credited jointly (each step costs ~2 git calls)
+            older, steps = steps[:-REPLAY], steps[-REPLAY:]
+            step(self.content_at(f"{steps[0][0]}^", rel) or "",
+                 (", ".join(sorted({x for s in older for x in s[1]})), older[-1][2]))
         for commit, actors, date in steps:
             if commit:
                 step(self.content_at(f"{commit}^", rel) or "", None)
@@ -1423,7 +1431,7 @@ class Vault:
                 who = [removed[k] for k in range(i1, i2) if k in removed]
                 was.append({"line": j1 + 1, "text": "\n".join(a[i1:i2])[:2000],
                             **({"by": ", ".join(sorted({w[0] for w in who})), "at": max(w[1] for w in who)} if who else {})})
-        return {"actors": sorted({c["actor"] for c in edits}), "edits": len(steps), "changed": changed, "was": was}
+        return {"actors": sorted({c["actor"] for c in edits}), "edits": count, "changed": changed, "was": was}
 
     def content_at(self, rev: str, rel: str) -> str | None:
         try:
