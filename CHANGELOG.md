@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.41 (2026-12-11)
+
+- **A smaller image: about 970 MB → 700 MB unpacked, roughly 100 MB less to download.**
+  - `uv` is no longer in the final image: a build stage installs the packages and only the result is copied over, on the same pinned Python image.
+  - markitdown is replaced by a small converter (`hjernefnutt/convert.py`). It picks the converter by file extension, so magika, onnxruntime, numpy, pandas, pdfplumber and pypdfium2 are gone. PDF uses pdfminer, Word mammoth, PowerPoint python-pptx, Excel openpyxl, HTML and clipped pages BeautifulSoup and markdownify, and CSV becomes a table.
+- **Document text changes slightly.** Excel no longer shows "NaN" for empty cells, skips empty rows and escapes `|` in cells. PowerPoint slides get "## Slide N" headings and "Notes:" lines. Tables inside PDFs come out as plain text, as pdfplumber is gone. Documents already uploaded keep their text until they're uploaded again.
+- The web clipper refuses pages that aren't web pages, PDFs or text with a clear message.
+
 ## 0.0.40 (2026-12-11)
 
 - **Agents' common argument mistakes now work** instead of failing with a ValidationError. The most common was `append_note` without `text` ("text: Field required"), usually because the agent sent `content`. When the real argument is missing, these names are accepted as well:

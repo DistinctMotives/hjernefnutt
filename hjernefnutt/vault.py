@@ -7,7 +7,6 @@ import logging
 import os
 import re
 import subprocess
-import tempfile
 import threading
 import time
 from collections import Counter
@@ -615,8 +614,8 @@ class Vault:
         if cache.is_file():
             return cache.read_text()
         try:
-            from markitdown import MarkItDown
-            text = MarkItDown().convert(str(p)).text_content
+            from .convert import to_markdown
+            text = to_markdown(p.read_bytes(), ".pdf")[0]
         except Exception:
             log.warning("%s: can't read %s", self.name, self.rel(p))
             return None
@@ -1256,7 +1255,7 @@ class Vault:
 
     # ---------- documents ----------
     def add_file(self, filename: str, data: bytes) -> str:
-        from markitdown import MarkItDown
+        from .convert import to_markdown
         name = Path(filename).name
         if not name or name.startswith("."):
             raise PathError("invalid filename")
@@ -1265,13 +1264,10 @@ class Vault:
         # "x.txt" next to "x" is x's extracted text: refuse names that would be taken for one, or hide one
         if (name.endswith(".txt") and (self.files_dir / name[:-4]).is_file()) or (side.is_file() and not dest.is_file()):
             raise PathError(f"{name} clashes with another document's name; rename it")
-        with tempfile.TemporaryDirectory() as tmp:  # convert a copy: a failed re-upload leaves the old document intact
-            t = Path(tmp) / name
-            t.write_bytes(data)
-            try:
-                text = MarkItDown().convert(str(t)).text_content
-            except Exception:  # MarkItDownException, but also zip, xml and value errors from a broken file
-                raise PathError(f"can't read {name}: supported are PDF, Word, PowerPoint, Excel, HTML and text files") from None
+        try:  # converted before anything is written: a failed re-upload leaves the old document intact
+            text = to_markdown(data, Path(name).suffix)[0]
+        except Exception:  # ConvertError, but also zip, xml and value errors from a broken file
+            raise PathError(f"can't read {name}: supported are PDF, Word, PowerPoint, Excel, HTML and text files") from None
         dest.write_bytes(data)
         side.write_text(text)
         self.index_text(f"files/{name}", text, source="file")

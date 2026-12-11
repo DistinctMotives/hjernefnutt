@@ -99,10 +99,10 @@ def test_attachments_in_the_same_second(tmp_path):  # Part 4 #3
 
 
 def test_failed_reupload_keeps_document(tmp_path, monkeypatch):  # BUG-4
-    import markitdown
+    from hjernefnutt import convert
     v = mk(tmp_path / "v")
     v.add_file("notes.txt", b"good text")
-    monkeypatch.setattr(markitdown.MarkItDown, "convert", lambda self, p: (_ for _ in ()).throw(ValueError("broken")))
+    monkeypatch.setattr(convert, "to_markdown", lambda data, ext, charset=None: (_ for _ in ()).throw(ValueError("broken")))
     with pytest.raises(PathError):
         v.add_file("notes.txt", b"garbage")
     assert (v.files_dir / "notes.txt").read_bytes() == b"good text"

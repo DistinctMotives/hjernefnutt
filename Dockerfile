@@ -1,4 +1,12 @@
-FROM ghcr.io/astral-sh/uv:python3.14-trixie-slim@sha256:5a81133c178ad30d16e45cf046d3ae4f28ca050d2858cdee8dd2a7b4cc83024e
+# Build stage: uv installs the dependencies into /app/.venv. Only that venv is copied into the final image, so uv itself
+# (44 MB) isn't shipped. Both stages use the same Python image, so the venv runs on the Python it was built with.
+FROM python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 AS build
+COPY --from=ghcr.io/astral-sh/uv:python3.14-trixie-slim@sha256:5a81133c178ad30d16e45cf046d3ae4f28ca050d2858cdee8dd2a7b4cc83024e /usr/local/bin/uv /usr/local/bin/uv
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN UV_PYTHON_DOWNLOADS=never uv sync --frozen --no-dev --no-install-project --python /usr/local/bin/python3
+
+FROM python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
 # Debian security fixes land on every build, even before the pinned base image is rebuilt. The system pip is
 # unused (uv installs the app into /app/.venv) and only carries its own outdated copies of urllib3 and msgpack.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git openssh-client tzdata \
@@ -16,8 +24,7 @@ RUN set -e; case "$TARGETARCH" in \
       "https://github.com/meilisearch/meilisearch/releases/download/$MEILI_VERSION/meilisearch-linux-$a"; \
     echo "$sum  /usr/local/bin/meilisearch" | sha256sum -c -; chmod 755 /usr/local/bin/meilisearch
 WORKDIR /app
-COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+COPY --from=build /app/.venv /app/.venv
 COPY CHANGELOG.md ./
 COPY hjernefnutt ./hjernefnutt
 ENV PATH=/app/.venv/bin:$PATH HOME=/tmp \

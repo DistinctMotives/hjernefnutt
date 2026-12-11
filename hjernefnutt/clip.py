@@ -1,12 +1,11 @@
-"""Web clipper: fetch a public web page, convert it to Markdown (markitdown, as for uploaded documents), file it in inbox/."""
-import io
+"""Web clipper: fetch a public web page, convert it to Markdown (convert.py, as for uploaded documents), file it in inbox/."""
 import json
 import ipaddress
 import re
 import socket
 import time
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -79,14 +78,18 @@ def fetch(url: str, max_bytes: int = MAX_BYTES) -> tuple[str, bytes, str]:
 
 def to_note(url: str, body: bytes, ctype: str) -> tuple[str, str]:
     """(title, note text with source frontmatter)."""
-    from markitdown import MarkItDown, StreamInfo
+    from .convert import ConvertError, to_markdown
     mime, _, params = ctype.partition(";")
     charset = (re.search(r"charset=([\w-]+)", params) or [None, None])[1]
-    ext = {"text/html": ".html", "application/pdf": ".pdf", "text/plain": ".txt"}.get(mime.strip().lower())
-    res = MarkItDown().convert_stream(io.BytesIO(body), stream_info=StreamInfo(
-        mimetype=mime.strip() or None, extension=ext, charset=charset, url=url))
-    text = (res.markdown or "").strip()
-    title = " ".join((res.title or "").split()) or urlsplit(url).hostname
+    ext = {"text/html": ".html", "application/xhtml+xml": ".html", "application/pdf": ".pdf", "text/plain": ".txt",
+           "text/markdown": ".md"}.get(mime.strip().lower())
+    if ext is None:  # no or a vague content type: the URL's own extension, else sniff for markup
+        suffix = PurePosixPath(urlsplit(url).path).suffix.lower()
+        ext = suffix if suffix in (".pdf", ".html", ".htm", ".txt", ".md") else ".html" if body.lstrip()[:1] == b"<" else None
+    if ext is None:
+        raise ConvertError(f"can't clip {mime.strip() or 'this kind of page'}: only web pages, PDFs and text")
+    text, title = to_markdown(body, ext, charset)
+    title = " ".join(title.split()) or urlsplit(url).hostname
     if not text.startswith("# "):
         text = f"# {title}\n\n{text}"
     # a plain YAML value only without spaces/control characters ("a: b", " #x" would break the frontmatter); else quoted
