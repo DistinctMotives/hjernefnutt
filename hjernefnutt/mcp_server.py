@@ -183,6 +183,38 @@ def _error_message(e: Exception) -> str:
 _commit: contextvars.ContextVar[str] = contextvars.ContextVar("commit", default="")
 
 
+# Argument names agents often use by mistake (seen in the audit log), mapped to the real ones. Only applied when the
+# real argument is missing, so a correct call never changes. The tool schemas keep showing the real names only.
+_PATH = {"note": "path", "note_path": "path", "file": "path", "filename": "path", "file_path": "path"}
+ALIASES = {
+    "append_note": {**_PATH, "content": "text", "body": "text", "message": "text", "note_text": "text"},
+    "grep_notes": {"query": "text", "pattern": "text", "search": "text", "term": "text", "q": "text"},
+    "search": {"text": "query", "q": "query", "search": "query", "term": "query"},
+    "edit_note": {**_PATH, "old_text": "old", "new_text": "new", "old_string": "old", "new_string": "new",
+                  "find": "old", "replace": "new", "search": "old", "replacement": "new"},
+    "write_note": {**_PATH, "text": "content", "body": "content"},
+    "read_note": dict(_PATH), "update_properties": dict(_PATH), "get_backlinks": dict(_PATH),
+    "related_notes": dict(_PATH), "get_diff": dict(_PATH),
+    "move_note": {**_PATH, "new": "new_path", "to": "new_path", "destination": "new_path", "target": "new_path"},
+    "read_notes": {"path": "paths", "notes": "paths", "files": "paths"},
+}
+
+
+def fix_arguments(name: str, args: dict | None) -> dict | None:
+    """Rename common wrong argument names and coerce simple shapes (lines=40 → "40", paths="a.md" → ["a.md"])."""
+    if not isinstance(args, dict):
+        return args
+    args = dict(args)
+    for wrong, right in ALIASES.get(name, {}).items():
+        if wrong in args and right not in args:
+            args[right] = args.pop(wrong)
+    if name == "read_note" and isinstance(args.get("lines"), int) and not isinstance(args["lines"], bool):
+        args["lines"] = str(args["lines"])
+    if name == "read_notes" and isinstance(args.get("paths"), str):
+        args["paths"] = [x.strip() for x in args["paths"].split(",") if x.strip()]
+    return args
+
+
 def _audited(call_tool, path: Path):
     """One JSONL record per tool call: when, which key, which tool, compact arguments, result size or error, duration.
     Wraps MCPServer.call_tool, the one place every call passes with its context (read tools take no ctx)."""
@@ -191,6 +223,7 @@ def _audited(call_tool, path: Path):
         return v if len(v) <= 200 else v[:200] + "…"
 
     async def run(name, arguments, context=None):
+        arguments = fix_arguments(name, arguments)  # logged under the real names (a wrong one would hide the path)
         when, start, rec = datetime.now(timezone.utc).isoformat(timespec="seconds"), time.monotonic(), {}
         _commit.set("")
         try:
@@ -239,7 +272,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     call, writes = mcp.call_tool, {"write_note", "edit_note", "append_note", "update_properties", "move_note"}
 
     async def committing(name, arguments, context=None):  # each agent write its own commit: git knows who wrote what
-        res = await call(name, arguments, context)
+        res = await call(name, fix_arguments(name, arguments), context)
         if name in writes:
             _commit.set(await asyncio.to_thread(shared.commit_now))  # the audit record (outside this) notes it
         return res

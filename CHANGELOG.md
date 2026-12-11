@@ -2,6 +2,20 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.40 (2026-12-11)
+
+- **Agents' common argument mistakes now work** instead of failing with a ValidationError. The most common was `append_note` without `text` ("text: Field required"), usually because the agent sent `content`. When the real argument is missing, these names are accepted as well:
+  - `append_note`: `content`, `body`, `message` → `text`
+  - `grep_notes`: `query`, `pattern`, `search` → `text`
+  - `edit_note`: `old_text`/`new_text`, `old_string`/`new_string`, `find`/`replace` → `old`/`new`
+  - `write_note`: `text`, `body` → `content`
+  - `search`: `text`, `q` → `query`
+  - `move_note`: `to`, `destination` → `new_path`
+  - note tools: `file`, `note`, `filename` → `path`
+
+  `read_note` also takes `lines` as a number, and `read_notes` takes one path as a string. A correct call never changes, tool descriptions still show only the real names, and the audit log records the corrected names.
+- **The Live feed stands alone:** the pulse button opens just the live feed, and Agent stats is in the cog menu, so the two are no longer tabs of one page.
+
 ## 0.0.39 (2026-12-10)
 
 - **Save to note:** a button at the top of a chat (and in its ⋯ and right-click menus) has the local model distil the chat into a short note: conclusions, decisions, open questions, and links to the notes the answers cited. You edit it, then save it as a new note in the private or mcp inbox, or add it to an existing note. The note this chat cited most is suggested, and "Add to another note…" is a search box that starts with the chat's notes. mcp notes become a proposal. By default the chat is then archived, and a private note links to the transcript ("Full chat: [[chats/…]]"). If the model is down or silent, you can still write the note yourself.

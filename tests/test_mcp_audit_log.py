@@ -174,3 +174,25 @@ def test_live_feed_shows_the_diff_of_each_agent_write(app, client, tmp_path, mon
     assert recs[0]["commit"] != recs[1]["commit"] and "commit" not in recs[2]
     diffs = [client.get("/api/live/diff", params={"commit": r["commit"], "path": "n.md"}).json()["diff"] for r in recs[:2]]
     assert "+two" in diffs[0] and "-two" in diffs[1] and "+TWO" in diffs[1]
+
+
+def test_common_wrong_argument_names_still_work(tmp_path):
+    import pytest
+    v = Vault("x", tmp_path, Client("http://unused"), tmp_path / "f")
+    v.index_text = v.unindex = lambda *a, **k: None
+    log = tmp_path / "audit.jsonl"
+    m = mcp_server.build(v, audit=log)
+    call = lambda name, args: asyncio.run(m.call_tool(name, args))
+    call("write_note", {"file": "n.md", "text": "one\ntwo\n"})  # file → path, text → content
+    asyncio.run(m.call_tool("read_note", {"note": "n.md"}, ctx("scout")))
+    assert json.loads(log.read_text().splitlines()[-1])["args"] == {"path": "n.md"}  # logged under the real name
+    call("append_note", {"path": "n.md", "content": "three"})  # the most common one: content instead of text
+    call("edit_note", {"path": "n.md", "old_text": "two", "new_text": "TWO"})
+    assert v.read("n.md") == "one\nTWO\nthree\n"
+    assert "TWO" in str(call("read_note", {"path": "n.md", "lines": 2}))  # a number for lines
+    assert "three" in str(call("read_notes", {"paths": "n.md"}))  # one path as a string
+    assert "n.md" in str(call("grep_notes", {"query": "three"}))
+    call("append_note", {"path": "n.md", "text": "four", "content": "ignored"})  # the real name wins
+    assert v.read("n.md").endswith("four\n")
+    with pytest.raises(Exception, match="text"):  # nothing usable: still the clear error
+        call("append_note", {"path": "n.md"})
