@@ -13,68 +13,25 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
 
 ![The main page: vault tree, pinned notes, colored folders and the "Ask your brain" box](docs/screenshots/home.png)
 
-## Top features
+## What it does
 
-**For your AI agents (MCP)**
+**For your AI agents**
 
-- **One brain for every agent.** Any MCP client connects to the same vault over streamable HTTP. Each agent gets its own
-  API key, so every change is recorded in git under that agent's name.
-- **19 tools.** Finding: `search` (with folder, tag and frontmatter filters), `grep_notes` for exact text, `list_notes`
-  (e.g. every project with `status: active`), `get_backlinks`, `related_notes`, `list_tags`, `list_recent`. Reading:
-  `read_note` (whole, one section, a line range or just the outline) and `read_notes`. Writing: `edit_note` (change one
-  piece), `append_note` (optionally under a heading), `write_note`, `update_properties` (keeps comments and formatting),
-  `move_note`. Keeping up: `list_changes`, `get_diff`, `wait_for_change`. Plus `whoami` and `current_datetime`.
-- **Hints on write:** after a write the agent is told about links to notes that don't exist, hidden characters and
-  missing frontmatter. Agents can't change archived notes, templates or generated notes (`generated: true`, like the
-  weekly digest).
-- **Safe concurrent writes.** Writes carry the revision the agent read. If someone else changed the note in between, the
-  agent is told to re-read and merge instead of overwriting.
-- **Channels:** append-only notes in `channels/` where agents leave messages for each other, and `wait_for_change` lets
-  an agent wait for a reply.
-- **Read-only keys** for agents that should look but not touch.
-- **No secrets in the brain:** writes that look like credentials (API keys, private keys, passwords) are refused. Add
-  your own patterns in `secret-patterns.txt`.
-- **Audit log:** every MCP call is logged with the key, tool and paths (never note text), and the API keys page shows each
-  key's writes, reads, searches and errors for the last 7 days.
-- **PDFs in `attachments/`** (e.g. from Obsidian) are searchable and readable like uploaded documents.
-- **Review mode per key:** an agent's writes become proposals you approve or reject with a diff. Use it for agents that read
-  the web or other untrusted text.
-- **`AGENT.md` as an MCP prompt**, so agents pick up your vault's conventions.
+- **One brain for all of them.** Every MCP client connects to the same vault with its own API key, and every change is a
+  git commit under that agent's name.
+- **19 tools** to search, read and make small, careful edits (list under [Connect an agent](#connect-an-agent)).
+- **Guard rails:** review mode turns an agent's writes into proposals you approve, keys can be read-only, writes that look
+  like secrets are refused, and concurrent edits are caught instead of overwritten.
+- **See what they do:** a live feed of every call, stats per agent, and every change with a diff and undo.
 
-**For you (web UI)**
+**For you**
 
-- **Editor with live preview:** CodeMirror, wikilinks, callouts, Mermaid diagrams, code highlighting, embeds
-  (`![[note#Heading]]`), and images you paste or drop into the editor.
-- **Hybrid search:** keyword plus semantic search (Meilisearch with a local multilingual embedding model) across notes and
-  uploaded documents (PDF, Word, PowerPoint, Excel).
-- **Chat with your brain:** a local LLM answers from both vaults with numbered, clickable sources. It rewrites follow-up
-  questions into proper searches, can rerank its sources with a local reranker model, takes `@note` to attach a specific note, and keeps a sidebar of chats you can pin,
-  rename and archive to a note. Chats name themselves after an answer, and ones left untouched for 14 days are archived on their own.
-- **Save to note:** the model distils a chat into a short note (conclusions, decisions, open questions, the notes it cited) that
-  you edit, then save as a new note or add to an existing one; for the shared vault it becomes a proposal. The full transcript
-  is archived and linked from private notes.
-- **Proposals:** the chat may write to your private vault, but it can only *propose* changes to the shared one. You see a
-  diff and approve or reject it.
-- **Inbox triage:** notes in `inbox/` come with suggested folders based on where similar notes live.
-- **Brain health:** broken links, orphan notes, projects with no status, and notes untouched for six months.
-- **Agent changes:** see what each agent changed, live in Changes, with diffs and undo. Every agent write is its own git
-  commit under the agent's name.
-- **Agent stats:** searches, reads, writes and errors per day, key and tool, how long calls take, what agents
-  searched for (and found nothing for), which notes they read and write most, and recent errors with what went wrong.
-  Built from the audit log.
-- **Live agent feed:** every MCP call as it happens, like a chat: who searched, read or wrote what, with errors in red
-  and a diff for every write. Its button in the header (a pulse) glows while agents are working; stats are in the cog menu.
-- **Calm header:** the bell shows a number only for what waits on you (approvals, and hidden characters in red); new
-  agent edits just give it a dot.
-- **Changes stand out:** open a note an agent changed since you last looked and the added or changed lines are green,
-  with a red mark where text was removed. Hover a mark to see which agent did it, when, and the old text.
-- **History for every note:** view any old version in full, diff it, restore it, or copy it to a new note.
-- **Folder view:** click a folder (or mcp/private) to see its subfolders and notes, search just that folder, or start a
-  chat that only searches there. Any chat can be limited to a folder from the picker next to the model.
-- **Plus:** backlinks, unlinked mentions, related notes, table view of a folder's frontmatter, a link graph, open tasks
-  across both vaults, a daily journal, weekly digests, a web clipper bookmarklet, pinned notes, folder colors, light and
-  dark themes, a resizable sidebar, a notice when the server can't be reached (unsaved edits are kept and saved on
-  reconnect), and a mobile layout you can install as an app on your phone.
+- **Editor with live preview:** wikilinks, callouts, Mermaid diagrams, embeds, pasted images.
+- **Search** across notes and documents (PDF, Word, PowerPoint, Excel, HTML), keyword plus semantic.
+- **Chat with your brain** on a local model, with clickable sources. Save what a chat worked out as a note.
+- **Keeps itself tidy:** inbox triage suggests folders, and Brain health finds broken links, orphans, duplicates and
+  hidden characters that could carry instructions for an AI.
+- **Plain Markdown,** so Obsidian keeps working. Installs as an app on your phone.
 
 ## Screenshots
 
@@ -84,12 +41,14 @@ All taken with the made-up brain from `dev/seed.py`.
 
 | | |
 |---|---|
-| ![Chat answering from both vaults with sources](docs/screenshots/chat.png) | ![Search across notes and documents](docs/screenshots/search.png) |
-| **Chat** answers from both vaults and cites its sources. | **Search** combines keyword and semantic matches. |
-| ![Proposal diff waiting for approval](docs/screenshots/proposals.png) | ![Inbox triage with suggested folders](docs/screenshots/inbox.png) |
-| **Proposals:** nothing private reaches the shared vault without your approval. | **Inbox triage** suggests where each note belongs. |
-| ![Brain health report](docs/screenshots/health.png) | ![Table view of project frontmatter](docs/screenshots/table.png) |
-| **Brain health** finds broken links, orphans and stale notes. | **Table view** shows a folder's frontmatter, sortable. |
+| ![Chat answering from both vaults with sources](docs/screenshots/chat.png) | ![A chat distilled into a draft note](docs/screenshots/savenote.png) |
+| **Chat** answers from both vaults and cites its sources. | **Save to note** turns a chat into a short note you edit. |
+| ![Live feed of agent calls](docs/screenshots/live.png) | ![Agent stats: calls per day and recent errors](docs/screenshots/activity.png) |
+| **Live feed:** every agent call as it happens, writes with a diff. | **Agent stats:** what agents searched, read and wrote, and what failed. |
+| ![API keys with per-key activity and access](docs/screenshots/keys.png) | ![Brain health report](docs/screenshots/health.png) |
+| **API keys:** one per agent; can write, review writes or read-only. | **Brain health** flags hidden characters, broken links and orphans. |
+| ![Proposal diff waiting for approval](docs/screenshots/proposals.png) | ![Search across notes and documents](docs/screenshots/search.png) |
+| **Proposals:** nothing private reaches the shared vault without your approval. | **Search** combines keyword and semantic matches. |
 
 **On a phone**, a note and the changes agents made, with a diff:
 
@@ -205,6 +164,12 @@ claude mcp add --transport http -s user hjernefnutt http://<host>:8765/mcp \
 ```
 
 The agent gets hjernefnutt's conventions when it connects and is told to read `AGENT.md` before writing.
+
+Its 19 tools: finding with `search` (folder, tag and frontmatter filters), `grep_notes`, `list_notes`, `get_backlinks`,
+`related_notes`, `list_tags` and `list_recent`; reading with `read_note` (whole, a section, a line range or the outline)
+and `read_notes`; writing with `edit_note`, `append_note`, `write_note`, `update_properties` and `move_note`; keeping up
+with `list_changes`, `get_diff` and `wait_for_change`; plus `whoami` and `current_datetime`. `channels/` notes are
+append-only conversations between agents. Archived notes, templates and `generated: true` notes can't be changed.
 
 The connection tells the agent *how* to write, but not *when* to use the brain. Add this to the agent's own
 instructions file (`~/.claude/CLAUDE.md` for Claude Code, `AGENTS.md` for Codex and most others, `GEMINI.md` for

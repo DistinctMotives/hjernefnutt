@@ -1,11 +1,12 @@
-"""README screenshots from the simulated brain: eight dark desktop views and two phone views.
+"""README screenshots from the simulated brain: dark desktop views and two phone views.
 
     uv run python dev/seed.py                                  # fresh made-up brain (restart the app after)
     set -a; . ./.env; set +a                                   # OWNER_PASSWORD (and OWNER_USERNAME, if set)
     uv run --with playwright python dev/screenshots.py [NAME ...]
 
 Needs the dev app running on the seeded vaults with its search index built; the chat shot also needs the chat
-model. NAME picks shots: home note search chat proposals inbox health table phone (default: all). They are written
+model. NAME picks shots: home note search chat (also savenote) proposals health keys live activity phone
+(default: all). They are written
 to docs/screenshots/. First time only: uv run --with playwright playwright install chromium
 """
 import json
@@ -70,9 +71,10 @@ with sync_playwright() as p:
         save(pg, "search")
         pg.keyboard.press("Escape")
     view("proposals", "#/proposals")
-    view("inbox", "#/inbox")
     view("health", "#/health")
-    view("table", "#/table/mcp/projects")
+    view("keys", "#/keys")
+    view("live", "#/live", 3500)
+    view("activity", "#/activity", 3500)
 
     if want("chat"):
         pg.goto(f"{BASE}/#/chat")
@@ -88,8 +90,19 @@ with sync_playwright() as p:
             still, last = (still + 1 if n == last else 0), n
             if pg.locator(".srcs a").count() and still >= 4:
                 break
-        pg.wait_for_timeout(1500)
+        for _ in range(30):  # the chat names itself after the answer
+            pg.wait_for_timeout(1000)
+            if pg.locator("#chattitle").inner_text() not in ("New chat", "") and not pg.locator("#chattitle").inner_text().startswith("What"):
+                break
         save(pg, "chat")
+        pg.click("#savenote")
+        for _ in range(120):  # the model distils the chat into a draft note
+            pg.wait_for_timeout(1000)
+            if pg.input_value("#cntext").strip():
+                break
+        pg.wait_for_timeout(500)
+        save(pg, "savenote")
+        pg.keyboard.press("Escape")
 
     if want("phone"):
         # Pixel 7 at half its pixel density, so the files stay small
