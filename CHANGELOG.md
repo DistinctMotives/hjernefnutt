@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.42 (2026-12-11)
+
+No changes to the app itself; nothing to do when updating.
+
+- **Shorter README:** the feature list is down to nine one-line points, and the list of MCP tools moved to "Connect an agent".
+- **New screenshots** of the current UI, adding the live feed, agent stats, the API keys page and Save to note.
+- **Development:** `dev/seed.py` also creates three agent keys (one in review mode), two weeks of made-up agent activity for the live feed and stats, and a note with hidden characters for Brain health. `dev/screenshots.py` takes the new views.
+
 ## 0.0.41 (2026-12-11)
 
 - **A smaller image: about 970 MB → 700 MB unpacked, roughly 100 MB less to download.**
