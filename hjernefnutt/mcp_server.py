@@ -15,7 +15,7 @@ from typing import Literal
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 
 from . import reminders
 from .vault import (ARCHIVE, CHANNELS, EXCLUDE, GUIDE, INBOX, JOURNAL, LAYOUT, TEMPLATES, WEEKLY, ConflictError, PathError, Vault, folders,
@@ -68,13 +68,20 @@ def _no_channel(path: str):
 def _request(ctx: Context):
     try:
         return ctx.request_context.request
-    except ValueError:  # the SDK's "outside of a request"
+    except (ValueError, AttributeError):  # the SDK's "outside of a request", or no context at all (in-process calls)
         return None
 
 
 def _key_name(ctx) -> str:
     key = getattr(getattr(_request(ctx), "state", None), "key", None)
     return {None: "agent", "MCP_TOKEN": "mcp-token"}.get(key, key)
+
+
+def _mine(notes: list[dict], name: str) -> list[dict]:
+    """Vault.tasks() cut down to the task lines that mention @name (a space in the name may be written as -); a note's
+    own due:/review: belongs to no one in particular."""
+    me = re.compile(r"(?<![\w@])@" + re.escape(name).replace(r"\ ", "[ -]") + r"(?![\w-])", re.I)
+    return [{**t, "due": None, "review": None, "items": [i for i in t["items"] if me.search(i["text"])]} for t in notes]
 
 
 def _who(ctx: Context, require_key: bool = False) -> tuple[str, bool]:
@@ -319,7 +326,7 @@ def _audited(call_tool, path: Path):
 
 
 def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, patterns=(), audit: Path | None = None,
-          guide_review=lambda: False, conflicts=lambda: []) -> MCPServer:
+          guide_review=lambda: False, conflicts=lambda: [], task_reminder=lambda: False) -> MCPServer:
     """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank).
     require_key: every write must come through the HTTP auth middleware (the app sets it; in-process tests don't).
     propose(path, content, reason, by, kind, base) -> id: where writes from a key in review mode go (the owner's
@@ -351,6 +358,35 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             _commit.set(await asyncio.to_thread(shared.commit_now))  # the audit record (outside this) notes it
         return res
     mcp.call_tool = committing
+
+    reminded, checked = {}, {}  # key -> day it was reminded / when it was last found to have nothing due
+
+    def due_line(who: str) -> str:
+        """Once a day per key: how many of its tasks are overdue or due today. Counts only: task text can come from
+        other agents, and pushing it into every agent's context unasked would be an easy way to plant instructions."""
+        today = datetime.now().date().isoformat()
+        if reminded.get(who) == today or time.monotonic() - checked.get(who, -1e9) < 600:
+            return ""
+        dates = [i["due"] for t in _mine(shared.tasks(), who) for i in t["items"] if i["due"] and i["due"] <= today]
+        if not dates:
+            checked[who] = time.monotonic()
+            return ""
+        reminded[who] = today
+        late, now = sum(d < today for d in dates), sum(d == today for d in dates)
+        parts = [f"{late} overdue"] * bool(late) + [f"{now} due today"] * bool(now)
+        return (f"Reminder (once a day): of the tasks addressed to you, {' and '.join(parts)}. "
+                "Call list_tasks to see them.")
+
+    async def reminding(name, arguments, context=None):
+        res = await committing(name, arguments, context)
+        who = _key_name(context)
+        if name == "list_tasks":  # it has seen them
+            reminded[who] = datetime.now().date().isoformat()
+        elif task_reminder() and not getattr(res, "isError", False):
+            if line := await asyncio.to_thread(due_line, who):
+                res.content.append(TextContent(type="text", text=line))
+        return res
+    mcp.call_tool = reminding
     if audit:  # outermost, so its record can name the commit the write made
         mcp.call_tool = _audited(mcp.call_tool, audit)
     ro = ToolAnnotations(readOnlyHint=True)
@@ -667,10 +703,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         agent's key name). Each {total, items}, at most `limit` items; today is the server's date."""
         today, cap = datetime.now().date().isoformat(), max(1, min(limit, 200))
         notes = shared.tasks()
-        if mine:  # a note's own due:/review: belongs to no one in particular
-            me = re.compile(r"(?<![\w@])@" + re.escape(_key_name(ctx)).replace(r"\ ", "[ -]") + r"(?![\w-])", re.I)
-            notes = [{**t, "due": None, "review": None, "items": [i for i in t["items"] if me.search(i["text"])]}
-                     for t in notes]
+        if mine:
+            notes = _mine(notes, _key_name(ctx))
         dated = sorted(reminders.dated_in("mcp", notes), key=lambda x: (x["date"], x["path"], x["line"]))
         dated = [{k: x[k] for k in ("path", "line", "text", "date", "kind")} | {"overdue": x["date"] < today}
                  for x in dated]

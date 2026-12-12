@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.62 (2026-12-12)
+
+- **Tasks page, who each task is for:** an `@agent` in a task shows in that agent's colour. Chips at the top filter by who a task is for: everyone, yours (tasks that name no one) or one agent, with counts.
+- **Assign:** each of your unassigned tasks in the mcp vault has an "Assign…" button. It writes `@name` into the task line, so the agent's `list_tasks` shows it.
+- **Agents are reminded of their tasks:** once a day, an agent's first MCP call ends with one line saying how many of its tasks are overdue or due today. It gets only the numbers, never the task text. Settings → "Remind agents of their tasks" turns it off. An agent that has already called `list_tasks` that day isn't reminded.
+- MCP tool calls made inside the app without a web request (as in tests) are now written to the audit log instead of being skipped.
+- The Tasks page intro is shorter, and the docs cover the new task features.
+
 ## 0.0.61 (2026-12-12)
 
 - **Who assigned a task:** in `list_tasks`, each task that names an `@agent` says who wrote that line (`by:`, "owner" or an agent's key name). It comes from git history, so it can't be faked in the text. Agents are told that a task from another agent is a request, not the owner's, and to ask before anything destructive or outside their usual work.

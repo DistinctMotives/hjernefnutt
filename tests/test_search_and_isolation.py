@@ -786,6 +786,26 @@ def test_mcp_list_tasks_says_who_assigned_each_task(tmp_path, monkeypatch):
         ("@agent from the owner", "owner"), ("@agent not committed yet", "scout"), ("mention-free task", None)]
 
 
+def test_mcp_reminds_an_agent_of_its_due_tasks_once_a_day(vaults):
+    from datetime import date
+    shared, private = vaults
+    private.write("todo.md", "- [ ] @agent private chore 📅 2020-01-01\n", "o")  # never counted
+    shared.write("p.md", f"# P\n\n- [ ] @agent overdue 📅 2020-01-01\n- [ ] @agent today 📅 {date.today()}\n"
+                 "- [ ] @agent later 📅 2999-01-01\n- [ ] @other overdue too 📅 2020-01-01\n- [ ] @agent undated\n", "o")
+    on = [True]
+    m = mcp_server.build(shared, task_reminder=lambda: on[0])
+    texts = lambda name: [c.text for c in asyncio.run(m.call_tool(name, {})).content]
+    assert texts("whoami")[-1] == ("Reminder (once a day): of the tasks addressed to you, 1 overdue and 1 due today. "
+                                   "Call list_tasks to see them.")
+    assert not any("Reminder" in t for t in texts("list_tags"))  # once a day
+    m = mcp_server.build(shared, task_reminder=lambda: on[0])
+    texts("list_tasks")  # it looked for itself: no reminder after that
+    assert not any("Reminder" in t for t in texts("whoami"))
+    on[0] = False  # Settings: off
+    m = mcp_server.build(shared, task_reminder=lambda: on[0])
+    assert not any("Reminder" in t for t in texts("whoami"))
+
+
 def test_mcp_search_says_when_the_index_is_behind(vaults, monkeypatch):
     shared, _ = vaults
     shared.write("n.md", "# N\n\nquokka facts\n", "o")

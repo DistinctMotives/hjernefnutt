@@ -333,6 +333,10 @@
   .tgrp { margin:0 0 16px; cursor:pointer; } .tgrp .tnote { font-weight:600; } .tgrp .tnote .dir { color:var(--mut); font-weight:400; }
   .titem { padding:3px 8px 3px 22px; border-radius:5px; text-indent:-14px; } .titem:hover { background:var(--sel); } .titem input { margin:0 6px 0 0; vertical-align:-2px; accent-color:var(--c-green); cursor:pointer; } .titem.done .tx { text-decoration:line-through; color:var(--mut); }
   .titem .sec { color:var(--mut); font-size:12px; margin-left:6px; }
+  .titem .tmention, .drow .tmention { font-size:12px; padding:0 4px; border-color:transparent; }  /* a tint, not a pill: it sits inside a sentence */
+  .titem .tassign { margin-left:8px; padding:1px 9px; font-size:12px; font-weight:500; text-indent:0; opacity:0; }
+  .titem:hover .tassign, .titem .tassign:focus-visible { opacity:1; } @media (hover:none) { .titem .tassign { opacity:1; } }
+  .tchips { margin:2px 0 20px; } .tchips .btn[style] { color:var(--ac); } .tchips .btn .n { opacity:.7; margin-left:2px; }
   /* due dates: overdue in red, today in amber, later quiet */
   .due { display:inline-block; font-size:12px; font-weight:600; padding:0 7px; border-radius:9px; line-height:19px; margin-right:8px; color:var(--mut); background:var(--hover); white-space:nowrap; text-indent:0; }
   .due.late { color:var(--bad); background:color-mix(in srgb, var(--bad) 16%, transparent); } .due.now { color:var(--warn); background:color-mix(in srgb, var(--warn) 16%, transparent); }
@@ -695,6 +699,8 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
     <select class="txt" id="set-remind" aria-label="Morning summary"></select></div>
   <div class="setrow"><div><b>Approve changes to the agent guide</b><div class="mut">Every agent follows <span id="set-guide-name"></span>, so an agent's change to it becomes a proposal you approve. Off: agents with a write key change it directly.</div></div>
     <input type="checkbox" id="set-guide" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Approve changes to the agent guide"></div>
+  <div class="setrow"><div><b>Remind agents of their tasks</b><div class="mut">Once a day, an agent's first call says how many of its tasks are overdue or due today. It gets only the numbers, never the task text.</div></div>
+    <input type="checkbox" id="set-agentrem" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Remind agents of their tasks"></div>
   <h3 class="setgrp">Account</h3>
   <div class="setrow" style="display:block"><div style="display:flex;align-items:center;gap:12px"><div><b>Password</b>
       <div class="mut">For signing in to this web UI. Changing it signs out every other browser.</div></div>
@@ -1811,6 +1817,7 @@ function openSettings() {
   $('#set-homeask').checked = settings.homeAsk !== false;
   $('#set-taskcount').checked = !!settings.taskCount;
   $('#set-jmonths').checked = settings.journalMonths !== false;
+  $('#set-agentrem').checked = settings.agentReminders !== false;
   $('#set-guide').checked = settings.guideReview !== false; $('#set-guide-name').textContent = DIR.guide;
   const opt = (side, p) => `<option value="${side}:${esc(p)}" ${settings.start === side + ':' + p ? 'selected' : ''}>${esc(side)}/${esc(p)}</option>`;
   $('#set-start').innerHTML = `<option value="">Brain (home screen)</option>` + SIDES.map(side =>
@@ -1944,6 +1951,7 @@ $('#set-remind').value = remindSetting();
 if (!DIR.notify) { $('#set-remind').disabled = true; $('#set-remind-note').textContent = 'Needs NOTIFY_URL (an ntfy topic or other webhook) in the container settings.'; }
 $('#set-remind').onchange = () => { settings.remind = $('#set-remind').value; store.settings = JSON.stringify(settings); };
 $('#set-guide').onchange = () => { settings.guideReview = $('#set-guide').checked; store.settings = JSON.stringify(settings); };
+$('#set-agentrem').onchange = () => { settings.agentReminders = $('#set-agentrem').checked; store.settings = JSON.stringify(settings); };
 $('#set-jmonths').onchange = () => { settings.journalMonths = $('#set-jmonths').checked; store.settings = JSON.stringify(settings); loadTree(paths); };
 $('#set-taskcount').onchange = () => { settings.taskCount = $('#set-taskcount').checked; store.settings = JSON.stringify(settings); refreshCounts().catch(() => {}); };
 $('#set-homeask').onchange = () => { settings.homeAsk = $('#set-homeask').checked; store.settings = JSON.stringify(settings); $('#homeask').hidden = !settings.homeAsk; };
@@ -2090,40 +2098,80 @@ document.addEventListener('click', async e => { const b = e.target.closest('.dco
   catch (err) { toast(err.status === 409 ? 'That line changed in the note; showing it fresh.' : 'Could not move it: ' + err.message, 'bad'); }
   (b.dataset.dl === 'inbox' ? loadInbox : loadTasks)(); refreshCounts().catch(() => {}); }, true);
 const dueNow = r => r.items.filter(x => x.date <= r.today);  // overdue, due today, or up for review
+// Tasks addressed to an agent name it as @name (a space in a key's name written as -). The page colours each mention like
+// the agent's name elsewhere, filters by who a task is for, and lets the owner hand an unassigned task to an agent.
+const MENTION = /(?<![\w@])@([\w.-]*\w)/g;
+const slugOf = name => name.replace(/ /g, '-').toLowerCase();
+let tasksData = null, taskWho = '';  // taskWho: '' everyone, '-' no one named (yours), else an agent's slug
+const mentionsOf = (text, keys) => [...new Set([...(text || '').matchAll(MENTION)].map(m => keys.get(m[1].toLowerCase()) ?? m[1]))];
+const showMentions = (html, keys) => ('>' + html).replace(/>[^<]*/g, seg => seg.replace(MENTION, (m, n) => {  // text between tags only
+  const who = keys.get(n.toLowerCase()) ?? n; return `<span class="badge tmention" style="--ac:${agentColor(who)}">@${n}</span>`; })).slice(1);
 async function loadTasks() {
-  const [r, du] = await Promise.all([api('/api/tasks'), api('/api/due')]);
+  const [r, du, ks] = await Promise.all([api('/api/tasks'), api('/api/due'), api('/api/keys').catch(() => [])]);
   $('#dcount').textContent = dueNow(du).length || '';
-  taskRows = r.flatMap(t => t.items.map(i => ({...i, side: t.side, path: t.path, done: false})));
-  const n = taskRows.length; let k = 0;
-  const md = (x, side) => clean(marked.parseInline(linkify(x, side)));
+  const keys = new Map(ks.map(k => [slugOf(k.name), k.name]));
+  taskRows = r.flatMap(t => t.items.map(i => ({...i, side: t.side, path: t.path, done: false, who: mentionsOf(i.text, keys)})));
+  tasksData = {r, du, keys, agents: ks.map(k => k.name).sort()};
+  renderTasks();
+}
+function renderTasks() {
+  const {r, du, keys, agents} = tasksData, n = taskRows.length;
+  const counts = new Map(); for (const t of taskRows) for (const w of t.who.length ? t.who : ['-']) counts.set(w, (counts.get(w) || 0) + 1);
+  const named = [...counts.keys()].filter(w => w !== '-').sort((a, b) => a.localeCompare(b));
+  if (taskWho && !counts.has(taskWho === '-' ? '-' : named.find(w => slugOf(w) === taskWho))) taskWho = '';
+  const shows = who => !taskWho || (taskWho === '-' ? !who.length : who.some(w => slugOf(w) === taskWho));
+  const chip = (v, label, c, color) => `<button class="btn" data-who="${esc(v)}" aria-pressed="${v === taskWho}"${color ? ` style="--ac:${agentColor(color)}"` : ''}>${label} <span class="n">${c}</span></button>`;
+  const chips = named.length ? `<div class="achips tchips" role="group" aria-label="Filter by who the task is for">${chip('', 'All', n)}${chip('-', 'Yours', counts.get('-') || 0)}${named.map(w => chip(slugOf(w), '@' + esc(w), counts.get(w), w)).join('')}</div>` : '';
+  const md = (x, side) => showMentions(clean(marked.parseInline(linkify(x, side))), keys);
+  const dated = du.items.filter(x => shows(x.kind === 'task' ? mentionsOf(x.text, keys) : []));
+  const assign = t => t.side !== 'mcp' || t.who.length || !agents.length ? '' : `<button class="btn tassign" aria-haspopup="menu" title="Give this task to an agent: writes @name into the line">Assign…</button>`;
+  let k = 0;
+  const groups = r.map(t => { const rows = t.items.map(() => taskRows[k++]).filter(x => shows(x.who));
+    if (!rows.length) return ''; const [dir, name] = split(t.path);
+    return `<div class="tgrp" data-side="${t.side}" data-path="${esc(t.path)}"><div class="tnote">${t.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name.replace(/\.md$/, ''))}</div>
+        ${rows.map(i => `<div class="titem${i.done ? ' done' : ''}"><input type="checkbox" data-t="${taskRows.indexOf(i)}" aria-label="Done" title="Mark done (writes [x] into the note)"${i.done ? ' checked' : ''}><span class="tx">${md(i.text, t.side)}</span>${i.due ? dueTag({kind: 'task', date: i.due}, du.today) : ''}${i.section ? `<span class="sec">${esc(i.section)}</span>` : ''}${assign(i)}</div>`).join('')}</div>`; }).join('');
   $('#v-tasks').innerHTML = `<div class="page"><h1>Tasks</h1>
-    <div class="sub">${n} open item${n === 1 ? '' : 's'} in ${r.length} note${r.length === 1 ? '' : 's'} · unchecked boxes, plus bullets under "Open items" / "TODO" / "Next steps" headings · archive and channels left out. Give an item a date with <code>📅 YYYY-MM-DD</code>, or a note <code>due:</code> or <code>review:</code> in its properties.</div>
-    ${du.items.length ? `<div class="glabel">Dated</div><div class="dlist">${dueRows(du.items, du.today, 'tasks')}</div><div class="glabel">By note</div>` : ''}
-    ${r.filter(t => t.items.length).map(t => { const [dir, name] = split(t.path);
-      return `<div class="tgrp" data-side="${t.side}" data-path="${esc(t.path)}"><div class="tnote">${t.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name.replace(/\.md$/, ''))}</div>
-        ${t.items.map(i => `<div class="titem"><input type="checkbox" data-t="${k++}" aria-label="Done" title="Mark done (writes [x] into the note)"><span class="tx">${md(i.text, t.side)}</span>${i.due ? dueTag({kind: 'task', date: i.due}, du.today) : ''}${i.section ? `<span class="sec">${esc(i.section)}</span>` : ''}</div>`).join('')}</div>`; }).join('')
-    || '<p class="note-msg">Nothing open.</p>'}</div>`;
+    <div class="sub">${n} open item${n === 1 ? '' : 's'} in ${r.length} note${r.length === 1 ? '' : 's'}: unchecked boxes, and bullets under "Open items", "TODO" or "Next steps" (archive and channels left out). End a task with <code>📅 YYYY-MM-DD</code> to date it, or write <code>@name</code> in it to give it to an agent; a whole note can have <code>due:</code> or <code>review:</code>.</div>
+    ${chips}
+    ${dated.length ? `<div class="glabel">Dated</div><div class="dlist">${showMentions(dueRows(dated, du.today, 'tasks'), keys)}</div><div class="glabel">By note</div>` : ''}
+    ${groups || `<p class="note-msg">${taskWho ? 'Nothing open for this filter.' : 'Nothing open.'}</p>`}</div>`;
 }
 // Ticking writes "[x]" into the note's line ("- foo" under Open items becomes "- [x] foo"); unticking puts the line back.
 const tickLine = t => t.checkbox ? t.raw.replace('[ ]', '[x]') : t.raw.replace(/^(\s*[-*+] )/, '$1[x] ');
+// Replace one task line in its note, found by its exact text (at its line number, else anywhere): false if it changed.
+async function setTaskLine(t, from, to) {
+  const n = await api(`/api/note/${t.side}/${enc(t.path)}`), lines = n.content.split('\n');
+  const same = l => l?.replace(/\r$/, '') === from;  // CRLF notes keep their \r
+  const i = same(lines[t.line - 1]) ? t.line - 1 : lines.findIndex(same);
+  if (i < 0) return false;
+  lines[i] = to + (lines[i].endsWith('\r') ? '\r' : ''); t.line = i + 1;
+  await api(`/api/note/${t.side}/${enc(t.path)}`, json('PUT', {content: lines.join('\n'), base_revision: n.revision}));
+  return true;
+}
+const taskFailed = e => { toast(e.status === 409 ? 'The note was just edited elsewhere; reloading the list.' : 'Could not update: ' + e.message, 'bad'); if (e.status === 409) loadTasks(); };
 async function tickTask(box) {
   const t = taskRows[box.dataset.t], from = t.done ? tickLine(t) : t.raw, to = t.done ? t.raw : tickLine(t);
   box.disabled = true;
   try {
-    const n = await api(`/api/note/${t.side}/${enc(t.path)}`), lines = n.content.split('\n');
-    const same = l => l?.replace(/\r$/, '') === from;  // CRLF notes keep their \r
-    const i = same(lines[t.line - 1]) ? t.line - 1 : lines.findIndex(same);
-    if (i < 0) { toast('That line changed in the note; reloading the list.', 'bad'); return loadTasks(); }
-    lines[i] = to + (lines[i].endsWith('\r') ? '\r' : ''); t.line = i + 1;
-    await api(`/api/note/${t.side}/${enc(t.path)}`, json('PUT', {content: lines.join('\n'), base_revision: n.revision}));
+    if (!await setTaskLine(t, from, to)) { toast('That line changed in the note; reloading the list.', 'bad'); return loadTasks(); }
     t.done = !t.done; box.closest('.titem').classList.toggle('done', t.done);
-  } catch (e) {
-    toast(e.status === 409 ? 'The note was just edited elsewhere; reloading the list.' : 'Could not update: ' + e.message, 'bad');
-    if (e.status === 409) loadTasks();
-  } finally { box.checked = t.done; box.disabled = false; }
+  } catch (e) { taskFailed(e); } finally { box.checked = t.done; box.disabled = false; }
+}
+async function assignTask(t, name, btn) {
+  btn.disabled = true;
+  try {
+    const to = t.raw.replace(/^(\s*[-*+] (?:\[ \] )?)/, `$1@${name.replace(/ /g, '-')} `);
+    if (!await setTaskLine(t, t.raw, to)) { toast('That line changed in the note; reloading the list.', 'bad'); return loadTasks(); }
+    toast(`Assigned to ${name}`); loadTasks();
+  } catch (e) { taskFailed(e); btn.disabled = false; }
 }
 $('#v-tasks').onclick = e => {
   if (e.target.matches('input[data-t]')) return tickTask(e.target);
+  const c = e.target.closest('.tchips [data-who]'); if (c) { taskWho = c.dataset.who; return renderTasks(); }
+  const a = e.target.closest('.tassign');
+  if (a) { const t = taskRows[a.closest('.titem').querySelector('input[data-t]').dataset.t], r = a.getBoundingClientRect();
+    return menu({preventDefault() {}, clientX: r.left, clientY: r.bottom + 4, target: a}, 'Assign to',
+      tasksData.agents.map(name => ({label: name, dot: agentColor(name), run: () => assignTask(t, name, a)}))); }
   if (e.target.closest('a.wl')) return;  // links inside an item open their own note
   const g = e.target.closest('.tgrp, .drow'); if (g) openNote(g.dataset.side, g.dataset.path);
 };

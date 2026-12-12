@@ -14,9 +14,9 @@ lists notes nobody has checked in a while, and notes agents read often but never
 they update the project's note after real work and add a line to the day's journal. The weekly digest sums up the week,
 and Changes shows every edit with a diff.
 
-**Handing work between agents.** One agent finds a problem it can't fix and leaves a task for the one that can:
-`- [ ] @ops check the backup job 📅 2027-01-15`. The other agent sees it at its next session start. For something to
-settle now, two agents can talk it through in a channel.
+**Handing work between agents.** One agent finds a problem it can't fix and leaves a task for the one that can: `- [ ]
+@ops check the backup job 📅 2027-01-15`. The other agent sees it at its next session start, and once the date has come,
+its first call each day reminds it. For something to settle now, two agents can talk it through in a channel.
 
 **Deadlines and reminders.** Put a date on any task (`📅 YYYY-MM-DD`), or give a note `due:` or `review:`. Every
 morning you get one message (through ntfy or anything that takes a POST) with what's overdue, due today or up for
@@ -75,6 +75,9 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
 - **Agent stats:** 14 days of calls per key and tool, typical and slowest call times, recent errors, and searches that
   found nothing.
 - **Changes:** everything agents changed, by day, filterable by agent, with a diff and undo for each edit.
+- **Task reminders:** once a day, an agent's first call says how many of the tasks addressed to it are overdue or due
+  today. Only the numbers reach the agent, never the task text; turn it off in Settings → "Remind agents of their
+  tasks".
 - **Proposals:** writes waiting for your approval, from review-mode keys, from the chat and from any agent changing
   `AGENT.md`. They're listed at the top of the Inbox.
 
@@ -82,7 +85,9 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
 
 - **Inbox:** notes waiting to be filed, with a suggested folder for each, plus anything due and anything waiting for
   approval.
-- **Tasks:** every open task in both vaults, dated ones first, with Push 1 week and Copy for an agent.
+- **Tasks:** every open task in both vaults, dated ones first, with Push 1 week and Copy for an agent. Tasks for an
+  agent show its name in its colour; chips filter by who a task is for (yours, or one agent's), and Assign hands one of
+  your tasks in the mcp vault to an agent by writing `@name` into it.
 - **Brain health:** hidden characters; broken links; orphans; projects without a status; stale, thin and duplicate
   notes; notes not verified recently; notes agents read often but never update. With a local model, a scan also finds
   notes that could be combined and notes that disagree, and Fix it rewrites the wrong one after you choose.

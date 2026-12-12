@@ -95,6 +95,8 @@ def test_each_agent_write_is_its_own_commit(tmp_path, monkeypatch):
 
 def test_activity_counts_from_the_audit_log(app, client):  # noqa: F811
     from datetime import datetime, timezone
+    for p in (app.AUDIT, app.AUDIT.with_name(app.AUDIT.name + ".1")):  # only this test's records: other tests call the app's MCP
+        p.unlink(missing_ok=True)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for rec in ({"tool": "search", "args": {"query": "vpn"}, "results": 0, "ms": 40},
                 {"tool": "search", "args": {"query": "vpn"}, "results": 2, "ms": 60},
