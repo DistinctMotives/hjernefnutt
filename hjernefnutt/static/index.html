@@ -679,6 +679,8 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
   <h3 class="setgrp">For the whole brain</h3>
   <div class="setrow"><div><b>Weekly digest</b><div class="mut">A note per week in the mcp vault with new and changed notes and tasks.</div></div>
     <select class="txt" id="set-digest" aria-label="Weekly digest"><option value="auto">Automatic</option><option value="manual">Only when I ask</option><option value="off">Off</option></select></div>
+  <div class="setrow"><div><b>Morning summary</b><div class="mut" id="set-remind-note">One notification a day with what's overdue, due today or up for review (tasks with 📅 dates, notes with due: or review:).</div></div>
+    <select class="txt" id="set-remind" aria-label="Morning summary"></select></div>
   <div class="setrow"><div><b>Approve changes to the agent guide</b><div class="mut">Every agent follows <span id="set-guide-name"></span>, so an agent's change to it becomes a proposal you approve. Off: agents with a write key change it directly.</div></div>
     <input type="checkbox" id="set-guide" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Approve changes to the agent guide"></div>
   <h3 class="setgrp">Account</h3>
@@ -1905,6 +1907,12 @@ const digestMode = () => ['auto', 'manual', 'off'].includes(settings.digest) ? s
 $('#set-digest').value = digestMode();
 $('#set-digest').onchange = () => { settings.digest = $('#set-digest').value; store.settings = JSON.stringify(settings);
   if (view === 'changes') loadChanges(); };
+// morning summary: off or the hour it's sent (local time on the server); needs NOTIFY_URL, so without it the row only explains
+const remindSetting = () => settings.remind === 'off' || /^\d+$/.test(settings.remind ?? '') ? settings.remind : DIR.remind_default ?? '8';
+$('#set-remind').innerHTML = '<option value="off">Off</option>' + [...Array(24).keys()].map(h => `<option value="${h}">At ${String(h).padStart(2, '0')}:00</option>`).join('');
+$('#set-remind').value = remindSetting();
+if (!DIR.notify) { $('#set-remind').disabled = true; $('#set-remind-note').textContent = 'Needs NOTIFY_URL (an ntfy topic or other webhook) in the container settings.'; }
+$('#set-remind').onchange = () => { settings.remind = $('#set-remind').value; store.settings = JSON.stringify(settings); };
 $('#set-guide').onchange = () => { settings.guideReview = $('#set-guide').checked; store.settings = JSON.stringify(settings); };
 $('#set-taskcount').onchange = () => { settings.taskCount = $('#set-taskcount').checked; store.settings = JSON.stringify(settings); refreshCounts().catch(() => {}); };
 $('#set-homeask').onchange = () => { settings.homeAsk = $('#set-homeask').checked; store.settings = JSON.stringify(settings); $('#homeask').hidden = !settings.homeAsk; };

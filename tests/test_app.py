@@ -355,3 +355,14 @@ def test_combine_scan_keeps_only_conflicts_quoted_from_the_notes(app, client, mo
     # fixing one of the quoted lines clears it
     app.shared.write("hosts/web.md", "# Web\n\nThe web server runs on host beta.\n", "t")
     assert [x["side"] for x in client.get("/api/health").json()["combine"]["conflicts"]] == ["private"]
+
+
+def test_morning_summary_hour_follows_settings(app, client):
+    set_ = lambda h: client.patch("/api/prefs", json={"settings": json.dumps({"remind": h})})  # noqa: E731
+    assert set_("off").status_code == 200 and app.remind_hour() is None
+    set_("7")
+    assert app.remind_hour() == 7
+    set_("25")  # not an hour: back to REMIND_HOUR (8 when unset)
+    assert app.remind_hour() == app.REMIND_DEFAULT == 8
+    client.patch("/api/prefs", json={"settings": "{}"})
+    assert app.remind_hour() == 8

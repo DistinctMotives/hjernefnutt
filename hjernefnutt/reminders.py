@@ -87,11 +87,12 @@ def tick(vaults: dict, notify, state: Path, hour: int, now: datetime | None = No
     return bool(msg)
 
 
-async def loop(vaults: dict, notify, state: Path, hour: int):
-    """Every 10 minutes: send the morning summary if it's due."""
+async def loop(vaults: dict, notify, state: Path, hour):
+    """Every 10 minutes: send the morning summary if it's due. `hour()` is the owner's current choice (None = off)."""
     while True:
         try:
-            await asyncio.to_thread(tick, vaults, notify, state, hour)
+            if (h := hour()) is not None:
+                await asyncio.to_thread(tick, vaults, notify, state, h)
         except Exception:
             log.exception("reminder summary failed")
         await asyncio.sleep(600)

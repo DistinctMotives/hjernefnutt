@@ -75,7 +75,7 @@ PUBLIC = {"/login", "/favicon.ico", "/share", "/sw.js"}
 rerank = (functools.partial(chat.rerank, RERANK_URL, RERANK_MODEL, api_key=env.get("RERANK_API_KEY", ""))
           if RERANK_URL and RERANK_MODEL else None)
 _rh = env.get("REMIND_HOUR", "8").strip().lower()  # local hour for the morning summary of due dates; "off" = none
-REMIND_HOUR = None if _rh == "off" else min(max(int(_rh), 0), 23)
+REMIND_DEFAULT = None if _rh == "off" else min(max(int(_rh), 0), 23)  # until the owner picks one in Settings
 AUDIT = files / "mcp-audit.jsonl"  # one line per MCP tool call (key, tool, compact args; never note text)
 mcp = mcp_server.build(shared, rerank, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(),
                        conflicts=lambda: _conflicts("mcp"),  # the last scan's conflicts between shared notes only
@@ -109,8 +109,8 @@ async def lifespan(_):
         tasks += [asyncio.create_task(index_then_watch(v), name=f"{v.name} index"),
                   asyncio.create_task(v.git_loop(GIT_INTERVAL, PUSH_INTERVAL), name=f"{v.name} git")]
     tasks.append(asyncio.create_task(digest.loop(shared, lambda: digest_mode() == "auto"), name="digest"))  # last week's digest, checked hourly
-    if shared.notify and REMIND_HOUR is not None:  # what's due or overdue, once a morning
-        tasks.append(asyncio.create_task(reminders.loop(vaults, shared.notify, files / "reminders-sent", REMIND_HOUR), name="reminders"))
+    if shared.notify:  # what's due or overdue, once a morning (Settings can turn it on and off without a restart)
+        tasks.append(asyncio.create_task(reminders.loop(vaults, shared.notify, files / "reminders-sent", remind_hour), name="reminders"))
     for t in tasks:
         t.add_done_callback(died)
     log.info("ready: mcp=%s private=%s", shared.root, private.root)
@@ -609,12 +609,24 @@ def digest_mode() -> str:
     return m if m in DIGEST_MODES else DIGEST_DEFAULT
 
 
+def remind_hour() -> int | None:
+    """The morning summary's hour: the owner's choice in Settings ("off" or 0-23), else REMIND_HOUR, else 8."""
+    try:
+        h = json.loads(_prefs().get("settings") or "{}").get("remind")
+    except (ValueError, TypeError, AttributeError):
+        h = None
+    if h == "off":
+        return None
+    return int(h) if str(h).isdigit() and 0 <= int(h) <= 23 else REMIND_DEFAULT
+
+
 @app.get("/")
 def index():
     html = (Path(__file__).parent / "static" / "index.html").read_text()
     data = json.dumps(_prefs(), ensure_ascii=False).replace("<", "\\u003c")  # can't close the <script> it sits in
     html = html.replace('<script id="prefs" type="application/json">{}</script>', f'<script id="prefs" type="application/json">{data}</script>', 1)
-    layout = json.dumps({**LAYOUT, "digest_default": DIGEST_DEFAULT, "version": VERSION}).replace("<", "\\u003c")
+    layout = json.dumps({**LAYOUT, "digest_default": DIGEST_DEFAULT, "version": VERSION,
+                         "remind_default": "off" if REMIND_DEFAULT is None else str(REMIND_DEFAULT), "notify": bool(shared.notify)}).replace("<", "\\u003c")
     html = html.replace('<script id="layout" type="application/json">{}</script>', f'<script id="layout" type="application/json">{layout}</script>', 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 

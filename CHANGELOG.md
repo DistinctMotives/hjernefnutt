@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.56 (2026-12-12)
+
+- **Morning summary in Settings.** "Morning summary" under "For the whole brain" turns it off or picks the hour (00:00 to 23:00). It's stored for the whole brain and used from the next check, without a restart; until you pick one, `REMIND_HOUR` decides (default 8). Without `NOTIFY_URL` the row is greyed out and says what it needs.
+
 ## 0.0.55 (2026-12-12)
 
 - **The morning summary never goes out at night.** It's sent between `REMIND_HOUR` (default 8) and four hours later. Before, if the app wasn't running at that hour, it sent as soon as it started, even late in the evening; now that day is skipped (the Inbox and Tasks page still show what's due).
