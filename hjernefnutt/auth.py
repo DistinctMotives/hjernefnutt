@@ -137,7 +137,7 @@ class ApiKeys:
         name = " ".join(name.split())
         if not 1 <= len(name) <= 40:
             raise ValueError("name must be 1–40 characters")
-        if name.lower().startswith(("owner", "hjernefnutt", "mcp_token")) or not re.fullmatch(r"[\w .@-]+", name):
+        if name.lower().startswith(("owner", "hjernefnutt", "mcp_token")) or not re.fullmatch(r"[\w .-]+", name):  # no @: tasks name an agent as @name
             raise ValueError("name is reserved or has odd characters; use the agent's name, e.g. scout or coder")
         if any(k["name"].lower() == name.lower() and k["id"] != kid for k in self.keys):
             raise ValueError(f"a key named {name!r} already exists")

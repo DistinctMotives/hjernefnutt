@@ -649,7 +649,7 @@ def test_rename_api_key(tmp_path):
     assert ApiKeys(tmp_path / "keys.json", "x" * 30).check(a["key"]) == "laptop agent"  # same key, new name, persisted
     ks.rename(a["id"], "Laptop Agent")  # a key may keep (or re-case) its own name
     assert ks.readonly("coder")
-    for bad in ("coder", "owner", "a/b", ""):  # taken, reserved, odd characters, empty
+    for bad in ("coder", "owner", "a/b", "bot@home", ""):  # taken, reserved, odd characters (@ would break @name tasks), empty
         with pytest.raises(ValueError):
             ks.rename(a["id"], bad)
     with pytest.raises(FileNotFoundError):

@@ -2,6 +2,11 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.63 (2026-12-12)
+
+- API key names can no longer contain `@`. A task names an agent as `@name`, so a key called `bot@home` would have shown with the wrong colour and filter on the Tasks page. Existing keys keep working.
+- The daily task reminder now checks whether an agent was already reminded today before reading the settings file, so most MCP calls skip that read.
+
 ## 0.0.62 (2026-12-12)
 
 - **Tasks page, who each task is for:** an `@agent` in a task shows in that agent's colour. Chips at the top filter by who a task is for: everyone, yours (tasks that name no one) or one agent, with counts.

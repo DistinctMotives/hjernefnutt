@@ -78,7 +78,8 @@ _rh = env.get("REMIND_HOUR", "8").strip().lower()  # local hour for the morning 
 REMIND_DEFAULT = None if _rh == "off" else min(max(int(_rh), 0), 23)  # until the owner picks one in Settings
 AUDIT = files / "mcp-audit.jsonl"  # one line per MCP tool call (key, tool, compact args; never note text)
 mcp = mcp_server.build(shared, rerank, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(),
-                       conflicts=lambda: _conflicts("mcp"), task_reminder=lambda: task_reminder(),  # the last scan's conflicts between shared notes only
+                       conflicts=lambda: _conflicts("mcp"),  # the last scan's conflicts between shared notes only
+                       task_reminder=lambda: task_reminder(),
                        patterns=mcp_server.load_patterns(files / "secret-patterns.txt"),  # the mcp vault only, by construction; writes need a key
                        # review-mode keys queue proposals in private outbox/: a write-only door, MCP never gets the vault
                        propose=lambda path, content, reason, by, kind, base:

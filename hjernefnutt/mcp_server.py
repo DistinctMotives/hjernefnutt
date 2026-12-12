@@ -382,8 +382,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         who = _key_name(context)
         if name == "list_tasks":  # it has seen them
             reminded[who] = datetime.now().date().isoformat()
-        elif task_reminder() and not getattr(res, "isError", False):
-            if line := await asyncio.to_thread(due_line, who):
+        elif reminded.get(who) != datetime.now().date().isoformat() and not getattr(res, "isError", False) and task_reminder():
+            if line := await asyncio.to_thread(due_line, who):  # the cheap in-memory check first: the setting is a file read
                 res.content.append(TextContent(type="text", text=line))
         return res
     mcp.call_tool = reminding
