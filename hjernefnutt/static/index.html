@@ -234,7 +234,8 @@
   .ldot { width:8px; height:8px; border-radius:50%; background:var(--dim); display:inline-block; margin-right:6px; } .ldot.on { background:var(--ok); box-shadow:0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
   .lfeed { max-width:1600px; padding:8px 24px 90px; }
   .lday { text-align:center; color:var(--mut); font-size:12px; margin:16px 0 6px; }
-  .lhd { display:flex; align-items:center; gap:8px; margin:14px 0 2px 8px; font-size:13.5px; }
+  /* the key header sticks under the toolbar while its rows scroll; the next key's header (later in the page) paints over it */
+  .lhd { display:flex; align-items:center; gap:8px; margin:10px 0 0; padding:4px 0 4px 8px; font-size:13.5px; position:sticky; top:var(--lbar-h, 52px); z-index:1; background:var(--bg); }
   .lav { width:22px; height:22px; border-radius:50%; display:grid; place-items:center; color:#fff; font:600 11.5px var(--sans); flex:none; }
   .lmsg { display:grid; grid-template-columns:70px 1fr auto; gap:12px; padding:3px 8px; border-radius:6px; align-items:baseline; }
   .lmsg:hover { background:var(--hover); }
@@ -2674,6 +2675,7 @@ function openLive() {
     <select id="lkey" aria-label="Key"><option value="">All keys</option></select>
     <div class="seg" id="lkind">${['', 'search', 'read', 'write', 'errors'].map(k => `<button data-k="${k}" aria-pressed="${k === live.kind}">${k || 'all'}</button>`).join('')}</div>
     <button class="btn" id="lpause">Pause</button></div><div class="lfeed" id="lfeed"><p class="note-msg">Loading…</p></div><button class="btn p lnew" id="lnew" hidden></button>`;
+  new ResizeObserver(([e]) => $('#v-live').style.setProperty('--lbar-h', e.target.offsetHeight + 'px')).observe($('#v-live .lbar'));  // the toolbar wraps on narrow screens
   $('#lkey').onchange = e => { live.key = e.target.value; liveRender(); };
   $('#lkind').onclick = e => { const b = e.target.closest('button'); if (!b) return; live.kind = b.dataset.k;
     $$('#lkind button').forEach(x => x.setAttribute('aria-pressed', x === b)); liveRender(); };

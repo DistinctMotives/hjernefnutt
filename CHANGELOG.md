@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.48 (2026-12-12)
+
+- **Live feed: the key stays in view.** The key's name and initial stay pinned under the toolbar while its calls scroll past, so after a long run from one agent you no longer have to scroll back to see whose calls they are. The next key's header takes over when its calls start.
+
 ## 0.0.47 (2026-12-12)
 
 - **Closed folders show the blue dot.** A folder that is closed in the sidebar gets the dot when a note inside it has agent edits you haven't looked at, so a change deep in the tree isn't hidden. Open the folder and the dot moves to the note (or subfolder) it came from.
