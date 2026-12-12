@@ -2,6 +2,16 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.66 (2026-12-12)
+
+**About page.** The version and the changelog moved out of Settings to a page of their own: cog menu → About. It shows the version you run, links to the source, documentation and all releases, and what's new in each release. It replaces the "What's new" menu entry and the version line at the bottom of Settings.
+
+**Settings and the pages under the cog, tidied:**
+- All checkboxes in Settings are the same size. A long description no longer squeezes its checkbox smaller.
+- On phones, a checkbox stays beside its text instead of dropping onto a line of its own.
+- The "Stored in this browser" note under "On this device" is grey like the other descriptions, and the `- [ ]` example looks like code.
+- Brain health uses the same page width as API keys and Agent stats, so the left edge no longer jumps between them.
+
 ## 0.0.65 (2026-12-12)
 
 **Settings shows the version again.** Since 0.0.41 the container image left out the file the app reads its version from, so Settings said "hjernefnutt unknown". The image includes it again.

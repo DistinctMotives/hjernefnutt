@@ -21,7 +21,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 ROOT = Path(__file__).resolve().parent.parent
 PW = "pages-test-password"
 VIEWS = ["", "#mcp/resources/homelab/nas.md", "#mcp/resources/homelab/backup-strategy.md", "#/inbox", "#/changes", "#/docs",
-         "#/proposals", "#/chat", "#/graph", "#/tasks", "#/health", "#/activity", "#/live", "#/keys", "#/changelog",
+         "#/proposals", "#/chat", "#/graph", "#/tasks", "#/health", "#/activity", "#/live", "#/keys", "#/about",
          "#/table/mcp/projects", "#/folder/mcp/resources/", "#/clip", "#/share?title=t&text=hello"]
 PHONE = ["", "#mcp/resources/homelab/nas.md", "#/inbox", "#/tasks", "#/live", "#/health"]
 

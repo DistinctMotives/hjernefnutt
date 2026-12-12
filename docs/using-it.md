@@ -106,4 +106,4 @@ See [Reaching it from outside](remote-access.md) for setting this up.
 - Every change is a git commit: yours once a minute, each agent write on its own under the agent's name. Vaults with a
   remote pull and push once an hour, and always on start and stop.
 - With `NOTIFY_URL` set: a notification when git sync keeps failing (and when it works again), and one when a proposal is waiting.
-- What's new in each version is in the app: cog menu → What's new.
+- The version you run and what's new in each release: cog menu → About.

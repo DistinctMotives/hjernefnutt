@@ -238,7 +238,7 @@
   .hjump { display:inline-flex; align-items:center; gap:6px; background:none; border:0; color:var(--fg); font:14px var(--sans); padding:4px 8px; border-radius:6px; cursor:pointer; }
   .hjump:hover { background:var(--hover); } .hgrp { scroll-margin-top:16px; }
   .hclear { color:var(--mut); font-size:13.5px; display:flex; flex-wrap:wrap; gap:4px 16px; } #v-health span.ok { color:var(--ok); }
-  #v-health .page { max-width:860px; } #v-health .page > .sub { max-width:70ch; }
+  #v-health .page > .sub { max-width:70ch; }  /* same width as the other pages: the left edge stays put */
   .hsec { margin:0 0 26px; }
   .hsec h2 { font:600 15.5px var(--sans); margin:0; display:flex; align-items:center; gap:8px; }
   .atitle { font:650 20px var(--sans); margin:0 6px 0 0; } .page > .atitle { margin:0 0 10px; }
@@ -426,11 +426,13 @@
   #cnlist .dir { color:var(--mut); font-size:12px; } #cnlist .hd { color:var(--mut); font-size:11.5px; padding:4px 8px 2px; }
   #cn .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; } #cntitle { font-size:15px; }
   .setgrp { font:650 16px/1.25 var(--sans); letter-spacing:-.01em; color:var(--fg); margin:28px 0 0; }
-  .setgrp:first-of-type { margin-top:4px; } .setgrp span { display:block; text-transform:none; letter-spacing:0; font-weight:400; font-size:12.5px; margin-top:3px; }
+  .setgrp:first-of-type { margin-top:4px; } .setgrp span { display:block; text-transform:none; letter-spacing:0; font-weight:400; font-size:12.5px; margin-top:3px; color:var(--mut); }
   .sethd { position:sticky; top:0; z-index:3; display:flex; align-items:center; gap:12px; margin:-22px -22px 16px; padding:14px 14px 12px 22px;
            background:var(--panel); border-bottom:1px solid var(--line); } .sethd > span:first-child { font-size:18px; } .sethd .mut { font-size:12.5px; flex:1; } #settings .row { display:flex; justify-content:flex-end; margin-top:18px; }
   .setrow { display:flex; align-items:center; gap:24px; justify-content:space-between; padding:14px 0; border-top:1px solid var(--line); }
   .setrow .mut { font-size:13px; } #settings { width:min(760px, 94vw); }
+  .setrow > input[type=checkbox] { flex:none; width:18px; height:18px; accent-color:var(--acc); }  /* flex:none: a long description must not shrink it */
+  .setrow code { font:12px var(--mono); background:var(--hover); padding:.1em .35em; border-radius:4px; white-space:pre; }
   .krow { display:grid; grid-template-columns:12rem minmax(0,1fr) auto auto auto; align-items:center; gap:4px 14px; padding:9px 2px;
     border-bottom:1px solid var(--line); } .krow:last-child { border:0; }
   .krow > :first-child { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -500,7 +502,8 @@
     input[type=checkbox] { width:22px; height:22px; }
     #connbar { left:8px; right:8px; bottom:12px; transform:none; }
     dialog { width:calc(100vw - 16px); margin-top:5vh; max-height:88vh; overflow:auto; }
-    .setrow { flex-wrap:wrap; gap:10px; }
+    .setrow { flex-wrap:wrap; gap:10px; } .setrow:has(> input[type=checkbox]) { flex-wrap:nowrap; }  /* a checkbox stays beside its text */
+    .setrow > input[type=checkbox] { width:22px; height:22px; }
     pre.brain { font-size:12px; }
     /* phone pass: let rows and button groups wrap instead of squeezing their text */
     .phead { flex-wrap:wrap; } .phead .pacts { margin-left:0; }
@@ -662,7 +665,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
     <section id="v-folder" class="view" hidden></section>
     <section id="v-clip" class="view" hidden></section>
     <section id="v-share" class="view" hidden></section>
-    <section id="v-changelog" class="view" hidden></section>
+    <section id="v-about" class="view" hidden></section>
     <section id="v-chat" class="view" hidden>
       <div class="chathd"><b id="chattitle">New chat</b>
         <button type="button" class="lnk" id="savenote" title="Turn what this chat worked out into a note">Save to note</button>
@@ -687,20 +690,20 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
   <div class="setrow"><div><b>Start page</b><div class="mut">Shown when hjernefnutt opens and when you click the logo.</div></div>
     <select class="txt" id="set-start" aria-label="Start page"></select></div>
   <div class="setrow"><div><b>Ask box on the home view</b><div class="mut">"Ask your brain" under the brain; it opens the chat with your question.</div></div>
-    <input type="checkbox" id="set-homeask" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Ask box on the home view"></div>
+    <input type="checkbox" id="set-homeask" aria-label="Ask box on the home view"></div>
   <div class="setrow"><div><b>Count on the Tasks button</b><div class="mut">How many open <code>- [ ]</code> tasks there are across your notes, in grey.</div></div>
-    <input type="checkbox" id="set-taskcount" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Count on the Tasks button"></div>
+    <input type="checkbox" id="set-taskcount" aria-label="Count on the Tasks button"></div>
   <div class="setrow"><div><b>Group the journal by month</b><div class="mut">Daily notes in the sidebar under one fold per month, newest first. The files stay where they are.</div></div>
-    <input type="checkbox" id="set-jmonths" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Group the journal by month"></div>
+    <input type="checkbox" id="set-jmonths" aria-label="Group the journal by month"></div>
   <h3 class="setgrp">For the whole brain</h3>
   <div class="setrow"><div><b>Weekly digest</b><div class="mut">A note per week in the mcp vault with new and changed notes and tasks.</div></div>
     <select class="txt" id="set-digest" aria-label="Weekly digest"><option value="auto">Automatic</option><option value="manual">Only when I ask</option><option value="off">Off</option></select></div>
   <div class="setrow"><div><b>Morning summary</b><div class="mut" id="set-remind-note">One notification a day with what's overdue, due today or up for review (tasks with 📅 dates, notes with due: or review:).</div></div>
     <select class="txt" id="set-remind" aria-label="Morning summary"></select></div>
   <div class="setrow"><div><b>Approve changes to the agent guide</b><div class="mut">Every agent follows <span id="set-guide-name"></span>, so an agent's change to it becomes a proposal you approve. Off: agents with a write key change it directly.</div></div>
-    <input type="checkbox" id="set-guide" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Approve changes to the agent guide"></div>
+    <input type="checkbox" id="set-guide" aria-label="Approve changes to the agent guide"></div>
   <div class="setrow"><div><b>Remind agents of their tasks</b><div class="mut">Once a day, an agent's first call says how many of its tasks are overdue or due today. It gets only the numbers, never the task text.</div></div>
-    <input type="checkbox" id="set-agentrem" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Remind agents of their tasks"></div>
+    <input type="checkbox" id="set-agentrem" aria-label="Remind agents of their tasks"></div>
   <h3 class="setgrp">Account</h3>
   <div class="setrow" style="display:block"><div style="display:flex;align-items:center;gap:12px"><div><b>Password</b>
       <div class="mut">For signing in to this web UI. Changing it signs out every other browser.</div></div>
@@ -712,8 +715,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
       <div class="mut" id="pw-msg" role="alert"></div>
       <div style="display:flex;gap:8px"><button type="button" class="btn" id="pw-cancel">Cancel</button><button type="button" class="btn p" id="pw-save">Save password</button></div>
     </div></div>
-  <div class="row" style="justify-content:space-between;align-items:center"><span class="mut" style="font-size:13px">hjernefnutt <span id="version"></span> ·
-    <a href="#/changelog" id="whatsnew" style="color:var(--acc)">What's new</a></span><button class="btn p" value="ok">Done</button></div>
+  <div class="row" style="justify-content:flex-end"><button class="btn p" value="ok">Done</button></div>
 </form></dialog>
 <div id="ctx" role="menu" hidden></div>
 <dialog id="askdlg" aria-labelledby="ask-t"><form method="dialog" class="body">
@@ -971,15 +973,15 @@ async function show(name) {
   view = name;
   if (name !== 'live') liveStop();
   $('#v-note').style.display = name === 'note' ? 'contents' : 'none';
-  for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'activity', 'live', 'keys', 'table', 'clip', 'share', 'folder', 'changelog']) $(`#v-${v}`).hidden = v !== name;
+  for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'activity', 'live', 'keys', 'table', 'clip', 'share', 'folder', 'about']) $(`#v-${v}`).hidden = v !== name;
   $$('.tools .ib[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === name));
   $('#review').setAttribute('aria-pressed', REVIEW.some(r => r[0] === name));
   $('#agentsbtn').setAttribute('aria-pressed', name === 'live');
   if (!['note', 'channel', 'history', 'table', 'folder'].includes(name)) setHash(name === 'chat' && chatId ? '/chat/' + chatId : '/' + name);
   if (name === 'channel') return true;
-  if (name !== 'note') setCrumb(null, ['live', 'graph'].includes(name), {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', activity: 'Agent stats', live: 'Live feed', keys: 'API keys', table: 'Table', clip: 'Clip a web page', share: 'Save to brain', changelog: "What's new"}[name]);
+  if (name !== 'note') setCrumb(null, ['live', 'graph'].includes(name), {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', activity: 'Agent stats', live: 'Live feed', keys: 'API keys', table: 'Table', clip: 'Clip a web page', share: 'Save to brain', about: 'About'}[name]);
   else if (current) setCrumb(current);
-  ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth, activity: loadActivity, live: openLive, keys: openKeys, changelog: loadChangelog})[name]?.();
+  ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth, activity: loadActivity, live: openLive, keys: openKeys, about: loadAbout})[name]?.();
   return true;
 }
 $$('[data-view]').forEach(b => b.onclick = () => show(b.dataset.view));
@@ -1810,7 +1812,7 @@ $('#setbtn').onclick = e => { const b = e.currentTarget.getBoundingClientRect();
   menu({preventDefault() {}, clientX: b.right - 200, clientY: b.bottom + 4, target: e.currentTarget}, 'hjernefnutt', [
     {label: 'Settings…', run: openSettings}, '-',
     {label: 'API keys', run: () => show('keys')}, {label: 'Agent stats', run: () => show('activity')}, {label: 'Brain health', run: () => show('health')},
-    {label: "What's new", run: () => show('changelog')}, '-', {label: 'Log out', run: logout}]); };
+    {label: 'About', run: () => show('about')}, '-', {label: 'Log out', run: logout}]); };
 function openSettings() {
   $$('#set-mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (settings.mode || 'preview')));
   $$('#set-theme button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (settings.theme || '')));
@@ -2759,14 +2761,17 @@ async function acceptSuggestion(card, n, b) {
   } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
 }
 // ---------- brain health ----------
-// version (from pyproject.toml) in Settings, with the changelog shipped in the image
-$('#version').textContent = DIR.version || '';
-$('#whatsnew').onclick = () => $('#settings').close();
-async function loadChangelog() {
-  const r = await api('/api/changelog');
-  $('#v-changelog').innerHTML = `<div class="page"><div class="md">${render(r.markdown, 'mcp')}</div>
-    <p class="mut"><a href="https://github.com/DistinctMotives/hjernefnutt/releases" target="_blank" rel="noopener">All releases on GitHub</a></p></div>`;
-  highlight($('#v-changelog'));
+// About: the version (from pyproject.toml) and the changelog shipped in the image
+async function loadAbout() {
+  const r = await api('/api/changelog'), gh = 'https://github.com/DistinctMotives/hjernefnutt';
+  // the file's own title and intro go (the page has its own); releases sit one level under "What's new"
+  const log = r.markdown.replace(/^# .*\n+(.*\n+)?/, '').replace(/^## /gm, '### ');
+  const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener" style="color:var(--acc)">${text}</a>`;
+  $('#v-about').innerHTML = `<div class="page"><h1>About</h1>
+    <div class="sub">hjernefnutt ${esc(r.version)}: a second brain in Markdown that you and your AI agents share.
+      ${link(gh, 'Source')}, ${link(gh + '/tree/main/docs', 'documentation')} and ${link(gh + '/releases', 'all releases')} are on GitHub.</div>
+    <div class="md">${render("## What's new\n\n" + log, 'mcp')}</div></div>`;
+  highlight($('#v-about'));
 }
 const agentTabs = () => '<h1 class="atitle">Agent stats</h1>';
 // ---------- live feed: every MCP call as it happens (server-sent events from /api/live) ----------
@@ -3234,7 +3239,7 @@ async function openShare(q) {
   })();
 })();
 function route(start) {  // URL hash → view; on startup an empty hash means the start view, on Back it means the brain view
-  const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health|activity|live|keys|changelog)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
+  const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health|activity|live|keys|about)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
   if (c) return openChat(c[1]);
   const cl = location.hash.match(/^#\/clip(?:\?url=(.*))?$/);
   if (cl) return openClip(cl[1] ? dec(cl[1]) : '');
