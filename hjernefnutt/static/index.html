@@ -217,7 +217,7 @@
   .icard .sug, .hsec > .sug { margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--hover); display:grid; gap:8px; font-size:13px; }
   .icard .sug input { margin-left:6px; width:min(420px, 70%); font:13px var(--mono); padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
   .icard .sug .chip { margin-left:4px; }
-  .hgrp { margin-top:26px; } .hgrp > .glabel { font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); margin:0 0 8px 2px; }
+  .hgrp { margin-top:26px; } .glabel { font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); margin:0 0 8px 2px; }
   .hsum { margin-top:6px; font-size:14px; }
   .hsec { border:1px solid var(--line); border-radius:10px; padding:12px 14px 8px; margin:0 0 10px; }
   .hsec.ok { padding:8px 14px; } .hsec.ok h2 { color:var(--mut); font-weight:400; }
@@ -246,18 +246,25 @@
   .lnew { position:sticky; bottom:18px; left:50%; transform:translateX(-50%); display:block; margin:0 auto; box-shadow:0 4px 14px rgba(0,0,0,.3); }
   @media (max-width:760px) { .lbar { padding:8px 12px; gap:8px; } .atitle { font-size:17px; } .lfeed { padding:6px 6px 80px; } .lbar .seg button { padding:8px 9px; }
     .lmsg { grid-template-columns:58px 1fr; gap:6px; padding:2px 4px; } .ltm { font-size:11.5px; } .lms { display:none; } .lmsg-err { display:block; } .ldiffbox { margin:2px 0 8px; } }
-  .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:10px; margin:14px 0; }
-  .tile { border:1px solid var(--line); border-radius:10px; padding:10px 12px; } .tile b { display:block; font:500 24px var(--sans); }
-  .tile span { color:var(--mut); font-size:12.5px; } .tile.bad b { color:var(--bad); } .tile.jump { cursor:pointer; } .tile.jump:hover { background:var(--hover); }
+  .tiles { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin:6px 0 14px; } @media (min-width:1180px) { .tiles { grid-template-columns:repeat(6, 1fr); } }
+  .tile { border:1px solid var(--line); border-radius:10px; padding:10px 12px; min-width:0; } .tile b { display:block; font:500 24px var(--sans); white-space:nowrap; }
+  .tile span, .tile small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .tile span { font-size:13px; } .tile small { color:var(--mut); font-size:12px; }
+  .tile.bad b { color:var(--bad); } .tile.jump { cursor:pointer; } .tile.jump:hover { background:var(--hover); }
+  .h2x { color:var(--mut); font-size:12.5px; font-weight:400; margin-left:6px; }
+  .arow { display:flex; gap:10px; padding:5px 0; border-bottom:1px solid var(--line); font-size:13.5px; } .arow .an { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:inherit; }
+  a.an { text-decoration:none; } a.an:hover { text-decoration:underline; } .arow .ac { color:var(--mut); font-variant-numeric:tabular-nums; }
+  .erow { padding:7px 0; border-bottom:1px solid var(--line); font-size:13.5px; min-width:0; } .e1 { display:flex; align-items:baseline; gap:6px; min-width:0; }
+  .e1 .et { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--mut); } .e1 .ew { margin-left:auto; padding-left:10px; white-space:nowrap; color:var(--mut); font-size:12.5px; }
+  .e2 { color:var(--mut); font-size:12.5px; margin-top:2px; overflow-wrap:anywhere; } .e2 .ek { color:var(--bad); font-weight:600; }
+  @media (max-width:560px) { .akeys .atable :is(th, td):last-child { display:none; } .tiles { grid-template-columns:repeat(2, 1fr); } .e1 { flex-wrap:wrap; } .e1 .ew { order:3; flex-basis:100%; margin:1px 0 0; padding:0; font-size:12px; } }
   .bars { display:flex; align-items:flex-end; gap:4px; height:120px; margin:10px 0 2px; }
   .bars > div { flex:1; display:flex; flex-direction:column-reverse; height:100%; min-width:0; }
   .bars i { display:block; } .k-search { background:var(--c-blue); } .k-read { background:var(--c-green); } .k-write { background:var(--c-orange); } .k-other { background:var(--dim); }
-  .bdays { display:flex; gap:4px; font-size:11px; color:var(--mut); } .bdays span { flex:1; text-align:center; min-width:0; overflow:hidden; }
+  .bdays { display:flex; gap:4px; font-size:11px; color:var(--mut); } .bdays span { flex:1; text-align:center; min-width:0; white-space:nowrap; overflow:visible; }
   .legend { display:flex; gap:12px; font-size:12.5px; color:var(--mut); flex-wrap:wrap; } .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; }
   .atable { border-collapse:collapse; width:100%; font-size:13.5px; } .atable th, .atable td { text-align:left; padding:5px 10px 5px 0; border-bottom:1px solid var(--line); white-space:nowrap; }
-  .acols .atable td:first-child { white-space:normal; overflow-wrap:anywhere; } .atable td.emsg { white-space:normal; min-width:240px; }
   .atable th { color:var(--mut); font-weight:500; } .atable td.n, .atable th.n { text-align:right; font-variant-numeric:tabular-nums; }
-  .atable a { color:inherit; } .awrap { overflow-x:auto; } .acols { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:10px; }
+  .atable a { color:inherit; } .awrap { overflow-x:auto; } .acols { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap:10px; } .acols.wide { grid-template-columns:repeat(auto-fit, minmax(min(380px, 100%), 1fr)); } .acols > .hsec { min-width:0; }
   .hsec .cnt { font-size:12px; font-weight:600; padding:0 8px; border-radius:9px; line-height:19px; }
   .cnt.bad { background:color-mix(in srgb, var(--bad) 18%, transparent); color:var(--bad); }
   .cnt.warn { background:color-mix(in srgb, var(--warn) 18%, transparent); color:var(--warn); } .cnt.ok { color:var(--ok); }
@@ -2690,34 +2697,47 @@ function agentStream() {
     if (first) { first = false; live.recs.push(...b); live.ready = true; if (view === 'live') { liveKeys(); liveRender(); } } else liveAdd(b); }); };
 }
 async function loadActivity() {
-  const el = $('#v-activity'), sub = 'What agents did over MCP: searches, reads and writes per day, key and tool. Your own use of the web UI is not counted.';
+  const el = $('#v-activity'), sub = 'What agents did over MCP. Your own use of the web UI is not counted.';
   el.innerHTML = `<div class="page">${agentTabs('activity')}<div class="sub">${sub}</div><p class="note-msg">Loading…</p></div>`;
   const r = await api('/api/activity?days=14'), K = ['search', 'read', 'write', 'other'], n = x => (x || 0).toLocaleString();
   const ms = v => v == null ? '–' : v < 1000 ? v + ' ms' : (v / 1000).toFixed(1) + ' s';
-  const tile = (label, week, today, tone = '') => `<div class="tile ${tone}"${tone.includes('jump') ? ' role="button" tabindex="0" title="Show the errors"' : ''}><b>${n(week)}</b><span>${label}${today != null ? ` · ${n(today)} today` : ''}</span></div>`;
-  const t = r.totals, w = t.week || {}, d = t.today || {};
+  const day = (x, o) => new Date(x.day + 'T12:00').toLocaleDateString([], o);
+  // tiles: a number, a one-word label and one short line, so nothing wraps
+  const tile = (num, label, small, tone = '') => `<div class="tile ${tone}"${tone.includes('jump') ? ' role="button" tabindex="0" title="Show the errors"' : ''}><b>${num}</b><span>${label}</span><small>${small}</small></div>`;
+  const t = r.totals, w = t.week || {}, d = t.today || {}, today = v => v ? `${n(v)} today` : 'none today';
   const max = Math.max(1, ...r.per_day.map(x => K.reduce((s, k) => s + (x[k] || 0), 0)));
-  const bars = `<div class="bars">${r.per_day.map(x => `<div title="${x.day}: ${K.map(k => `${x[k] || 0} ${k}`).join(', ')}${x.errors ? `, ${x.errors} errors` : ''}">${K.map(k => x[k] ? `<i class="k-${k}" style="height:${x[k] / max * 100}%"></i>` : '').join('')}</div>`).join('')}</div>
-    <div class="bdays">${r.per_day.map((x, i) => `<span>${i % 2 === r.per_day.length % 2 ? '' : (dt => dt.getDate() === 1 || i < 2 ? dt.toLocaleDateString([], {day: 'numeric', month: 'short'}) : dt.getDate())(new Date(x.day + 'T12:00'))}</span>`).join('')}</div>
+  const span = r.per_day.length ? `${day(r.per_day[0], {day: 'numeric', month: 'short'})} – ${day(r.per_day.at(-1), {day: 'numeric', month: 'short'})}` : '';
+  const bars = `<div class="bars">${r.per_day.map(x => `<div title="${day(x, {weekday: 'short', day: 'numeric', month: 'short'})}: ${K.map(k => `${x[k] || 0} ${k}`).join(', ')}${x.errors ? `, ${x.errors} errors` : ''}">${K.map(k => x[k] ? `<i class="k-${k}" style="height:${x[k] / max * 100}%"></i>` : '').join('')}</div>`).join('')}</div>
+    <div class="bdays">${r.per_day.map((x, i) => `<span>${(r.per_day.length - 1 - i) % 2 ? '' : day(x, {day: 'numeric'})}</span>`).join('')}</div>
     <div class="legend">${K.map(k => `<span><i class="k-${k}"></i>${k}</span>`).join('')}</div>`;
   const table = (head, rows) => rows.length ? `<div class="awrap"><table class="atable"><thead><tr>${head.map(h => `<th class="${h.startsWith('#') ? 'n' : ''}">${esc(h.replace(/^#/, ''))}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<div class="mut">Nothing yet.</div>';
   const td = (v, num) => `<td class="${num ? 'n' : ''}">${v}</td>`;
-  const note = p => `<a href="#mcp/${enc(p)}">${esc(p)}</a>`;
-  const list = (title, hint, rows, link) => `<div class="hsec"><h2>${title}</h2>${hint ? `<div class="hint">${hint}</div>` : ''}${table(['', '#Times'], rows.map(x => `<tr>${td(link ? note(x.name) : esc(x.name))}${td(n(x.count), 1)}</tr>`))}</div>`;
+  const fold = (rows, k = 6) => rows.length > k + 1 ? rows.slice(0, k).join('') + `<div class="hmore" hidden>${rows.slice(k).join('')}</div><button class="lnk" data-more>Show ${rows.length - k} more</button>` : rows.join('');
+  // ranked lists: one line per entry, long names end in … (full text on hover)
+  const list = (title, hint, rows, link) => `<div class="hsec"><h2>${title}</h2>${hint ? `<div class="hint">${hint}</div>` : ''}${rows.length ? fold(rows.map(x =>
+    `<div class="arow">${link ? `<a class="an" href="#mcp/${enc(x.name)}" title="${esc(x.name)}">${esc(x.name)}</a>` : `<span class="an" title="${esc(x.name)}">${esc(x.name)}</span>`}<span class="ac">${n(x.count)}</span></div>`), 8) : '<div class="mut">Nothing yet.</div>'}</div>`;
+  // errors: the same mistake repeated shows once, with how often
+  const groups = [];
+  for (const x of r.errors) {
+    const g = groups.find(g => ['key', 'tool', 'target', 'error', 'message'].every(k => g[k] === x[k]));
+    g ? g.times++ : groups.push({...x, times: 1});
+  }
+  const erow = x => `<div class="erow"><div class="e1"><b>${esc(x.tool)}</b>${x.target ? ` <span class="et" title="${esc(x.target)}">${esc(x.target)}</span>` : ''}${x.times > 1 ? ` <span class="cnt bad">×${x.times}</span>` : ''}<span class="ew">${esc(x.key)} · ${ago(x.time)}</span></div>
+    <div class="e2"><span class="ek">${esc(x.error)}</span>${x.message ? ' ' + esc(x.message) : ''}</div></div>`;
   const git = Object.entries(r.git).map(([s, g]) => `${s === 'mcp' ? 'Shared' : 'Private'} vault: ${g.error ? `<span class="cnt bad">git error</span> ${esc(g.error)}` : `last commit ${g.last_commit ? ago(g.last_commit) : 'none'}, last push ${g.pushed ? ago(g.pushed) : 'not yet since start'}`}`).join('<br>');
-  el.innerHTML = `<div class="page">${agentTabs('activity')}<div class="sub">${sub} ${r.since ? `The audit log goes back to ${new Date(r.since).toLocaleDateString()}.` : 'No agent calls logged in the last 14 days.'}</div>
-    <div class="tiles">${tile('searches, 7 days', w.search, d.search)}${tile('reads, 7 days', w.read, d.read)}${tile('writes, 7 days', w.write, d.write)}
-      ${tile('errors, 7 days', w.errors, d.errors, w.errors ? 'bad jump' : '')}${tile('searches with no results', r.no_results_total)}${tile('proposals waiting', r.proposals)}
-      <div class="tile"><b>${ms(r.ms.p50)}</b><span>typical call · slowest 5% ${ms(r.ms.p95)}</span></div></div>
-    <div class="hsec"><h2>Calls per day</h2>${bars}</div>
-    ${r.errors.length ? `<div class="hsec" id="aerrors"><h2>Recent errors <span class="cnt bad">${r.errors.length}</span></h2><div class="hint">Calls that failed, newest first. Most are the agent's own mistakes (a wrong path, stale text in an edit, a refused write); the agent saw the same message and usually retried.</div>
-      ${table(['When', 'Key', 'Tool', 'Note or query', 'What went wrong'], r.errors.map(x => `<tr>${td(ago(x.time))}${td(esc(x.key))}${td(esc(x.tool))}${td(esc(x.target))}<td class="emsg"><b>${esc(x.error)}</b>${x.message ? ': ' + esc(x.message) : ''}</td></tr>`))}</div>` : ''}
-    <div class="hsec"><h2>Per key</h2>${table(['Key', '#Searches', '#Reads', '#Writes', '#Errors', 'Last seen'], r.keys.map(k => `<tr>${td(esc(k.name))}${['search', 'read', 'write', 'errors'].map(c => td(n(k[c]), 1)).join('')}${td(ago(k.last))}</tr>`))}</div>
-    <div class="hsec"><h2>Per tool</h2>${table(['Tool', '#Calls', '#Errors', '#Typical', '#Slowest 5%'], r.tools.map(x => `<tr>${td(esc(x.name))}${td(n(x.calls), 1)}${td(n(x.errors), 1)}${td(ms(x.p50), 1)}${td(ms(x.p95), 1)}</tr>`))}</div>
-    <div class="acols">${list('Searched for', '', r.searches)}${list('Searched for, found nothing', 'Searches and greps that came back empty: a hint about what is missing from the brain, or named differently.', r.no_results)}
+  el.innerHTML = `<div class="page">${agentTabs('activity')}<div class="sub">${sub}${r.since ? '' : ' No agent calls logged in the last 14 days.'}</div>
+    <div class="glabel">Last 7 days</div>
+    <div class="tiles">${tile(n(w.search), 'searches', today(d.search))}${tile(n(w.read), 'reads', today(d.read))}${tile(n(w.write), 'writes', today(d.write))}
+      ${tile(n(w.errors), 'errors', today(d.errors), w.errors ? 'bad jump' : '')}${tile(n(r.proposals), 'proposals', 'waiting for you')}${tile(ms(r.ms.p50), 'typical call', `slowest ${ms(r.ms.p95)}`)}</div>
+    <div class="hsec"><h2>Calls per day <span class="h2x">${span}</span></h2>${bars}</div>
+    ${groups.length ? `<div class="hsec" id="aerrors"><h2>Recent errors <span class="cnt bad">${r.errors.length}</span></h2><div class="hint">Newest first. Most are the agent's own mistakes (a wrong path, stale text in an edit); it saw the same message and usually retried.</div>${fold(groups.map(erow))}</div>` : ''}
+    <div class="acols wide"><div class="hsec akeys"><h2>Per key</h2>${table(['Key', '#Searches', '#Reads', '#Writes', '#Errors', '#Last seen'], r.keys.map(k => `<tr>${td(esc(k.name))}${['search', 'read', 'write', 'errors'].map(c => td(n(k[c]), 1)).join('')}${td(ago(k.last), 1)}</tr>`))}</div>
+      <div class="hsec"><h2>Per tool</h2>${table(['Tool', '#Calls', '#Errors', '#Typical', '#Slowest'], r.tools.map(x => `<tr>${td(esc(x.name))}${td(n(x.calls), 1)}${td(n(x.errors), 1)}${td(ms(x.p50), 1)}${td(ms(x.p95), 1)}</tr>`))}</div></div>
+    <div class="acols">${list('Searched for', '', r.searches)}${list('Found nothing', 'Searches that came back empty: missing from the brain, or named differently.', r.no_results)}
       ${list('Most read', '', r.reads, 1)}${list('Most written', '', r.writes, 1)}</div>
     <div class="hsec"><h2>Git</h2><div class="hint">${git}</div></div></div>`;
   el.querySelector('.tile.jump')?.addEventListener('click', () => $('#aerrors')?.scrollIntoView({behavior: 'smooth'}));
+  el.querySelectorAll('[data-more]').forEach(b => b.onclick = () => { b.previousElementSibling.hidden = false; b.remove(); });
 }
 async function loadHealth() {
   $('#v-health').innerHTML = '<div class="page"><h1>Brain health</h1><p class="note-msg">Checking…</p></div>';

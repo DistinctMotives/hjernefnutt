@@ -360,6 +360,19 @@ def appended_under(text: str, heading: str, add: str, position: str = "end") -> 
     return "\n".join(lines[:at] + add.split("\n") + lines[at:])
 
 
+def _without_new_note_header(text: str) -> str:
+    """An append meant to start a new note (frontmatter, then "# title") to a note that already exists, as when two
+    agents start the same day's journal at once: keep just the body, so the note doesn't get a second header."""
+    lines = text.lstrip("\n").split("\n")
+    if lines[0].rstrip("\r") != "---" or not (end := next((i for i, x in enumerate(lines[1:], 1) if x.rstrip("\r") == "---"), 0)):
+        return text
+    rest = lines[end + 1:]
+    first = next((i for i, x in enumerate(rest) if x.strip()), len(rest))
+    if first < len(rest) and (m := HEADING.match(rest[first].rstrip("\r"))) and len(m.group(1)) == 1:
+        rest = rest[first + 1:]
+    return "\n".join(rest).strip("\n") + "\n"
+
+
 def _fm_match(actual, wanted) -> bool:
     """A frontmatter value matches a filter value: equal as text (case-insensitive), or contained in a list.
     None as the filter value means the key is missing."""
@@ -740,6 +753,8 @@ class Vault:
         rel = self.rel(p)
         with self.lock:  # serialise concurrent appends
             old = p.read_text() if p.exists() else ""
+            if old.strip():
+                text = _without_new_note_header(text)
             sep = "" if not old or old.endswith("\n") else "\n"
             new = old + sep + text.rstrip("\n") + "\n"
             self.write(rel, new, author)

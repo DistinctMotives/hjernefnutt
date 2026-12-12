@@ -377,3 +377,12 @@ def test_push_interval_commits_locally_between_pushes(tmp_path):
     assert git(mine, "status", "--porcelain") == "" and pushed() == 2
     v.sync_round(0)  # interval passed: pushed
     assert pushed() == 3
+
+
+def test_append_drops_a_new_note_header_when_the_note_exists(tmp_path):
+    v = mk(tmp_path / "v")
+    head = "---\ncreated: 2026-12-11\ntags: [journal]\n---\n\n# 2026-12-11\n\n"
+    v.append("journal/d.md", head + "- first", "a")
+    v.append("journal/d.md", head + "- second", "b")  # b started the same day's note at the same time
+    text = v.read("journal/d.md")
+    assert text.count("created:") == 1 and text.count("# 2026-12-11") == 1 and text.endswith("- first\n- second\n")

@@ -713,3 +713,12 @@ def test_search_filters_scores_and_pdf_attachments(vaults):
     assert "wombat firmware" in res("read_note", {"path": "attachments/manual.pdf"})["content"]
     with pytest.raises(Exception):
         res("read_note", {"path": "attachments/../../etc/passwd.pdf"})
+
+
+@needs_meili
+def test_mcp_search_survives_a_repeated_heading(vaults):
+    shared, _ = vaults
+    shared.write("journal/d.md", "# 2026-12-11\n\n- ocelot one\n\n# 2026-12-11\n\n- ocelot two\n", "o")
+    shared.flush()
+    res = asyncio.run(mcp_server.build(shared).call_tool("search", {"query": "ocelot"}))
+    assert [(h["path"], h["line"]) for h in res.structured_content["result"]] == [("journal/d.md", 1)]

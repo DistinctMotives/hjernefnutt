@@ -291,6 +291,7 @@ def test_mcp_finding_reading_and_surgical_edits(tmp_path, monkeypatch):
     assert [n["path"] for n in res("list_notes", {"tag": "legacy"})["notes"]] == ["projects/old.md"]
     assert res("list_notes", {"where": {"status": None}})["total"] == 2  # archive note and digest have no status
     assert res("grep_notes", {"text": "LYSOOB-01"}) == [{"path": "projects/box.md", "line": 11, "text": "host lysoob-01 runs vyos"}]
+    assert res("grep_notes", {"text": r"lysoob\-01 runs"}) == res("grep_notes", {"text": "LYSOOB-01"})  # escaped like a regex
 
     # bounded reads
     o = res("read_note", {"path": "projects/box.md", "outline": True})

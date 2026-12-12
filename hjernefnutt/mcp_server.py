@@ -334,7 +334,10 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
                 fm = _frontmatter(text)[0]
                 if h["source"] != "note" or not all(_fm_match(fm.get(k), v) for k, v in where.items()):
                     continue
-            sec = find_section(text, h["heading"]) if h["heading"] and h["source"] == "note" else None
+            try:
+                sec = find_section(text, h["heading"]) if h["heading"] and h["source"] == "note" else None
+            except PathError:  # the same heading twice in the note: point at its start rather than fail the search
+                sec = None
             out.append({**{k: h[k] for k in ("path", "title", "heading", "snippet", "tags", "score")},
                         "line": sec["line"] if sec else 1, **({"source": h["source"]} if h["source"] != "note" else {})})
             if len(out) == limit:
@@ -352,7 +355,11 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     def grep_notes(text: str, folder: str = "", limit: int = 50) -> list[dict]:
         """Every line containing this exact text (case-insensitive, not a regex): for names, hostnames, ids, versions
         and other things semantic search blurs. Returns path, line and the line's text."""
-        return shared.grep(text, folder, max(1, min(limit, 200)))
+        limit = max(1, min(limit, 200))
+        hits = shared.grep(text, folder, limit)
+        if not hits and (plain := re.sub(r"\\(\W)", r"\1", text)) != text:  # an agent escaped it as a regex: v0\.9\.0
+            hits = shared.grep(plain, folder, limit)
+        return hits
 
     @tool(annotations=ro)
     def read_note(path: str, section: str = "", lines: str = "", outline: bool = False, head: int = 0,

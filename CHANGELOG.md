@@ -2,6 +2,13 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.43 (2026-12-12)
+
+- **Agent stats is easier to read.** Tiles have a number, a one-word label and one short line, so nothing wraps. Recent errors is a list instead of a wide table, and a mistake repeated shows once with how often (×3). The chart shows just day numbers, Per key and Per tool sit side by side, and long names in the lists end in "…" instead of wrapping. On a phone everything fits the screen.
+- **A search no longer fails on one odd note.** A note with the same heading twice (e.g. a journal started by two agents at once) made every search that hit it fail. That hit now points at the top of the note.
+- **No second header when two agents start the same note.** An append that begins with a new note's frontmatter and title, to a note that already exists, adds just the lines.
+- **`grep_notes` forgives regex escapes.** Exact text like `v0\.9\.0` that finds nothing is tried again without the backslashes.
+
 ## 0.0.42 (2026-12-11)
 
 No changes to the app itself; nothing to do when updating.
