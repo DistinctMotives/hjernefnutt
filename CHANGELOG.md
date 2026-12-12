@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.59 (2026-12-12)
+
+- Sidebar: daily journal notes are grouped by month, newest first, with the newest month open. Open and closed months are remembered. The files stay in `journal/`; it only changes how the sidebar shows them. Settings → "Group the journal by month" turns it off.
+
 ## 0.0.58 (2026-12-12)
 
 - Brain health: the top lists each group with its count and jumps to it. Checks with nothing to fix are gathered on one line at the end of their group instead of sitting between the lists. The page has one reading width, Suggest is always visible (quiet until you hover the row), the scan panel no longer repeats its heading, and the search index status moved to the end.

@@ -110,6 +110,7 @@
   #pins a { display:flex; align-items:center; gap:6px; } #pins .nm { overflow:hidden; text-overflow:ellipsis; }
   .tree .unseen::after, #pins .unseen::after, .tree details:not([open]):has(.unseen) > summary::after { content:""; margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--acc); flex:none; }
   .tree .root > summary { color:var(--fg); font-weight:500; }
+  .tree .vgrp > summary { color:var(--mut); } .tree .vgrp > summary .n { font-size:12px; opacity:.8; } .tree .vgrp[open] > summary { color:var(--fg); }
   .tree .root + .root { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }  /* divides the mcp and private vaults */
   .tree .root > :not(summary) { margin-left:14px; }  /* a vault's folders sit under its name */
   .side-list a { display:block; padding:5px 8px; border-radius:7px; color:var(--fg); text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -685,6 +686,8 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
     <input type="checkbox" id="set-homeask" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Ask box on the home view"></div>
   <div class="setrow"><div><b>Count on the Tasks button</b><div class="mut">How many open <code>- [ ]</code> tasks there are across your notes, in grey.</div></div>
     <input type="checkbox" id="set-taskcount" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Count on the Tasks button"></div>
+  <div class="setrow"><div><b>Group the journal by month</b><div class="mut">Daily notes in the sidebar under one fold per month, newest first. The files stay where they are.</div></div>
+    <input type="checkbox" id="set-jmonths" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Group the journal by month"></div>
   <h3 class="setgrp">For the whole brain</h3>
   <div class="setrow"><div><b>Weekly digest</b><div class="mut">A note per week in the mcp vault with new and changed notes and tasks.</div></div>
     <select class="txt" id="set-digest" aria-label="Weekly digest"><option value="auto">Automatic</option><option value="manual">Only when I ask</option><option value="off">Off</option></select></div>
@@ -989,16 +992,31 @@ const openDirs = new Set(parse(store.openDirs, ['mcp', 'private']));
 let unseen = new Set();
 const folderIcon = id => { const fc = fcolor(id);
   return fc ? I.folder.replace('<svg ', `<svg style="color:${fc};fill:color-mix(in srgb, ${fc} 28%, transparent)" `) : I.folder; };
+const DAYNOTE = /^(\d{4})-(\d\d)-\d\d\.md$/;
 function treeHtml(side, list) {
   const root = Object.create(null);  // a note or folder may be called "__proto__" or "constructor"
   for (const p of list) { let n = root; const parts = p.split('/'); parts.slice(0, -1).forEach(d => n = (n[d + '/'] ??= Object.create(null))); n[parts.at(-1)] = p; }
-  const walk = (node, prefix) => Object.keys(node).sort((a, b) => (b.endsWith('/') - a.endsWith('/')) || a.localeCompare(b)).map(k => {
+  const leaf = (k, p) => { const cls = [current?.side === side && current?.path === p ? 'cur' : '', unseen.has(side + ':' + p) ? 'unseen' : ''].join(' ');
+    return `<a href="#" draggable="${!p.startsWith('files/')}" class="${cls}" data-side="${side}" data-path="${esc(p)}" title="${esc(p)}">${p.startsWith('files/') ? I.doc : I.file}<span class="nm">${esc(k.replace(/\.md$/, ''))}</span>${MORE}</a>`; };
+  const walk = (node, prefix, keys = Object.keys(node)) => keys.sort((a, b) => (b.endsWith('/') - a.endsWith('/')) || a.localeCompare(b)).map(k => {
     if (k.endsWith('/')) { const id = prefix + k;
       return `<details data-dir="${esc(id)}" ${openDirs.has(id) ? 'open' : ''}><summary title="${esc(id.slice(0, -1).replace(/^[^/]+\//, ''))}">${I.chev}${folderIcon(id)}<span class="nm">${esc(k.slice(0, -1))}</span>${MORE}</summary>
-        <div class="kids">${walk(node[k], id)}</div></details>`; }
-    const p = node[k], cls = [current?.side === side && current?.path === p ? 'cur' : '', unseen.has(side + ':' + p) ? 'unseen' : ''].join(' ');
-    return `<a href="#" draggable="${!p.startsWith('files/')}" class="${cls}" data-side="${side}" data-path="${esc(p)}" title="${esc(p)}">${p.startsWith('files/') ? I.doc : I.file}<span class="nm">${esc(k.replace(/\.md$/, ''))}</span>${MORE}</a>`;
+        <div class="kids">${DIR.journal && id === side + '/' + DIR.journal && settings.journalMonths !== false ? months(node[k], id) : walk(node[k], id)}</div></details>`; }
+    return leaf(k, node[k]);
   }).join('');
+  // Settings → "Group the journal by month": daily notes under one fold per month, newest first and the newest open
+  // (closing it is remembered as "closed:<id>"). Display only: the files stay in journal/, so a drop or right-click in a
+  // month still means the journal folder (the folds have data-vdir, not data-dir).
+  const months = (node, id) => {
+    const days = Object.keys(node).filter(k => DAYNOTE.test(k)).sort().reverse(), by = new Map();
+    for (const k of days) { const m = k.slice(0, 7); by.has(m) || by.set(m, []); by.get(m).push(k); }
+    const rest = Object.keys(node).filter(k => !DAYNOTE.test(k)), newest = days[0]?.slice(0, 7);
+    return walk(node, id, rest.filter(k => k.endsWith('/'))) + [...by].map(([m, ks]) => { const vid = id + m + '/';
+      const open = m === newest ? !openDirs.has('closed:' + vid) : openDirs.has(vid);
+      const label = new Date(+m.slice(0, 4), +m.slice(5) - 1, 1).toLocaleString('en', {month: 'long', year: 'numeric'});
+      return `<details class="vgrp" data-vdir="${esc(vid)}" ${m === newest ? 'data-newest' : ''} ${open ? 'open' : ''}><summary>${I.chev}<span class="nm">${label}</span><span class="n">${ks.length}</span></summary>
+        <div class="kids">${ks.map(k => leaf(k, node[k])).join('')}</div></details>`; }).join('') + walk(node, id, rest.filter(k => !k.endsWith('/')));
+  };
   return `<details class="root" data-dir="${side}" ${openDirs.has(side) ? 'open' : ''}><summary>${I.chev}${sideIcon(side)}<span>${side}</span>${MORE}</summary>${walk(root, side + '/')}</details>`;
 }
 async function loadTree(fresh) {
@@ -1006,7 +1024,9 @@ async function loadTree(fresh) {
   loadChannels();
   $('#tree').innerHTML = SIDES.map(s => treeHtml(s, paths[s])).join('');
   $('#icount').textContent = SIDES.reduce((n, s) => n + paths[s].filter(p => p.startsWith(DIR.inbox)).length, 0) || '';
-  $$('#tree details').forEach(d => d.ontoggle = () => { d.open ? openDirs.add(d.dataset.dir) : openDirs.delete(d.dataset.dir);
+  $$('#tree details').forEach(d => d.ontoggle = () => { const v = d.dataset.vdir;
+    if (v && d.hasAttribute('data-newest')) d.open ? openDirs.delete('closed:' + v) : openDirs.add('closed:' + v);  // the newest month is open unless closed
+    else { const id = v || d.dataset.dir; d.open ? openDirs.add(id) : openDirs.delete(id); }
     store.openDirs = JSON.stringify([...openDirs]); });
   renderPins();
 }
@@ -1037,7 +1057,7 @@ $('#pins').oncontextmenu = e => { const a = e.target.closest('a[data-path]'); if
   menu(e, `${side}/${path}`, [{label: 'Open', run: () => openNote(side, path)}, {label: 'Unpin', run: () => togglePin(side, path)}]); };
 $('#tree').onclick = e => {
   const sum = e.target.closest('summary');
-  if (sum && e.detail && !e.target.closest('.chev')) {  // e.detail 0 = keyboard: keep the native fold
+  if (sum && e.detail && !e.target.closest('.chev') && sum.parentElement.dataset.dir) {  // a month fold just folds  // e.detail 0 = keyboard: keep the native fold
     e.preventDefault(); const d = sum.parentElement; d.open = true;
     const [side, ...rest] = d.dataset.dir.split('/'); return openFolder(side, rest.join('/'));
   }
@@ -1790,6 +1810,7 @@ function openSettings() {
   $$('#set-theme button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (settings.theme || '')));
   $('#set-homeask').checked = settings.homeAsk !== false;
   $('#set-taskcount').checked = !!settings.taskCount;
+  $('#set-jmonths').checked = settings.journalMonths !== false;
   $('#set-guide').checked = settings.guideReview !== false; $('#set-guide-name').textContent = DIR.guide;
   const opt = (side, p) => `<option value="${side}:${esc(p)}" ${settings.start === side + ':' + p ? 'selected' : ''}>${esc(side)}/${esc(p)}</option>`;
   $('#set-start').innerHTML = `<option value="">Brain (home screen)</option>` + SIDES.map(side =>
@@ -1923,6 +1944,7 @@ $('#set-remind').value = remindSetting();
 if (!DIR.notify) { $('#set-remind').disabled = true; $('#set-remind-note').textContent = 'Needs NOTIFY_URL (an ntfy topic or other webhook) in the container settings.'; }
 $('#set-remind').onchange = () => { settings.remind = $('#set-remind').value; store.settings = JSON.stringify(settings); };
 $('#set-guide').onchange = () => { settings.guideReview = $('#set-guide').checked; store.settings = JSON.stringify(settings); };
+$('#set-jmonths').onchange = () => { settings.journalMonths = $('#set-jmonths').checked; store.settings = JSON.stringify(settings); loadTree(paths); };
 $('#set-taskcount').onchange = () => { settings.taskCount = $('#set-taskcount').checked; store.settings = JSON.stringify(settings); refreshCounts().catch(() => {}); };
 $('#set-homeask').onchange = () => { settings.homeAsk = $('#set-homeask').checked; store.settings = JSON.stringify(settings); $('#homeask').hidden = !settings.homeAsk; };
 $('#homeask').hidden = settings.homeAsk === false;
