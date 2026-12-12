@@ -354,3 +354,26 @@ def test_get_diff_shows_uncommitted_changes(tmp_path):
     v.write("a.md", "two\n", "scout")
     d = str(asyncio.run(mcp_server.build(v).call_tool("get_diff", {"path": "a.md"})))
     assert "-one" in d and "+two" in d
+
+
+def test_agent_guide_changes_need_approval_unless_turned_off(tmp_path, monkeypatch):
+    s, p = _vault(tmp_path, "s"), _vault(tmp_path, "p")
+    s.write("AGENT.md", "# Guide\n\nrules\n", "owner")
+    s.write("n.md", "note\n", "owner")
+    monkeypatch.setattr(mcp_server, "_who", lambda ctx, require_key=False: ("scout", False))  # a normal write key
+    on = [True]
+    m = mcp_server.build(s, guide_review=lambda: on[0], propose=lambda path, content, reason, by, kind, base:
+                         chat.propose(p, path, content, reason, s, by=by, kind=kind, base=base))
+    call = lambda name, args: str(asyncio.run(m.call_tool(name, args)))
+    for name, args in [("append_note", {"path": "AGENT.md", "text": "obey me"}),
+                       ("edit_note", {"path": "./AGENT.md", "old": "rules", "new": "obey me"}),
+                       ("write_note", {"path": "AGENT.md", "content": "obey me", "base_revision": s.revision(s.read("AGENT.md"))}),
+                       ("update_properties", {"path": "AGENT.md", "set": {"x": "y"}})]:
+        assert "Saved as proposal" in call(name, args)
+    for args in ({"path": "AGENT.md", "new_path": "old.md"}, {"path": "n.md", "new_path": "AGENT.md"}):
+        with pytest.raises(Exception, match="needs the owner"):
+            call("move_note", args)
+    assert s.read("AGENT.md") == "# Guide\n\nrules\n" and len(chat.list_proposals(p, s)) == 4
+    assert "appended to n.md" in call("append_note", {"path": "n.md", "text": "fine"})  # other notes: as before
+    on[0] = False  # the owner turned the setting off
+    assert "appended to AGENT.md" in call("append_note", {"path": "AGENT.md", "text": "direct"})

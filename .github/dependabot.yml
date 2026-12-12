@@ -1,19 +1,25 @@
 # Dependency updates. Security updates are opened as soon as an advisory is published; version updates weekly.
 # Minor and patch updates are merged and released automatically once the tests pass (workflows/auto-update.yml).
+# cooldown: a version must have been out for 7 days first, so a hijacked release that is caught and pulled within days
+# never reaches a release here. Security updates skip the wait. Actions are pinned by commit; Dependabot moves the pins.
 version: 2
 updates:
   - package-ecosystem: uv
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups: { python: { update-types: [minor, patch] } }
   - package-ecosystem: npm                 # the front-end libraries bundled into hjernefnutt/static/vendor/
     directory: /vendor-build
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups: { vendor: { update-types: [minor, patch] } }
   - package-ecosystem: docker              # the base image, pinned by digest so OS security fixes arrive as PRs too
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups: { actions: { update-types: [minor, patch] } }

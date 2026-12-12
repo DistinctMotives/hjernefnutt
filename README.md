@@ -21,7 +21,8 @@ The vaults are plain Markdown folders, so Obsidian and any other editor keep wor
   git commit under that agent's name.
 - **19 tools** to search, read and make small, careful edits (list under [Connect an agent](#connect-an-agent)).
 - **Guard rails:** review mode turns an agent's writes into proposals you approve, keys can be read-only, writes that look
-  like secrets are refused, and concurrent edits are caught instead of overwritten.
+  like secrets are refused, concurrent edits are caught instead of overwritten, and changes to the agent guide
+  (`AGENT.md`, which every agent follows) wait for your approval unless you turn that off in Settings.
 - **See what they do:** a live feed of every call, stats per agent, and every change with a diff and undo.
 
 **For you**
@@ -79,7 +80,7 @@ hjernefnutt ──────┼─ web UI + /api (password) ── both vaults
   query. The private vault has its own settings and never uses the mcp vault's: give it only a server you trust.
 - **And the reranker.** With `RERANK_MODEL` set, the reranker server (`RERANK_URL`, by default `CHAT_BASE_URL`) gets
   each chat question and MCP search query with the text of the notes found for it, from both vaults for the chat.
-- **The web UI is locked down:** password login with lockout, `SameSite` session cookies signed with a random secret
+- **The web UI is locked down:** password login with a lockout per client address, `SameSite` session cookies signed with a random secret
   (logging out revokes them), a custom-header CSRF check, and a strict Content Security Policy. Every library is bundled
   locally, so the page never loads code from elsewhere.
 - **Notes are untrusted input.** Agents and clipped pages write notes, so their HTML is sanitised, a shared note can't

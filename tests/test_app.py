@@ -41,7 +41,7 @@ def client(app):
 def test_login_attempts_are_counted_before_the_check():
     from hjernefnutt.auth import Sessions
     s = Sessions("me", PW)
-    assert s.attempt("me", PW) is True and s.fails == []  # a right password gives its slot back
+    assert s.attempt("me", PW) is True and s.fails == {}  # a right password gives its slot back
     res, start = [], threading.Barrier(20)
 
     def guess():
@@ -52,6 +52,7 @@ def test_login_attempts_are_counted_before_the_check():
     [t.join() for t in ts]
     assert res.count(False) == 8 and res.count(None) == 12  # parallel guesses can't slip past the limit
     assert s.attempt("me", PW) is None  # locked, even for the right password
+    assert s.attempt("me", PW, "10.0.0.9") is True  # but only for that client: someone else's guesses don't lock the owner out
 
 
 def test_overlong_password_is_refused_without_scrypt(monkeypatch):
@@ -214,7 +215,7 @@ def test_basic_auth_still_works(app):
     from fastapi.testclient import TestClient
     h = {"Authorization": "Basic " + base64.b64encode(f"owner:{PW}".encode()).decode()}
     assert TestClient(app.app).get("/api/tree", headers=h).status_code == 200
-    assert app.sessions.fails == []
+    assert app.sessions.fails == {}
 
 
 def test_note_names_an_agent_before_git_commits(app, client):

@@ -40,7 +40,7 @@ class Sessions:
         self.revoked: dict[str, int] = st.get("revoked", {})  # signature -> expiry, for logged-out cookies
         if not st.get("secret"):
             self._save()
-        self.fails: list[float] = []
+        self.fails: dict[str, list[float]] = {}  # client address -> times of its recent failed logins
 
     def _save(self):
         if self.secret_path:
@@ -72,23 +72,29 @@ class Sessions:
             self.key, self.revoked = secrets.token_bytes(32), {}
             self._save()
 
-    def attempt(self, username: str, password: str) -> bool | None:
-        """A login check under the lockout: True/False, or None while locked out (8 failures in 15 min).
-        Each attempt takes its slot before the slow scrypt check, so parallel guesses can't all slip past the counter;
-        a right one gives its slot back. Not cleared on success: a script's Basic-auth call would then reset the lockout."""
-        # ponytail: one global counter (single owner); behind a proxy every visitor shares it, so an attacker can
-        # delay the owner's login for 15 min but never get in. Per-IP limits if that ever matters.
+    def attempt(self, username: str, password: str, client: str = "") -> bool | None:
+        """A login check under the lockout: True/False, or None while `client` (its address) is locked out (8 failures
+        in 15 min). Counted per client, so someone guessing from elsewhere can't lock the owner out. Each attempt takes
+        its slot before the slow scrypt check, so parallel guesses can't all slip past the counter; a right one gives
+        its slot back. Not cleared on success: a script's Basic-auth call would then reset the lockout."""
+        # The address is the connection's, or X-Forwarded-For only from a proxy in FORWARDED_ALLOW_IPS (uvicorn): a
+        # header anyone can send would let a guesser pick a new "address" per try. Visitors behind an untrusted proxy
+        # share the proxy's counter.
         now = time.time()
         with self.lock:
-            self.fails = [t for t in self.fails if now - t < 900]
-            if len(self.fails) >= 8:
+            self.fails = {c: recent for c, ts in self.fails.items() if (recent := [t for t in ts if now - t < 900])}
+            mine = self.fails.setdefault(client, [])
+            if len(mine) >= 8:
                 return None
-            self.fails.append(now)
+            mine.append(now)
         ok = len(username) <= MAX_PASSWORD and len(password) <= MAX_PASSWORD and self.check_login(username, password)
         if ok:
             with self.lock:
-                if now in self.fails:
-                    self.fails.remove(now)
+                mine = self.fails.get(client, [])
+                if now in mine:
+                    mine.remove(now)
+                if not mine:
+                    self.fails.pop(client, None)
         return ok
 
     def _sig(self, exp: int) -> str:

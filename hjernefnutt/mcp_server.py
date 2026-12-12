@@ -253,19 +253,26 @@ def _audited(call_tool, path: Path):
     return run
 
 
-def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, patterns=(), audit: Path | None = None) -> MCPServer:
+def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, patterns=(), audit: Path | None = None,
+          guide_review=lambda: False) -> MCPServer:
     """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank).
     require_key: every write must come through the HTTP auth middleware (the app sets it; in-process tests don't).
     propose(path, content, reason, by, kind, base) -> id: where writes from a key in review mode go (the owner's
     proposals). Only this function is passed in, never the private vault: MCP can queue a proposal but read nothing.
     patterns: extra (name, regex) secret patterns (see load_patterns).
     audit: a JSONL file that gets one line per tool call (see _audited); None logs nothing."""
-    who = functools.partial(_who, require_key=require_key)
+    _author = functools.partial(_who, require_key=require_key)
+
+    def who(ctx: Context, *paths: str) -> tuple[str, bool]:
+        """(author, review). Review is the key's own mode, or, for the agent guide while the owner's setting is on,
+        every key's: all agents follow that note, so a change to it waits for the owner."""
+        a, review = _author(ctx)
+        return a, review or (GUIDE in paths and bool(guide_review()))
 
     def proposed(path: str, content: str, by: str, kind: str = "replace", base: str | None = None) -> str:
         if propose is None:
             raise PermissionError("this key is in review mode, but proposals aren't available here")
-        pid = propose(path, content, f"from {by} (review mode)", by, kind, base)
+        pid = propose(path, content, f"from {by} ({'agent guide' if path == GUIDE else 'review mode'})", by, kind, base)
         return (f"Saved as proposal {pid} for the owner to review; it is not in the brain until approved. "
                 "Don't retry or write it again.")
     mcp = MCPServer("hjernefnutt", instructions=RULES)
@@ -420,7 +427,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         if p.exists() and base_revision is None:
             raise ValueError(f"{path} already exists. Call read_note('{path}') first, merge your change into its "
                              "content, and pass its revision as base_revision (or use edit_note for a small change).")
-        a, review = who(ctx)
+        a, review = who(ctx, path)
         no_secrets(content, current(path)[0], "the note")
         base = "" if base_revision is None else base_revision
         if review:  # the same conflict check as a write, now; approving checks it again
@@ -438,7 +445,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         base_revision is optional: without it the edit applies as long as `old` is still there once."""
         path = shared.canon(path)
         guard(path)
-        a, review = who(ctx)
+        a, review = who(ctx, path)
         no_secrets(new, old, "new")
         if review:
             text, now = current(path)
@@ -460,7 +467,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     def append_note(path: str, text: str, ctx: Context, heading: str = "",
                     position: Literal["end", "start", "auto"] = "end") -> str:
         path = shared.canon(path)
-        a, review = who(ctx)
+        a, review = who(ctx, path)
         no_secrets(text)
         if path.startswith(CHANNELS):
             if review:
@@ -483,7 +490,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         formatting and comments."""
         path = shared.canon(path)
         guard(path)
-        a, review = who(ctx)
+        a, review = who(ctx, path)
         old = current(path)[0]
         no_secrets(with_properties(old, set, unset), old, "the note")
         if review:
@@ -502,9 +509,10 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         path, new_path = shared.canon(path), shared.canon(new_path)
         guard(path)
         guard(new_path, dest=True)
-        a, review = who(ctx)
+        a, review = who(ctx, path, new_path)
         if review:
-            raise PermissionError("this key is in review mode: moves need the owner. Ask them to move it.")
+            raise PermissionError(f"moving the agent guide ({GUIDE}) needs the owner. Ask them to move it." if GUIDE in (path, new_path)
+                                  else "this key is in review mode: moves need the owner. Ask them to move it.")
         changed = shared.move(path, new_path, a)
         return {"moved": f"{path} → {new_path}", "links_updated_in": changed}
 

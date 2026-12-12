@@ -75,7 +75,7 @@ PUBLIC = {"/login", "/favicon.ico", "/share", "/sw.js"}
 rerank = (functools.partial(chat.rerank, RERANK_URL, RERANK_MODEL, api_key=env.get("RERANK_API_KEY", ""))
           if RERANK_URL and RERANK_MODEL else None)
 AUDIT = files / "mcp-audit.jsonl"  # one line per MCP tool call (key, tool, compact args; never note text)
-mcp = mcp_server.build(shared, rerank, require_key=True, audit=AUDIT, patterns=mcp_server.load_patterns(files / "secret-patterns.txt"),  # the mcp vault only, by construction; writes need a key
+mcp = mcp_server.build(shared, rerank, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(), patterns=mcp_server.load_patterns(files / "secret-patterns.txt"),  # the mcp vault only, by construction; writes need a key
                        # review-mode keys queue proposals in private outbox/: a write-only door, MCP never gets the vault
                        propose=lambda path, content, reason, by, kind, base:
                            chat.propose(private, path, content, reason, shared, by=by, kind=kind, base=base))
@@ -124,6 +124,10 @@ app = FastAPI(title="hjernefnutt", lifespan=lifespan, docs_url=None, redoc_url=N
 app.router.routes.extend(mcp_app.routes)  # served at exactly /mcp (a Mount would 307-redirect to /mcp/)
 
 
+def _client(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
 @app.middleware("http")
 async def auth(request: Request, call_next):
     path, h = request.url.path, request.headers.get("authorization", "")
@@ -141,7 +145,7 @@ async def auth(request: Request, call_next):
             u, _, pw = base64.b64decode(h.removeprefix("Basic ")).decode().partition(":")
         except ValueError:
             u = pw = ""
-        ok = await asyncio.to_thread(sessions.attempt, u, pw)  # same lockout as the login form; scrypt off the event loop
+        ok = await asyncio.to_thread(sessions.attempt, u, pw, _client(request))  # same lockout as the login form; scrypt off the event loop
     if not ok:
         if path.startswith(("/api/", "/files/")):
             return JSONResponse({"error": "login required"}, 401)
@@ -222,7 +226,7 @@ def _with_session(r, request: Request):
 
 @app.post("/login")
 def login(request: Request, username: str = Form(""), password: str = Form("")):
-    ok = sessions.attempt(username, password)
+    ok = sessions.attempt(username, password, _client(request))
     if ok is None:
         return RedirectResponse("/login?e=locked", 303)
     if not ok:
@@ -239,7 +243,7 @@ class PasswordIn(BaseModel):
 
 @app.post("/api/password")
 def change_password(body: PasswordIn, request: Request):
-    ok = sessions.attempt(sessions.username, body.current)
+    ok = sessions.attempt(sessions.username, body.current, _client(request))
     if ok is None:
         raise HTTPException(429, "too many failed attempts, try again in 15 minutes")
     if not ok:
@@ -588,6 +592,15 @@ def changelog():
         return {"version": VERSION, "markdown": (ROOT / "CHANGELOG.md").read_text()}
     except OSError:
         return {"version": VERSION, "markdown": "No changelog in this build. See the releases page on GitHub."}
+
+
+def guide_review() -> bool:
+    """Settings > "Agents' changes to the guide need my approval" (on unless turned off): the guide is what every agent
+    is told to follow, so one misled agent could otherwise instruct all the others."""
+    try:
+        return json.loads(_prefs().get("settings") or "{}").get("guideReview") is not False
+    except (ValueError, TypeError, AttributeError):
+        return True
 
 
 DIGEST_MODES = ("auto", "manual", "off")  # written automatically / only with the button / not at all

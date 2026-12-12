@@ -14,10 +14,10 @@ jobs:
     if: github.actor == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/npm_and_yarn/')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           ref: ${{ github.head_ref }}
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
         with:
           node-version: 22
       - run: npm ci && npm run build
@@ -45,7 +45,7 @@ jobs:
 
   merge:
     needs: [vendor, test]
-    if: always() && github.actor == 'dependabot[bot]' && needs.test.result == 'success' && needs.vendor.result != 'failure'
+    if: always() && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]' && needs.test.result == 'success' && needs.vendor.result != 'failure'
     runs-on: ubuntu-latest
     outputs:
       merged: ${{ steps.merge.outcome == 'success' }}
@@ -54,7 +54,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - id: meta
-        uses: dependabot/fetch-metadata@v3
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3
       - if: steps.meta.outputs.update-type == 'version-update:semver-major'
         run: |
           gh pr comment "$PR" --body "Major update: tests pass, but this needs a human review before merging."

@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.44 (2026-12-12)
+
+Three hardening changes from a security review.
+
+- **Changes to the agent guide need your approval.** Every agent follows `AGENT.md`, so one misled agent could instruct all the others through it. An agent's write to the guide now becomes a proposal you approve, from any key, and agents can't move it. **On by default:** turn it off under Settings > For the whole brain > "Approve changes to the agent guide" if your agents should keep editing it directly.
+- **Login lockout per client address.** Eight wrong passwords in 15 minutes now lock out only the address they came from, so someone guessing can't keep you from logging in. Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to the proxy's address so each visitor is counted on their own; otherwise they share the proxy's counter.
+- **Dependency updates wait 7 days.** Dependabot proposes a new version only once it has been out for a week (security updates skip the wait), the GitHub Actions are pinned by commit, and the image scanner by digest.
+
 ## 0.0.43 (2026-12-12)
 
 - **Agent stats is easier to read.** Tiles have a number, a one-word label and one short line, so nothing wraps. Recent errors is a list instead of a wide table, and a mistake repeated shows once with how often (×3). The chart shows just day numbers, Per key and Per tool sit side by side, and long names in the lists end in "…" instead of wrapping. On a phone everything fits the screen.

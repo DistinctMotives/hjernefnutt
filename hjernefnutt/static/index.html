@@ -651,6 +651,8 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
   <h3 class="setgrp">For the whole brain</h3>
   <div class="setrow"><div><b>Weekly digest</b><div class="mut">A note per week in the mcp vault with new and changed notes and tasks.</div></div>
     <select class="txt" id="set-digest" aria-label="Weekly digest"><option value="auto">Automatic</option><option value="manual">Only when I ask</option><option value="off">Off</option></select></div>
+  <div class="setrow"><div><b>Approve changes to the agent guide</b><div class="mut">Every agent follows <span id="set-guide-name"></span>, so an agent's change to it becomes a proposal you approve. Off: agents with a write key change it directly.</div></div>
+    <input type="checkbox" id="set-guide" style="width:18px;height:18px;accent-color:var(--acc)" aria-label="Approve changes to the agent guide"></div>
   <h3 class="setgrp">Account</h3>
   <div class="setrow" style="display:block"><div style="display:flex;align-items:center;gap:12px"><div><b>Password</b>
       <div class="mut">For signing in to this web UI. Changing it signs out every other browser.</div></div>
@@ -1749,6 +1751,7 @@ function openSettings() {
   $$('#set-theme button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (settings.theme || '')));
   $('#set-homeask').checked = settings.homeAsk !== false;
   $('#set-taskcount').checked = !!settings.taskCount;
+  $('#set-guide').checked = settings.guideReview !== false; $('#set-guide-name').textContent = DIR.guide;
   const opt = (side, p) => `<option value="${side}:${esc(p)}" ${settings.start === side + ':' + p ? 'selected' : ''}>${esc(side)}/${esc(p)}</option>`;
   $('#set-start').innerHTML = `<option value="">Brain (home screen)</option>` + SIDES.map(side =>
     `<optgroup label="${side}">${paths[side].filter(p => !p.startsWith('files/')).map(p => opt(side, p)).join('')}</optgroup>`).join('');
@@ -1874,6 +1877,7 @@ const digestMode = () => ['auto', 'manual', 'off'].includes(settings.digest) ? s
 $('#set-digest').value = digestMode();
 $('#set-digest').onchange = () => { settings.digest = $('#set-digest').value; store.settings = JSON.stringify(settings);
   if (view === 'changes') loadChanges(); };
+$('#set-guide').onchange = () => { settings.guideReview = $('#set-guide').checked; store.settings = JSON.stringify(settings); };
 $('#set-taskcount').onchange = () => { settings.taskCount = $('#set-taskcount').checked; store.settings = JSON.stringify(settings); refreshCounts().catch(() => {}); };
 $('#set-homeask').onchange = () => { settings.homeAsk = $('#set-homeask').checked; store.settings = JSON.stringify(settings); $('#homeask').hidden = !settings.homeAsk; };
 $('#homeask').hidden = settings.homeAsk === false;
