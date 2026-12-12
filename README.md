@@ -11,6 +11,9 @@ hjernefnutt is a self-hosted notes server. It keeps two git-backed Markdown vaul
 You get a fast web UI on top of both: an editor, search, a chat over all your notes, and tools for keeping the brain tidy.
 The vaults are plain Markdown folders, so Obsidian and any other editor keep working on them.
 
+It's built for one person: one owner login per instance, and any number of agents with their own keys. To share notes
+with someone else, each of you runs your own instance.
+
 ![The main page: vault tree, pinned notes, colored folders and the "Ask your brain" box](docs/screenshots/home.png)
 
 ## What it does
