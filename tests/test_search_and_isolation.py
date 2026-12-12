@@ -533,7 +533,8 @@ def test_combine_candidates(tmp_path):
     for r in ("res/a.md", "res/b.md", "res/topic-moc.md", "other/c.md", "res/seen.md"):
         v.write(r, "---\nreviewed: 2026-01-01\n---\nx" if "seen" in r else "x", "o")
     v.related = lambda rel, n=8: [{"path": p} for p in ("res/a.md", "res/b.md", "res/topic-moc.md", "other/c.md", "res/seen.md") if p != rel]
-    assert v.combine_candidates() == [("res/a.md", "res/b.md")]  # same folder only; MOCs and reviewed notes left out
+    # same folder only, MOCs left out; reviewed notes stay in (reviewed: is about age, not contradictions)
+    assert v.combine_candidates() == [("res/a.md", "res/b.md"), ("res/a.md", "res/seen.md"), ("res/b.md", "res/seen.md")]
 
 
 def test_chat_keeps_proposal_cards(tmp_path):

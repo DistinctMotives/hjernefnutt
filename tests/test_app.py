@@ -357,6 +357,76 @@ def test_combine_scan_keeps_only_conflicts_quoted_from_the_notes(app, client, mo
     assert [x["side"] for x in client.get("/api/health").json()["combine"]["conflicts"]] == ["private"]
 
 
+def test_fix_it_on_notes_that_disagree(app, client, monkeypatch):
+    app.private.write("own/x.md", "# X\n\n- Backups run at 02:00 nightly.\n- Kept 30 days.\n", "t")
+    app.private.write("own/y.md", "# Y\n\nBackups run at 04:00 nightly.\n", "t")
+    app.private.write("own/z.md", "# Z\n\nThe NAS is in the\nbasement closet.\n", "t")
+    app.private.write("own/w.md", "# W\n\nThe NAS is in the attic.\n", "t")
+    app.combined["conflicts"] = [
+        {"side": "private", "path": "own/x.md", "says": "Backups run at 02:00", "other": "own/y.md", "other_says": "Backups run at 04:00"},
+        {"side": "private", "path": "own/z.md", "says": "NAS is in the basement closet", "other": "own/w.md", "other_says": "NAS is in the attic"}]
+    x, z = client.get("/api/health").json()["combine"]["conflicts"]
+    monkeypatch.setattr(app, "CHAT_BASE_URL", "http://127.0.0.1:1")
+    seen = {}
+
+    async def model(system, prompt, *a, **k):
+        seen["prompt"] = prompt
+        return {"right": "b", "reason": "Y is newer.", "fix_a": "- Backups run at 04:00 nightly.", "fix_b": "Backups run at 04:00 nightly."}
+    monkeypatch.setattr(app.chat, "ask_json", model)
+    r = client.post("/api/health/conflict-fix", json=x).json()
+    assert "A's line: - Backups run at 02:00 nightly." in seen["prompt"]
+    # B's rewrite is its own line unchanged: nothing to offer there
+    assert r == {"line_a": "- Backups run at 02:00 nightly.", "line_b": "Backups run at 04:00 nightly.",
+                 "fix_a": "- Backups run at 04:00 nightly.", "fix_b": "", "right": "B", "reason": "Y is newer."}
+    # only a conflict the scan found, and one line only
+    assert client.post("/api/health/conflict-fix", json=x | {"says": "Kept 30 days"}).status_code == 409
+    assert client.post("/api/health/conflict-apply", json=x | {"choice": "a", "line": "two\nlines"}).status_code == 400
+    assert client.post("/api/health/conflict-apply", json=z | {"choice": "a", "line": "x"}).status_code == 409  # quote spans two lines
+    assert client.post("/api/health/conflict-apply", json=x | {"choice": "a", "line": r["fix_a"]}).json()["done"] == "changed x"
+    assert app.private.read("own/x.md") == "# X\n\n- Backups run at 04:00 nightly.\n- Kept 30 days.\n"
+    assert client.post("/api/health/conflict-apply", json=x | {"choice": "a", "line": "again"}).status_code == 409  # settled
+    # both can be true: set aside without touching either note
+    assert client.post("/api/health/conflict-apply", json=z | {"choice": "dismiss"}).json()["done"] == "set aside"
+    assert client.get("/api/health").json()["combine"]["conflicts"] == [] and "basement" in app.private.read("own/z.md")
+
+
+def test_set_aside_survives_a_new_scan(app, client, monkeypatch):
+    app.shared.write("kit/a.md", "---\nreviewed: 2026-01-01\n---\n# A\n\nThe UPS lasts 20 minutes.\n", "t")
+    app.shared.write("kit/b.md", "# B\n\nThe UPS lasts 40 minutes.\n", "t")
+    app.shared.write("kit/c.md", "# C\n\nUPS notes.\n", "t")
+    # reviewed: is about staleness: a reviewed note is still compared with its neighbours
+    monkeypatch.setattr(app.shared, "related", lambda r, n: [{"path": "kit/b.md"}] if r == "kit/a.md" else [])
+    assert app.shared.combine_candidates() == [("kit/a.md", "kit/b.md")]
+    monkeypatch.setattr(app.shared, "combine_candidates", lambda: [("kit/a.md", "kit/b.md"), ("kit/b.md", "kit/c.md")])
+    monkeypatch.setattr(app.private, "combine_candidates", lambda: [])
+    monkeypatch.setattr(app, "CHAT_BASE_URL", "http://127.0.0.1:1")
+
+    async def model(a, ta, b, tb, *_):
+        if a == "kit/a.md":
+            return {"merge": False, "conflict": {"a": "lasts 20 minutes", "b": "lasts 40 minutes"}}
+        return {"merge": True, "into": "A", "reason": "same topic"}
+    monkeypatch.setattr(app.chat, "combine", model)
+    scan = lambda: client.post("/api/health/combine-scan").text  # noqa: E731
+    combine = lambda: client.get("/api/health").json()["combine"]  # noqa: E731
+    scan()
+    (c,), (p,) = combine()["conflicts"], combine()["pairs"]
+    assert client.post("/api/health/conflict-apply", json=c | {"choice": "dismiss"}).json()["done"] == "set aside"
+    r = client.post("/api/health/apply", json={"side": "mcp", "path": p["path"], "kind": "combine", "target": p["other"], "choice": "keep"})
+    assert r.json()["done"] == "kept both" and "reviewed" not in app.shared.read(p["path"])
+    scan()
+    assert combine()["conflicts"] == [] and combine()["pairs"] == []
+    # one of the lines changes: the conflict is a new one and shows again
+    app.shared.write("kit/b.md", "# B\n\nThe UPS lasts 45 minutes.\n", "t")
+    monkeypatch.setattr(app.chat, "combine", lambda a, *x: model(a, *x) if a != "kit/a.md" else _async(
+        {"merge": False, "conflict": {"a": "lasts 20 minutes", "b": "lasts 45 minutes"}}))
+    scan()
+    assert [x["other_says"] for x in combine()["conflicts"]] == ["lasts 45 minutes"] and combine()["pairs"] == []
+
+
+async def _async(x):
+    return x
+
+
 def test_morning_summary_hour_follows_settings(app, client):
     set_ = lambda h: client.patch("/api/prefs", json={"settings": json.dumps({"remind": h})})  # noqa: E731
     assert set_("off").status_code == 200 and app.remind_hour() is None

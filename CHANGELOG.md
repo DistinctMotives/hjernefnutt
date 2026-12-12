@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.57 (2026-12-12)
+
+- Brain health: the local-model scan has its own group, "Checked by the local model", with a panel that says what it does, the scan button and when it last ran. "Could be combined" and "Notes that disagree" show only after a scan.
+- Notes that disagree: **Fix it** asks the local model which note is probably right and rewrites the other one's line. You pick the side, edit the line, and Apply changes only that line. "Both can be true" sets the pair aside.
+- Pairs you set aside ("Both can be true", or "Keep both" on Could be combined) are remembered, so a new scan doesn't show them again. A disagreement comes back only if one of its two lines changes.
+- Marking a note as reviewed no longer takes it out of the local-model scan: `reviewed:` is about a note being old, not about it contradicting another one.
+- Tests: every page now opens in a headless browser in CI, failing on any script or server error.
+
 ## 0.0.56 (2026-12-12)
 
 - **Morning summary in Settings.** "Morning summary" under "For the whole brain" turns it off or picks the hour (00:00 to 23:00). It's stored for the whole brain and used from the next check, without a restart; until you pick one, `REMIND_HOUR` decides (default 8). Without `NOTIFY_URL` the row is greyed out and says what it needs.

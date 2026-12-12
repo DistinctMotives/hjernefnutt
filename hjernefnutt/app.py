@@ -1079,6 +1079,28 @@ def _known_links() -> set[str]:
 
 
 combined: dict = {"scanned": None, "pairs": [], "conflicts": []}  # last "could be combined" scan; kept in memory (it costs a model call per pair)
+ASIDE = files / "health-aside.json"  # pairs and conflicts the owner set aside: later scans leave them out (it names notes: 0600)
+aside_lock = threading.Lock()
+
+
+def _aside() -> set[str]:
+    try:
+        return set(json.loads(ASIDE.read_text()))
+    except (OSError, ValueError):
+        return set()
+
+
+def _set_aside(key: str):
+    with aside_lock:
+        _write_private(ASIDE, sorted(_aside() | {key}))
+
+
+def _pair_key(x: dict) -> str:  # "could be combined": the two notes, either way round
+    return "pair\n" + x["side"] + "\n" + "\n".join(sorted((x["path"], x["other"])))
+
+
+def _conflict_key(x: dict) -> str:  # "disagree": the two notes and their two lines, so a changed line can be flagged again
+    return "conflict\n" + x["side"] + "\n" + "\n".join(sorted((f'{x["path"]}\n{_norm(x["says"])}', f'{x["other"]}\n{_norm(x["other_says"])}')))
 
 
 def _norm(s: str) -> str:  # for "is this quote in the note": case, spacing, Markdown marks and curly quotes don't count
@@ -1110,7 +1132,8 @@ def _conflicts(side: str | None = None) -> list[dict]:
             return _quoted(x["says"], v.read(x["path"])) and _quoted(x["other_says"], v.read(x["other"]))
         except (FileNotFoundError, ValueError):
             return False
-    return [x for x in combined["conflicts"] if side in (None, x["side"]) and holds(x)]
+    aside = _aside()
+    return [x for x in combined["conflicts"] if side in (None, x["side"]) and _conflict_key(x) not in aside and holds(x)]
 
 
 @app.get("/api/health")
@@ -1118,10 +1141,9 @@ def health():
     known = _known_links()
     out = {side: v.health(known) for side, v in vaults.items()}
     out["mcp"]["read_not_updated"] = mcp_server.read_not_updated(shared, AUDIT)  # agents only read the mcp vault
-    def alive(side: str, path: str) -> bool:  # still there, and not marked "keep both (reviewed)" since the scan
-        p = vault(side).safe_path(path)
-        return p.exists() and "reviewed" not in vault_frontmatter(p.read_text(errors="replace"))[0]
-    live = [x for x in combined["pairs"] if alive(x["side"], x["path"]) and alive(x["side"], x["other"])]
+    aside = _aside()
+    alive = lambda side, path: vault(side).safe_path(path).exists()  # noqa: E731
+    live = [x for x in combined["pairs"] if _pair_key(x) not in aside and alive(x["side"], x["path"]) and alive(x["side"], x["other"])]
     return out | {"combine": {"scanned": combined["scanned"], "pairs": live, "conflicts": _conflicts()}}
 
 
@@ -1156,6 +1178,76 @@ async def combine_scan():
     return StreamingResponse(run(), media_type="application/x-ndjson")
 
 
+class ConflictIn(BaseModel):
+    side: str
+    path: str
+    says: str
+    other: str
+    other_says: str
+    choice: str = ""  # apply only: a (change path's line) | b (change other's line) | dismiss (both can be true)
+    line: str = ""  # apply only: the new line
+
+
+def _stored_conflict(body: ConflictIn) -> dict:
+    """The conflict as the last scan stored it and as it still holds; the page can't name one the scan didn't find."""
+    for x in _conflicts(body.side):
+        if (x["path"], x["says"], x["other"], x["other_says"]) == (body.path, body.says, body.other, body.other_says):
+            return x
+    raise HTTPException(409, "that conflict is gone: one of the notes changed, or a new scan replaced it")
+
+
+def _quote_line(text: str, quote: str) -> int:
+    """Index of the one line that holds the quote; 409 if it spans lines (then it has to be fixed by hand)."""
+    for i, line in enumerate(text.split("\n")):
+        if _quoted(quote, line):
+            return i
+    raise HTTPException(409, "the quoted words run over several lines: open the note and fix it there")
+
+
+def _changed(v: Vault, rel: str) -> str:
+    d = v.last_commit_dates().get(rel)
+    return str(d)[:10] if d else "unknown"
+
+
+@app.post("/api/health/conflict-fix")
+async def conflict_fix(body: ConflictIn):
+    """The local model's take on a conflict: which line is right, and each line rewritten to agree with the other."""
+    if not CHAT_BASE_URL:
+        raise HTTPException(503, "CHAT_BASE_URL not configured")
+    x, v = _stored_conflict(body), vault(body.side)
+    ta, tb = v.read(x["path"]), v.read(x["other"])
+    la, lb = ta.split("\n")[_quote_line(ta, x["says"])], tb.split("\n")[_quote_line(tb, x["other_says"])]
+    try:
+        d = await chat.disagree(x["path"], ta, la, await asyncio.to_thread(_changed, v, x["path"]),
+                                x["other"], tb, lb, await asyncio.to_thread(_changed, v, x["other"]), CHAT_BASE_URL, CHAT_MODEL)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"chat model unavailable: {e or type(e).__name__}")
+    one = lambda s, old: s if (s := " ".join(str(s or "").split("\n")).rstrip()) and s != old.rstrip() else ""  # noqa: E731
+    right = str(d.get("right") or "").upper()
+    return {"line_a": la, "line_b": lb, "fix_a": one(d.get("fix_a"), la), "fix_b": one(d.get("fix_b"), lb),
+            "right": right if right in ("A", "B") else None, "reason": str(d.get("reason") or "")[:300]}
+
+
+@app.post("/api/health/conflict-apply")
+def conflict_apply(body: ConflictIn):
+    """Fix a conflict: replace the wrong note's quoted line with the line the owner settled on, or set it aside."""
+    x = _stored_conflict(body)
+    if body.choice == "dismiss":  # both can be true: remembered, so later scans leave it out until one of the lines changes
+        _set_aside(_conflict_key(x))
+        return {"done": "set aside"}
+    if body.choice not in ("a", "b") or not body.line.strip() or "\n" in body.line:
+        raise HTTPException(400, "choose a or b, with one new line")
+    v = vault(body.side)
+    path, quote = (x["path"], x["says"]) if body.choice == "a" else (x["other"], x["other_says"])
+    with v.lock:
+        text = v.read(path)
+        lines = text.split("\n")
+        i = _quote_line(text, quote)
+        lines[i] = body.line.rstrip() + ("\r" if lines[i].endswith("\r") else "")
+        v.write(path, "\n".join(lines), OWNER, base_revision=v.revision(text))
+    return {"done": f"changed {Path(path).stem}", "path": path}
+
+
 STATUSES = ("idea", "active", "paused", "done")
 
 
@@ -1175,14 +1267,14 @@ def _fix_options(v: Vault, kind: str, path: str, target: str) -> list[str]:
         return ["keep", "archive"]
     if kind == "thin":
         return ["keep", "archive"] + [f"merge:{r['path']}" for r in v.related(path, 4)]
-    if kind == "duplicate":
+    if kind in ("duplicate", "combine"):
         return [f"merge:{target}", f"absorb:{target}", "keep"]
     raise HTTPException(400, f"unknown fix: {kind}")
 
 
 class FixIn(NoteRef):
-    kind: str  # orphan | broken | status | stale | readstale | thin | duplicate | verify (apply only)
-    target: str = ""  # broken: the missing link target; duplicate: the other note
+    kind: str  # orphan | broken | status | stale | readstale | thin | duplicate | combine | verify (apply only)
+    target: str = ""  # broken: the missing link target; duplicate, combine: the other note
     choice: str = ""  # apply only
 
 
@@ -1196,7 +1288,7 @@ async def health_suggest(body: FixIn):
         return {"options": [], "choice": None, "reason": "Nothing to choose from in this vault."}
     try:
         text = v.read(body.path)
-        if body.kind == "duplicate":
+        if body.kind in ("duplicate", "combine"):
             text += f"\n\n----- {body.target}:\n" + v.read(body.target)
         d = await chat.fix(body.kind, body.path, text, options, body.target, CHAT_BASE_URL, CHAT_MODEL)
     except httpx.HTTPError as e:
@@ -1232,11 +1324,14 @@ def health_apply(body: FixIn):
     if body.kind == "verify":  # checked against the live system today
         v.update_properties(body.path, {"verified": date.today().isoformat()}, [], OWNER)
         return {"done": "verified today"}
-    if body.kind in ("stale", "readstale", "thin", "duplicate"):
+    if body.kind == "combine" and c == "keep":  # "could be combined", keep both: remembered for later scans; the notes stay as they are
+        _set_aside(_pair_key({"side": body.side, "path": v.canon(body.path), "other": v.canon(body.target)}))
+        return {"done": "kept both"}
+    if body.kind in ("stale", "readstale", "thin", "duplicate", "combine"):
         if c == "keep":
             v.update_properties(body.path, {"reviewed": date.today().isoformat()}, [], OWNER)
             return {"done": "marked as reviewed"}
-        if c == "archive" and body.kind != "duplicate":
+        if c == "archive" and body.kind not in ("duplicate", "combine"):
             dest = v.archive_path(body.path)
             v.move(body.path, dest, OWNER)
             return {"done": f"archived as {dest}"}

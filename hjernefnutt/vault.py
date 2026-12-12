@@ -1195,11 +1195,10 @@ class Vault:
 
     def combine_candidates(self) -> list[tuple[str, str]]:
         """Pairs of semantic neighbours in the same folder: what the "could be combined" scan asks the model about.
-        MOCs, top-level notes and notes marked reviewed: are left out."""
+        MOCs and top-level notes are left out (not notes marked reviewed:: that's about staleness, not contradictions)."""
         skip = folders(ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, INBOX, WEEKLY)
         live = {self.rel(p) for p in self.notes()}
-        live = {r for r in live if "/" in r and not r.startswith(skip) and not r.endswith("-moc.md")
-                and "reviewed" not in _frontmatter(self.read(r))[0]}
+        live = {r for r in live if "/" in r and not r.startswith(skip) and not r.endswith("-moc.md")}
         return sorted({tuple(sorted((r, o["path"]))) for r in live for o in self.related(r, 4)
                        if o["path"] in live and o["path"].rsplit("/", 1)[0] == r.rsplit("/", 1)[0]})
 

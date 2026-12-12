@@ -287,7 +287,12 @@
   .cnt.warn { background:color-mix(in srgb, var(--warn) 18%, transparent); color:var(--warn); } .cnt.ok { color:var(--ok); }
   .hsec .hint { color:var(--mut); font-size:13px; margin:3px 0 8px; max-width:70ch; }
   .hrow + .hrow, .hmore > .hrow:first-child { border-top:1px solid var(--line); }
-  .hdis + .hdis, .hmore > .hdis:first-child { border-top:1px solid var(--line); } .hdis { padding-bottom:4px; }
+  .hdis + .hdis, .hmore > .hdis:first-child { border-top:1px solid var(--line); } .hdis { padding-bottom:8px; }
+  .hdacts { margin:6px 8px 2px; } .hscan { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:0 0 22px; padding:12px 14px; border-radius:10px; background:var(--panel); }
+  .hscan > div { flex:1 1 320px; } .hscan .hint { margin:2px 0 0; color:var(--mut); font-size:13px; }
+  .csug { margin:8px 8px 4px; padding:10px 12px; border-radius:8px; background:var(--hover); display:grid; gap:8px; font-size:13px; }
+  .csug select, .csug textarea { font:13px var(--sans); padding:5px 8px; border:1px solid var(--line2); border-radius:6px; background:var(--bg); color:var(--fg); max-width:100%; }
+  .csug select { justify-self:start; } .csug .cline { display:grid; gap:4px; } .csug .cline textarea { width:100%; font-family:var(--mono); resize:vertical; } .csug .cold { overflow-wrap:anywhere; } .csug .acts { display:flex; gap:6px; }
   .hq { margin:0 8px 4px; padding:1px 10px; border-left:3px solid var(--warn); font-size:13px; overflow-wrap:anywhere; } .hsec [data-more] { margin:6px 8px 4px; }
   .hrow { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; padding:6px 8px; border-radius:5px; cursor:pointer; } .hrow .hn { overflow-wrap:anywhere; } .hrow:hover { background:var(--sel); } .hrow .x { color:var(--mut); font-size:12.5px; }
   .ptable { border-collapse:collapse; width:100%; font-size:13.5px; } .ptable th, .ptable td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
@@ -2868,20 +2873,60 @@ async function loadHealth() {
     , sec('Not verified recently', 'Notes with a <code>verified:</code> date older than VERIFY_DAYS (default 60 days). Check them against the live system, fix what changed, then mark them verified. Notes without <code>verified:</code> are never listed.',
       all('verify').map(([s, x]) => row(s, x.path, /^\d{4}-\d\d-\d\d$/.test(x.verified) ? 'verified ' + x.verified : `verified: "${esc(x.verified)}" is not a date`, 'verify')))
     , sec('Thin notes', 'Fewer than 40 words (MOCs, inbox and journal left out): stubs and placeholders. Fill them in, merge them into a related note, or archive them.', all('thin').map(([s, x]) => row(s, x.path, `${x.words} word${x.words === 1 ? '' : 's'}`, 'thin'))))
-    + group('Overlap', sec('Possible duplicates', 'Notes where most of the text also appears in another note. Merging keeps all the text in one note and archives the other.', all('duplicates').map(([s, x]) => row(s, x.path, `≈ ${esc(x.other)} · ${Math.round(x.overlap * 100)}% shared`, 'duplicate', x.other)))
-    , sec('Could be combined', `Similar notes in the same folder that the local model thinks would read better as one note.
-      ${chatOn ? `<button class="btn hs-scan" data-act="combine-scan">${r.combine.scanned ? 'Scan again' : 'Scan with the local model'}</button> <span class="mut" id="cscan-msg">${r.combine.scanned ? 'Last scan ' + ago(new Date(r.combine.scanned * 1000).toISOString()) : 'About a second per pair of notes.'}</span>` : 'Needs the chat model (CHAT_BASE_URL).'}`,
-      r.combine.pairs.map(x => row(x.side, x.path, `+ ${esc(x.other)}`, 'duplicate', x.other)), 'warn', true)
+    + group('Overlap', sec('Possible duplicates', 'Notes where most of the text also appears in another note. Merging keeps all the text in one note and archives the other.', all('duplicates').map(([s, x]) => row(s, x.path, `≈ ${esc(x.other)} · ${Math.round(x.overlap * 100)}% shared`, 'duplicate', x.other))))
+    // the model scan feeds the two checks under it: its own group, the scan first, the results only once there is a scan
+    + group('Checked by the local model', `<div class="hscan"><div><b>Scan with the local model</b><div class="hint">Compares similar notes in the same folder: could they be one note, and do they disagree on a fact?</div></div>
+      ${chatOn ? `<button class="btn${r.combine.scanned ? '' : ' p'}" data-act="combine-scan">${r.combine.scanned ? 'Scan again' : 'Scan now'}</button><span class="mut" id="cscan-msg">${r.combine.scanned ? 'Last scan ' + ago(new Date(r.combine.scanned * 1000).toISOString()) : 'About a second per pair of notes.'}</span>`
+        : '<span class="mut">Needs the chat model (CHAT_BASE_URL).</span>'}</div>`
+    , ...(r.combine.scanned ? [sec('Could be combined', 'Similar notes in the same folder that the local model thinks would read better as one note.',
+      r.combine.pairs.map(x => row(x.side, x.path, `+ ${esc(x.other)}`, 'combine', x.other)))
     // both notes, each with the line the model quoted from it (the server checked each quote is really there)
-    , sec('Notes that disagree', 'Related notes that state conflicting facts, found by the scan above. Check which is right and fix the other; once a quoted line changes, the pair drops off.',
-      r.combine.conflicts.map(x => `<div class="hdis">${[[x.path, x.says], [x.other, x.other_says]].map(([p, q]) => row(x.side, p) + `<div class="hq">${esc(q)}</div>`).join('')}</div>`)));
+    , sec('Notes that disagree', 'Related notes that state conflicting facts. Fix it lets the local model suggest which is right and rewrite the other line; you check it before anything changes.',
+      r.combine.conflicts.map((x, i) => `<div class="hdis">${[[x.path, x.says], [x.other, x.other_says]].map(([p, q]) => row(x.side, p) + `<div class="hq">${esc(q)}</div>`).join('')}`
+        + (chatOn ? `<div class="hdacts"><button class="btn p" data-act="cfix" data-i="${i}">Fix it</button></div>` : '') + '</div>'))] : []));
+  healthConflicts = r.combine.conflicts;
   $('#v-health').innerHTML = `<div class="page"><h1>Brain health</h1><div class="sub">Things that make the brain harder for you and the AIs to use. Click a note to open it${chatOn ? ', or press Suggest to let the local model propose a fix you can apply' : ''}.</div>
     <div class="hsum">${issues ? `<b>${issues}</b> thing${issues === 1 ? '' : 's'} to look at.` : '✓ All clear.'}</div>${body}</div>`;
   pollIndex();  // fills the Search card
   // the scan already decided: show its verdict ready to apply (merge the smaller note into the other one)
   const csec = [...$('#v-health').querySelectorAll('.hsec')].find(x => x.querySelector('h2')?.textContent.startsWith('Could be combined'));
-  r.combine.pairs.forEach((x, i) => csec?.querySelectorAll('.hrow')[i]?.after(fixBox('duplicate',
+  r.combine.pairs.forEach((x, i) => csec?.querySelectorAll('.hrow')[i]?.after(fixBox('combine',
     {options: [`merge:${x.other}`, `absorb:${x.other}`, 'keep'], choice: `merge:${x.other}`, reason: x.reason})));
+}
+let healthConflicts = [];
+const nname = p => p.split('/').pop().replace(/\.md$/, '');
+// Fix it on two notes that disagree: the model says which line is likely right and rewrites the other; the owner picks
+// (or edits the line, or sets the pair aside) and only Apply writes, as one edit of that one line
+async function conflictAct(b) {
+  const box = b.closest('.hdis'), x = healthConflicts[+(b.dataset.i ?? box.dataset.i)];
+  if (b.dataset.act === 'cfix') {
+    if (box.querySelector('.csug')) return;
+    b.disabled = true; b.textContent = 'Thinking…';
+    try {
+      const r = await api('/api/health/conflict-fix', json('POST', x)), a = nname(x.path), o = nname(x.other);
+      const pick = r.right === 'A' ? 'b' : r.right === 'B' ? 'a' : r.fix_a ? 'a' : 'b';
+      const d = document.createElement('div'); d.className = 'csug'; box.dataset.i = b.dataset.i;
+      d.dataset.fa = r.fix_a; d.dataset.fb = r.fix_b; d.dataset.la = r.line_a; d.dataset.lb = r.line_b;
+      d.innerHTML = `<div>${r.right ? `<b>${esc(r.right === 'A' ? a : o)}</b> is probably right. ` : '<b>Not sure which is right.</b> '}${esc(r.reason)}</div>
+        <select aria-label="What to do"><option value="a">${esc(o)} is right: change ${esc(a)}</option><option value="b">${esc(a)} is right: change ${esc(o)}</option><option value="dismiss">Both can be true: set them aside</option></select>
+        <div class="cline"><div class="mut cold"></div><textarea rows="2" aria-label="The new line"></textarea></div>
+        <div class="acts"><button class="btn p" data-act="capply">Apply</button><button class="btn" data-act="cclose">Close</button></div>`;
+      box.querySelector('.hdacts').before(d); b.closest('.hdacts').hidden = true;
+      const sel = d.querySelector('select'), show = () => { const c = sel.value, ln = d.querySelector('.cline');
+        ln.hidden = c === 'dismiss'; if (c === 'dismiss') return;
+        d.querySelector('.cold').textContent = 'Now: ' + d.dataset[c === 'a' ? 'la' : 'lb'];
+        ta.value = d.dataset[c === 'a' ? 'fa' : 'fb'] || d.dataset[c === 'a' ? 'la' : 'lb']; fit(); };
+      const ta = d.querySelector('textarea'), fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };  // grows with the line
+      sel.value = pick; sel.onchange = show; ta.oninput = fit; show();
+    } catch (err) { toast(err.status === 409 ? err.message : 'Could not ask the model: ' + err.message, 'bad'); if (err.status === 409) loadHealth(); }
+    b.disabled = false; b.textContent = 'Fix it'; return;
+  }
+  const d = b.closest('.csug');
+  if (b.dataset.act === 'cclose') { d.remove(); box.querySelector('.hdacts').hidden = false; return; }
+  const choice = d.querySelector('select').value, line = d.querySelector('textarea').value.replace(/\s*\n\s*/g, ' ');  // one line, even if Enter slipped in
+  b.disabled = true;
+  try { const r = await api('/api/health/conflict-apply', json('POST', {...x, choice, line})); toast(r.done); if (r.path) loadTree(); loadHealth(); }
+  catch (err) { toast(err.message, 'bad'); b.disabled = false; }
 }
 // Suggest on a health row: the local model picks from options the server lists (MOCs, existing notes, statuses, keep/archive)
 function fixBox(kind, r) {
@@ -2915,10 +2960,13 @@ const FIXLABEL = {orphan: o => `Link it from ${o}`, broken: o => `Point the link
   stale: o => o === 'keep' ? 'Keep (mark as reviewed)' : `Move to ${DIR.archive}`,
   readstale: o => o === 'keep' ? 'Keep (mark as reviewed)' : `Move to ${DIR.archive}`,
   thin: o => o === 'keep' ? 'Keep (mark as reviewed)' : o === 'archive' ? `Move to ${DIR.archive}` : `Merge into ${o.slice(6)}`,
-  duplicate: o => o === 'keep' ? 'Keep both (mark as reviewed)' : o.startsWith('merge:') ? `Merge this into ${o.slice(6)}` : `Merge ${o.slice(7)} into this`};
+  duplicate: o => o === 'keep' ? 'Keep both (mark as reviewed)' : o.startsWith('merge:') ? `Merge this into ${o.slice(6)}` : `Merge ${o.slice(7)} into this`,
+  combine: o => o === 'keep' ? 'Keep both (don\'t suggest again)' : FIXLABEL.duplicate(o)};
 $('#v-health').onclick = async e => {
   const more = e.target.closest('[data-more]');
   if (more) { more.previousElementSibling.hidden = false; return more.remove(); }
+  const cb = e.target.closest('button[data-act="cfix"], .csug button[data-act]'); if (cb) return conflictAct(cb);
+  if (e.target.closest('.csug')) return;
   const b = e.target.closest('button[data-act]'), sug = e.target.closest('.sug');
   if (sug && b) {
     const h = sug.previousElementSibling, {side, path, kind, target} = h.dataset;
