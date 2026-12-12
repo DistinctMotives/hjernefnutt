@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.55 (2026-12-12)
+
+- **The morning summary never goes out at night.** It's sent between `REMIND_HOUR` (default 8) and four hours later. Before, if the app wasn't running at that hour, it sent as soon as it started, even late in the evening; now that day is skipped (the Inbox and Tasks page still show what's due).
+
 ## 0.0.54 (2026-12-12)
 
 - **Due dates and reminders.** Dates live in the notes: end a task line with `📅 YYYY-MM-DD` (the Obsidian Tasks format), or give a note `due:` or `review:` (look at it again then) in its properties. Notes with `status: done` (or similar) no longer count. Agents are told the convention in the MCP instructions and in `docs/AGENT.md`.

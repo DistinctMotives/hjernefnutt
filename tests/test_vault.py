@@ -440,6 +440,8 @@ def test_due_dates_and_morning_summary(tmp_path):
     assert reminders.tick(vs, send, state, 8, datetime(2026, 12, 12, 8, 0))
     assert not reminders.tick(vs, send, state, 8, datetime(2026, 12, 12, 15, 0))  # once a day, restarts included
     assert len(sent) == 1 and state.read_text() == "2026-12-12"
+    assert not reminders.tick(vs, send, state, 8, datetime(2026, 12, 13, 23, 0))  # missed the morning (down, restarted late): not at night
+    assert reminders.tick(vs, send, state, 8, datetime(2026, 12, 14, 11, 50))  # a late start within the window still sends
 
 
 def test_push_a_date_a_week(tmp_path):

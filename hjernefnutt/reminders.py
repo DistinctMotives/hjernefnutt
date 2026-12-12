@@ -9,6 +9,7 @@ from pathlib import Path
 
 log = logging.getLogger("hjernefnutt.reminders")
 MAX_LINES = 12  # one message, however many dates agents write
+WINDOW = 4  # hours after REMIND_HOUR it may still go out (a late start); after that the day is skipped, never sent at night
 
 
 def dated(vaults: dict) -> list[dict]:
@@ -74,10 +75,10 @@ def push(v, x: dict, author: str, days: int = 7, today: date | None = None) -> s
 
 
 def tick(vaults: dict, notify, state: Path, hour: int, now: datetime | None = None) -> bool:
-    """Send today's summary once, at or after `hour` (local time). True if a message went out."""
+    """Send today's summary once, between `hour` and `hour + WINDOW` (local time). True if a message went out."""
     now = now or datetime.now()
     today = now.date().isoformat()
-    if now.hour < hour or (state.exists() and state.read_text().strip() == today):
+    if not hour <= now.hour < hour + WINDOW or (state.exists() and state.read_text().strip() == today):
         return False
     msg = summary(dated(vaults), now.date())
     state.write_text(today)  # also on a quiet day: a restart later today doesn't send it after all
