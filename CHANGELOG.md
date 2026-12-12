@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.47 (2026-12-12)
+
+- **Closed folders show the blue dot.** A folder that is closed in the sidebar gets the dot when a note inside it has agent edits you haven't looked at, so a change deep in the tree isn't hidden. Open the folder and the dot moves to the note (or subfolder) it came from.
+
 ## 0.0.46 (2026-12-12)
 
 - **The sidebar's Inbox is always there.** It used to appear only when something was waiting, which moved the rest of the sidebar up and down. Now it stays put and shows a number only when there are notes to sort or changes to approve.

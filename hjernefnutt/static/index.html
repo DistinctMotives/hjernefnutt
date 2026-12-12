@@ -97,7 +97,8 @@
   .tree a .nm, .tree summary .nm { overflow:hidden; text-overflow:ellipsis; }
   .tree a { padding-left:28px; } .tree svg.i { color:var(--mut); } .tree summary svg.i:not(.chev):not(.lockc) { color:var(--c-blue); opacity:.85; }
   .tree .root svg.lockc { color:var(--c-yellow); } .tree a.cur svg.i { color:var(--acc); }
-  .tree .unseen::after { content:""; margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--acc); flex:none; }
+  /* a closed folder shows the dot for the changed notes hidden inside it */
+  .tree .unseen::after, .tree details:not([open]):has(.unseen) > summary::after { content:""; margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--acc); flex:none; }
   .tree .root > summary { color:var(--fg); font-weight:500; }
   .tree .root + .root { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }  /* divides the mcp and private vaults */
   .tree .root > :not(summary) { margin-left:14px; }  /* a vault's folders sit under its name */
