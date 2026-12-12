@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.49 (2026-12-12)
+
+- **Live feed: open diffs automatically.** A "Diffs" checkbox in the Live feed's toolbar opens each write's diff under its row, including writes that arrive while you watch (the most recent 20 when the feed opens). Remembered per browser; the "(diff)" links work as before.
+
 ## 0.0.48 (2026-12-12)
 
 - **Live feed: the key stays in view.** The key's name and initial stay pinned under the toolbar while its calls scroll past, so after a long run from one agent you no longer have to scroll back to see whose calls they are. The next key's header takes over when its calls start.

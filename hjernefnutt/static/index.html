@@ -244,6 +244,7 @@
   .lmsg-err { color:var(--mut); font-size:13px; }
   .ltxt { font-size:14px; overflow-wrap:anywhere; } .ltxt .mut { font-size:12px; }
   .lmsg.w .ltxt { border-left:3px solid var(--c-orange); padding-left:8px; } .lmsg.e { box-shadow:inset 3px 0 0 var(--bad); }
+  .lopt { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--mut); cursor:pointer; } .lopt input { margin:0; }
   .lnk.ldiff { font-size:12.5px; margin-left:2px; padding:0 3px; color:var(--acc); } .ldiffbox { margin:2px 8px 8px 90px; } .ldiffbox pre.diff { margin:0; max-height:360px; overflow:auto; }
   .lnew { position:sticky; bottom:18px; left:50%; transform:translateX(-50%); display:block; margin:0 auto; box-shadow:0 4px 14px rgba(0,0,0,.3); }
   @media (max-width:760px) { .lbar { padding:8px 12px; gap:8px; } .atitle { font-size:17px; } .lfeed { padding:6px 6px 80px; } .lbar .seg button { padding:8px 9px; }
@@ -2651,6 +2652,7 @@ function liveRender() {
   const shown = live.recs.filter(liveMatch);
   $('#lfeed').innerHTML = shown.length ? shown.map((r, i) => liveRow(r, shown[i - 1])).join('') : '<p class="note-msg">Nothing yet. Calls show up here the moment an agent makes them.</p>';
   live.lastShown = shown.at(-1) || null; live.unseen = 0; $('#lnew').hidden = true; liveBottom();
+  liveAutoDiffs($$('#lfeed .ldiff'));
 }
 function liveKeys() {
   const keys = [...new Set([...live.recs.map(r => r.key || '?'), ...(live.key ? [live.key] : [])])].sort(), sel = $('#lkey');  // a key from "watch live" may have no calls yet
@@ -2666,14 +2668,28 @@ function liveAdd(recs) {
   if (!live.lastShown) $('#lfeed').innerHTML = '';
   $('#lfeed').insertAdjacentHTML('beforeend', add.map((r, i) => liveRow(r, i ? add[i - 1] : live.lastShown)).join(''));
   live.lastShown = add.at(-1);
+  liveAutoDiffs($$('#lfeed .ldiff').slice(-add.length));
   if (bottom) liveBottom(); else { live.unseen += add.length; $('#lnew').textContent = `↓ ${live.unseen} new`; $('#lnew').hidden = false; }
 }
+async function liveDiff(b) {  // toggles one write's diff under its row
+  const row = b.closest('.lmsg'), open = row.nextElementSibling?.classList.contains('ldiffbox');
+  if (open) { row.nextElementSibling.remove(); b.textContent = '(diff)'; return; }
+  if (b.dataset.busy) return; b.dataset.busy = 1; b.textContent = '(loading…)';
+  const box = document.createElement('div'); box.className = 'ldiffbox';
+  try { const r = await api(`/api/live/diff?commit=${encodeURIComponent(b.dataset.commit)}&path=${encodeURIComponent(b.dataset.path)}`);
+    box.innerHTML = `<pre class="diff">${diffHtml(r.diff)}</pre>`; }
+  catch (err) { box.innerHTML = `<p class="note-msg">${esc(err.message)}</p>`; }
+  const bottom = liveAtBottom(); row.after(box); b.textContent = '(hide diff)'; delete b.dataset.busy; if (bottom) liveBottom();
+}
+// "Diffs" on: open the newest writes' diffs (at most 20 when the feed is drawn, so a long history doesn't fetch hundreds)
+const liveAutoDiffs = bs => { if (settings.liveDiffs) bs.slice(-20).forEach(b => { if (!b.closest('.lmsg').nextElementSibling?.classList.contains('ldiffbox')) liveDiff(b); }); };
 const liveState = on => { const x = $('#lstate'); if (x) x.innerHTML = `<span class="ldot${on ? ' on' : ''}"></span>${on ? 'live' : 'reconnecting…'}`; };
 function openLive() {
   clearTimeout(liveTimer); Object.assign(live, {paused: false, unseen: 0, lastShown: null});
   $('#v-live').innerHTML = `<div class="lbar">${agentTabs('live')}<span class="mut" id="lstate"><span class="ldot"></span>connecting…</span>
     <select id="lkey" aria-label="Key"><option value="">All keys</option></select>
     <div class="seg" id="lkind">${['', 'search', 'read', 'write', 'errors'].map(k => `<button data-k="${k}" aria-pressed="${k === live.kind}">${k || 'all'}</button>`).join('')}</div>
+    <label class="lopt" title="Open each write's diff as it arrives (this browser)"><input type="checkbox" id="ldiffs"${settings.liveDiffs ? ' checked' : ''}> Diffs</label>
     <button class="btn" id="lpause">Pause</button></div><div class="lfeed" id="lfeed"><p class="note-msg">Loading…</p></div><button class="btn p lnew" id="lnew" hidden></button>`;
   new ResizeObserver(([e]) => $('#v-live').style.setProperty('--lbar-h', e.target.offsetHeight + 'px')).observe($('#v-live .lbar'));  // the toolbar wraps on narrow screens
   $('#lkey').onchange = e => { live.key = e.target.value; liveRender(); };
@@ -2682,15 +2698,10 @@ function openLive() {
   $('#lpause').onclick = () => { live.paused = !live.paused; $('#lpause').textContent = live.paused ? 'Resume' : 'Pause'; if (!live.paused) liveRender(); };
   $('#lnew').onclick = () => { live.unseen = 0; $('#lnew').hidden = true; liveBottom(); };
   $('#v-live').onscroll = () => { if (!$('#lnew').hidden && liveAtBottom()) { live.unseen = 0; $('#lnew').hidden = true; } };
-  $('#lfeed').onclick = async e => { const b = e.target.closest('.ldiff'); if (!b) return;
-    const row = b.closest('.lmsg'), open = row.nextElementSibling?.classList.contains('ldiffbox');
-    if (open) { row.nextElementSibling.remove(); b.textContent = '(diff)'; return; }
-    b.textContent = '(loading…)';
-    const box = document.createElement('div'); box.className = 'ldiffbox';
-    try { const r = await api(`/api/live/diff?commit=${encodeURIComponent(b.dataset.commit)}&path=${encodeURIComponent(b.dataset.path)}`);
-      box.innerHTML = `<pre class="diff">${diffHtml(r.diff)}</pre>`; }
-    catch (err) { box.innerHTML = `<p class="note-msg">${esc(err.message)}</p>`; }
-    row.after(box); b.textContent = '(hide diff)'; };
+  $('#lfeed').onclick = e => { const b = e.target.closest('.ldiff'); if (b) liveDiff(b); };
+  $('#ldiffs').onchange = e => { settings.liveDiffs = e.target.checked || undefined; store.settings = JSON.stringify(settings);
+    if (e.target.checked) liveAutoDiffs($$('#lfeed .ldiff'));
+    else $$('#lfeed .ldiff').forEach(b => { if (b.closest('.lmsg').nextElementSibling?.classList.contains('ldiffbox')) liveDiff(b); }); };
   agentStream();
   if (agentES?.readyState === 1) liveState(true);
   if (live.ready) { liveKeys(); liveRender(); }
