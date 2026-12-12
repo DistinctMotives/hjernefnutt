@@ -22,7 +22,8 @@ add the block from the hjernefnutt README ("Connect an agent").
 - Search first (`search`, then `read_note`). Update the existing note instead of creating a near-duplicate.
 - If `whoami` shows semantic search not ready, search results are keyword-only and recent changes may be missing: use `grep_notes`.
 - Start from the topic's MOC to see where something belongs; `related_notes` helps too.
-- Notes can be stale. Check facts against the live system when it matters, and fix the note if it's wrong.
+- Notes can be stale. Check facts against the live system when it matters, and fix the note if it's wrong. Then set
+  `verified: YYYY-MM-DD` (today) with `update_properties`: Brain health lists notes whose `verified:` date is old.
 
 ## Writing notes
 - Filenames are kebab-case `.md` and make sense out of context: prefix the topic (`nas-disk-layout`, not `disk-layout`).

@@ -196,3 +196,48 @@ def test_common_wrong_argument_names_still_work(tmp_path):
     assert v.read("n.md").endswith("four\n")
     with pytest.raises(Exception, match="text"):  # nothing usable: still the clear error
         call("append_note", {"path": "n.md"})
+
+
+def test_notes_read_often_but_not_updated(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    ago = lambda d: (now - timedelta(days=d)).isoformat(timespec="seconds")
+    (tmp_path / "v" / "journal").mkdir(parents=True)
+    for name, text in {"old.md": "# Old\n", "busy.md": "# Busy\n", "fresh.md": "# Fresh\n", "few.md": "# Few\n",
+                       "journal/j.md": "# J\n", "kept.md": f"---\nreviewed: {now.date()}\n---\n# Kept\n",
+                       "rekept.md": "---\nreviewed: 2000-01-01\n---\n# Rekept\n"}.items():
+        (tmp_path / "v" / name).write_text(text)
+    v = Vault("x", tmp_path / "v", Client("http://127.0.0.1:1"), tmp_path / "f")
+    old = {p: ago(100) for p in ("old.md", "busy.md", "few.md", "journal/j.md", "kept.md", "rekept.md", "gone.md")}
+    monkeypatch.setattr(v, "last_commit_dates", lambda: old | {"fresh.md": ago(5)})
+    log = tmp_path / "a.jsonl"
+    reads = lambda tool, arg, n, days=1, **kw: [mcp_server.audit_write(log, {"time": ago(days), "key": "k", "tool": tool, "args": arg} | kw)
+                                                for _ in range(n)]
+    reads("read_note", {"path": "old.md"}, 3)
+    log.rename(log.with_name("a.jsonl.1"))  # what the rotated file holds counts too
+    # read_notes paths are logged as a JSON list cut at 200 characters: only whole names count
+    reads("read_notes", {"paths": json.dumps(["old.md", "./busy.md"])}, 2)
+    reads("read_notes", {"paths": '["busy.md", "rekept.md", "' + "x" * 180 + "…"}, 5)
+    reads("read_note", {"path": "old.md"}, 9, days=40)  # outside the window
+    reads("read_note", {"path": "old.md"}, 9, error="FileNotFoundError")
+    for p in ("fresh.md", "few.md", "journal/j.md", "kept.md", "gone.md", "../p/money.md", "rekept.md"):
+        reads("read_note", {"path": p}, 4 if p == "few.md" else 6)
+    got = mcp_server.read_not_updated(v, log)
+    assert [(x["path"], x["reads"]) for x in got] == [("rekept.md", 11), ("busy.md", 7), ("old.md", 5)]
+    assert got[0]["last_change"] == old["rekept.md"] and mcp_server.read_not_updated(v, None) == []
+    r = json.loads(asyncio.run(mcp_server.build(v, audit=log).call_tool("brain_health", {"limit": 2})).content[0].text)
+    assert r["read_not_updated"]["total"] == 3 and [x["path"] for x in r["read_not_updated"]["items"]] == ["rekept.md", "busy.md"]
+
+
+def test_health_page_lists_read_often_notes(app, client, monkeypatch):  # noqa: F811
+    from datetime import datetime, timezone
+    (app.shared.root / "relied.md").write_text("# Relied on\n")
+    monkeypatch.setattr(app.shared, "last_commit_dates", lambda: {"relied.md": "2000-01-01T00:00:00+00:00"})
+    for _ in range(5):
+        mcp_server.audit_write(app.AUDIT, {"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "key": "k",
+                                           "tool": "read_note", "args": {"path": "relied.md"}})
+    r = client.get("/api/health").json()
+    assert r["mcp"]["read_not_updated"] == [{"path": "relied.md", "reads": 5, "last_change": "2000-01-01T00:00:00+00:00"}]
+    assert "read_not_updated" not in r["private"]
+    assert client.post("/api/health/apply", json={"side": "mcp", "path": "relied.md", "kind": "readstale", "choice": "keep"}).status_code == 200
+    assert client.get("/api/health").json()["mcp"]["read_not_updated"] == []  # "keep" silences it at once

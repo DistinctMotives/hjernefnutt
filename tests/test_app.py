@@ -321,3 +321,37 @@ def test_chat_note_without_a_working_model(app, client, monkeypatch):
     # saving what you wrote yourself needs no model
     r = client.post("/api/chats/chat-down0001/note", json={"title": "Mine", "text": "typed by hand", "side": "private", "archive": False})
     assert "typed by hand" in app.private.read(r.json()["path"]) and client.get("/api/chats/chat-down0001").status_code == 200
+
+
+def test_combine_scan_keeps_only_conflicts_quoted_from_the_notes(app, client, monkeypatch):
+    import asyncio
+    app.shared.write("hosts/web.md", "# Web\n\nThe web server runs on **host alpha**.\n", "t")
+    app.shared.write("hosts/db.md", "# DB\n\nThe web server runs on host beta now.\n", "t")
+    app.shared.write("hosts/dns.md", "# DNS\n\nNothing about the web server.\n", "t")
+    app.private.write("own/x.md", "# X\n\nBackups run at 02:00 nightly.\n", "t")
+    app.private.write("own/y.md", "# Y\n\nBackups run at 04:00 nightly.\n", "t")
+    pairs = {"mcp": [("hosts/db.md", "hosts/web.md"), ("hosts/dns.md", "hosts/web.md")], "private": [("own/x.md", "own/y.md")]}
+    for side, v in app.vaults.items():
+        monkeypatch.setattr(v, "combine_candidates", lambda side=side: pairs[side])
+    monkeypatch.setattr(app, "CHAT_BASE_URL", "http://127.0.0.1:1")
+
+    async def model(a, ta, b, tb, *_):
+        return {"merge": False, "conflict": {
+            "hosts/db.md": {"a": "the web server runs on host alpha.", "b": "runs on host beta now"},  # swapped, case and ** differ: kept
+            "hosts/dns.md": {"a": "the web server runs on host gamma", "b": "runs on host alpha"},  # made up: dropped
+            "own/x.md": {"a": "Backups run at 02:00", "b": "Backups run at 04:00"}}[a]}
+    monkeypatch.setattr(app.chat, "combine", model)
+    lines = [json.loads(x) for x in client.post("/api/health/combine-scan").text.splitlines()]
+    assert len([x for x in lines if "conflict" in x]) == 2 and lines[-1]["done"]
+    c = client.get("/api/health").json()["combine"]["conflicts"]
+    assert [(x["side"], x["path"], x["says"], x["other"], x["other_says"]) for x in c] == [
+        ("mcp", "hosts/db.md", "runs on host beta now", "hosts/web.md", "the web server runs on host alpha"),
+        ("private", "own/x.md", "Backups run at 02:00", "own/y.md", "Backups run at 04:00")]
+    # agents see the shared one only: a private conflict never reaches MCP
+    r = json.loads(asyncio.run(app.mcp.call_tool("brain_health", {})).content[0].text)["conflicts"]
+    assert r == {"total": 1, "items": [{"path": "hosts/db.md", "says": "runs on host beta now", "other": "hosts/web.md",
+                                        "other_says": "the web server runs on host alpha"}]}
+    assert "02:00" not in json.dumps(asyncio.run(app.mcp.call_tool("brain_health", {})).content[0].text)
+    # fixing one of the quoted lines clears it
+    app.shared.write("hosts/web.md", "# Web\n\nThe web server runs on host beta.\n", "t")
+    assert [x["side"] for x in client.get("/api/health").json()["combine"]["conflicts"]] == ["private"]

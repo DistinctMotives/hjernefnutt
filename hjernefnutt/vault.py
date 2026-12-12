@@ -10,7 +10,7 @@ import subprocess
 import threading
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -161,6 +161,7 @@ class _NoAliases(yaml.SafeLoader):
 
 
 THIN_WORDS = 40  # fewer words than this (headings left out) = a stub worth a look
+VERIFY_DAYS = int(os.environ.get("VERIFY_DAYS") or 60)  # a verified: date older than this = re-check against the live system
 MAX_NOTE = 2 * 1024 * 1024  # bytes; bigger notes are refused (memory, git and index)
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -1103,8 +1104,9 @@ class Vault:
                 dates.setdefault(f.strip(), date)
         return dates
 
-    def health(self, known: set[str], stale_days: int = 180) -> dict:
-        """Broken [[links]] (digests and archive left out: they name old paths), notes nothing links to, projects without status, notes untouched for stale_days.
+    def health(self, known: set[str], stale_days: int = 180, verify_days: int = VERIFY_DAYS) -> dict:
+        """Broken [[links]] (digests and archive left out: they name old paths), notes nothing links to, projects without status, notes untouched for stale_days,
+        notes whose verified: date is older than verify_days.
         known = every link key (name and path) that resolves in any vault."""
         skip = folders(ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, WEEKLY) + (("chats/",) if self.side == "private" else ())  # chat transcripts are a log
         texts = {self.rel(p): p.read_text(errors="replace") for p in self.notes()}
@@ -1136,8 +1138,27 @@ class Vault:
         words = {r: re.findall(r"\w+", "\n".join(l for l in _frontmatter(t)[1].splitlines() if not l.startswith("#"))) for r, t in live.items()}
         thin = [{"path": r, "words": len(w)} for r, w in sorted(words.items()) if len(w) < THIN_WORDS]
         return {"broken": broken, "orphans": sorted(orphans), "no_status": sorted(no_status), "stale": stale, "thin": thin,
-                "hidden": self.hidden(),
+                "hidden": self.hidden(), "verify": self.unverified(texts, skip, verify_days),
                 "duplicates": self.duplicates({r: w for r, w in words.items() if len(w) >= THIN_WORDS})}
+
+    @staticmethod
+    def unverified(texts: dict[str, str], skip: tuple[str, ...], days: int) -> list[dict]:
+        """Notes whose verified: (checked against the live system) is older than `days`, oldest first. Opt-in: notes
+        without the key are left out. A value that isn't a date is listed as it is (sorts first) so it gets fixed."""
+        since, out = date.today() - timedelta(days=days), []
+        for r, t in texts.items():
+            fm = _frontmatter(t)[0]
+            if "verified" not in fm or r.startswith(skip):
+                continue
+            raw = "" if fm["verified"] is None else str(fm["verified"])
+            try:
+                d = date.fromisoformat(raw[:10])  # date, datetime (YAML parses both) or a quoted string
+            except ValueError:
+                out.append(("", {"path": r, "verified": raw}))
+                continue
+            if d < since:
+                out.append((d.isoformat(), {"path": r, "verified": d.isoformat()}))
+        return [x for _, x in sorted(out, key=lambda k: (k[0], k[1]["path"]))]
 
     def hidden(self) -> list[dict]:
         """Notes with invisible characters (HIDDEN) that can hide text from the owner but not from an AI; archive left out.

@@ -193,6 +193,22 @@ def test_reviewed_note_is_not_stale(tmp_path):  # Part 4 #4
     assert [s["path"] for s in v.health(set())["stale"]] == ["d/old.md"]
 
 
+def test_health_lists_notes_not_verified_recently(tmp_path):
+    v = mk(tmp_path / "v")
+    v.semantic = False
+    old, recent = date.today() - timedelta(days=90), date.today() - timedelta(days=5)
+    notes = {"d/old.md": f"verified: {old}", "d/old-time.md": f"verified: {old}T10:00:00Z", "d/recent.md": f"verified: {recent}",
+             "d/none.md": "created: 2020-01-01", "d/bad.md": "verified: last spring", "d/empty.md": "verified:",
+             "archive/a.md": f"verified: {old}", "journal/2020-01-01.md": f"verified: {old}", "templates/t.md": "verified: x"}
+    for rel, fm in notes.items():
+        (v.root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (v.root / rel).write_text(f"---\n{fm}\n---\n# N\n")
+    # opt-in, oldest first; a value that isn't a date is listed as written (first) so it gets fixed
+    assert v.health(set())["verify"] == [{"path": "d/bad.md", "verified": "last spring"}, {"path": "d/empty.md", "verified": ""},
+                                         {"path": "d/old-time.md", "verified": old.isoformat()}, {"path": "d/old.md", "verified": old.isoformat()}]
+    assert [x["path"] for x in v.health(set(), verify_days=100)["verify"]] == ["d/bad.md", "d/empty.md"]
+
+
 def test_digest_task_diff(tmp_path):  # Part 4 #8
     v = mk(tmp_path / "v")
     v.write("n.md", "- [x] done\n- [ ] teh\n", "me")

@@ -2,6 +2,18 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.53 (2026-12-12)
+
+- **Brain health: notes that disagree.** The "Could be combined" scan now also asks the local model whether two related notes state facts that can't both be true (one says a service runs on host A, the other on host B). Both quoted lines are shown side by side, and a conflict is only kept if both quotes really occur in the notes. Agents see the mcp vault's conflicts in `brain_health` as `conflicts`.
+- **Brain health: read often, not updated.** Notes agents read 5+ times in the last 30 days that haven't changed in 30+ days: the notes agents rely on most are the ones worth checking first. From the MCP audit log; in `brain_health` as `read_not_updated`. Agent stats' "most read" now counts `read_notes` too.
+- **Brain health: not verified recently.** Notes can carry `verified: YYYY-MM-DD` for when their facts were last checked against the live system. Notes with a date older than `VERIFY_DAYS` (default 60) are listed, with a "Verified today" button; notes without `verified:` are never listed. Agents are asked to set it after checking a note; in `brain_health` as `verify`.
+- **Design refresh.**
+  - Colour now means who: blue is you, and each agent has one of eight distinct colours, the same in Live feed, API keys and Changes. Automatic folder colours are faint tints; colours you pick still show in full.
+  - A bundled typeface (Schibsted Grotesk, OFL) so the app looks the same on every device; note text keeps the serif.
+  - Each page's title appears once: pages with a heading leave the header empty, and Live feed is named in the header instead of its toolbar (two rows on a phone instead of three).
+  - Sentence-case labels; Brain health and Inbox use headings and rows instead of a box per item, and only changes waiting for your approval sit on a tinted panel; solid primary buttons; calmer editor colours.
+- **Fix:** the Tasks page failed to open (a count it shows was never defined).
+
 ## 0.0.52 (2026-12-12)
 
 - **MCP `search` says when the index is behind.** While index changes are still queued, the results end with one `{"note": …}` item saying a just-changed note may be missing, and pointing to `grep_notes` and `read_note`, which read the files directly. When semantic search is setting up or failing, the note says the search was keyword-only. Nothing is added when the index is current, and the note isn't counted as a result in Agent stats. (#23)

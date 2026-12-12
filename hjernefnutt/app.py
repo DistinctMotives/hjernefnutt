@@ -75,7 +75,9 @@ PUBLIC = {"/login", "/favicon.ico", "/share", "/sw.js"}
 rerank = (functools.partial(chat.rerank, RERANK_URL, RERANK_MODEL, api_key=env.get("RERANK_API_KEY", ""))
           if RERANK_URL and RERANK_MODEL else None)
 AUDIT = files / "mcp-audit.jsonl"  # one line per MCP tool call (key, tool, compact args; never note text)
-mcp = mcp_server.build(shared, rerank, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(), patterns=mcp_server.load_patterns(files / "secret-patterns.txt"),  # the mcp vault only, by construction; writes need a key
+mcp = mcp_server.build(shared, rerank, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(),
+                       conflicts=lambda: _conflicts("mcp"),  # the last scan's conflicts between shared notes only
+                       patterns=mcp_server.load_patterns(files / "secret-patterns.txt"),  # the mcp vault only, by construction; writes need a key
                        # review-mode keys queue proposals in private outbox/: a write-only door, MCP never gets the vault
                        propose=lambda path, content, reason, by, kind, base:
                            chat.propose(private, path, content, reason, shared, by=by, kind=kind, base=base))
@@ -137,7 +139,7 @@ async def auth(request: Request, call_next):
             return JSONResponse({"error": "unauthorized"}, 401)
         request.state.key, request.state.readonly, request.state.review = who  # always set here: the MCP tools refuse writes without them
         return await call_next(request)
-    if path in PUBLIC or path.startswith("/pwa/"):  # install manifest + icons: nothing private, Android fetches them without the cookie
+    if path in PUBLIC or path.startswith(("/pwa/", "/vendor/fonts/")):  # install manifest + icons, and the typeface the login page uses: nothing private
         return await call_next(request)
     ok = sessions.valid(request.cookies.get(COOKIE))
     if not ok and h.startswith("Basic "):  # scripts/curl; never challenged (no browser dialog)
@@ -292,19 +294,7 @@ def list_keys():
 
 def audit_records(days: int):
     """MCP audit log lines from the last `days` days, oldest first (the rotated .1 file, then the current one)."""
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
-    for p in (AUDIT.with_name(AUDIT.name + ".1"), AUDIT):
-        try:
-            lines = p.read_text(errors="replace").splitlines()
-        except FileNotFoundError:
-            continue
-        for line in lines:
-            try:
-                r = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(r, dict) and r.get("time", "") >= since:  # ISO UTC strings sort by time
-                yield r
+    return mcp_server.audit_records(AUDIT, days)
 
 
 def audit_counts() -> tuple:
@@ -474,8 +464,7 @@ def activity(days: int = 14):
         if tool in ("search", "grep_notes") and q and not err:
             queries[q] += 1
             empty[q] += r.get("results") == 0
-        if tool == "read_note" and args.get("path") and not err:
-            read_paths[args["path"]] += 1
+        read_paths.update(mcp_server.read_paths(r))
         if tool in WRITE_TOOLS and args.get("path") and not err:
             write_paths[args["path"]] += 1
 
@@ -1045,42 +1034,80 @@ def _known_links() -> set[str]:
     return known
 
 
-combined: dict = {"scanned": None, "pairs": []}  # last "could be combined" scan; kept in memory (it costs a model call per pair)
+combined: dict = {"scanned": None, "pairs": [], "conflicts": []}  # last "could be combined" scan; kept in memory (it costs a model call per pair)
+
+
+def _norm(s: str) -> str:  # for "is this quote in the note": case, spacing, Markdown marks and curly quotes don't count
+    s = s.translate(str.maketrans("‘’“”", "''\"\"", "*_`>#[]"))
+    return " ".join(s.split()).casefold()
+
+
+def _quoted(q: str, text: str) -> bool:
+    return len(q := _norm(q)) >= 6 and q in _norm(text)
+
+
+def _conflict(side: str, a: str, ta: str, b: str, tb: str, c) -> dict | None:
+    """The model's "A and B disagree", kept only if both quotes really are in the notes: a made-up conflict is dropped."""
+    if not isinstance(c, dict):
+        return None
+    qa, qb = (str(c.get(k) or "").strip().strip("\"'“”‘’…. ")[:300] for k in ("a", "b"))
+    if not (_quoted(qa, ta) and _quoted(qb, tb)):
+        qa, qb = qb, qa  # the model may hand them back the other way round
+    if not (_quoted(qa, ta) and _quoted(qb, tb)) or _norm(qa) == _norm(qb):
+        return None
+    return {"side": side, "path": a, "says": qa, "other": b, "other_says": qb}
+
+
+def _conflicts(side: str | None = None) -> list[dict]:
+    """The last scan's conflicts that still hold: both notes there and both quotes still in them (fixing one clears it)."""
+    def holds(x):
+        try:
+            v = vault(x["side"])
+            return _quoted(x["says"], v.read(x["path"])) and _quoted(x["other_says"], v.read(x["other"]))
+        except (FileNotFoundError, ValueError):
+            return False
+    return [x for x in combined["conflicts"] if side in (None, x["side"]) and holds(x)]
 
 
 @app.get("/api/health")
 def health():
     known = _known_links()
     out = {side: v.health(known) for side, v in vaults.items()}
+    out["mcp"]["read_not_updated"] = mcp_server.read_not_updated(shared, AUDIT)  # agents only read the mcp vault
     def alive(side: str, path: str) -> bool:  # still there, and not marked "keep both (reviewed)" since the scan
         p = vault(side).safe_path(path)
         return p.exists() and "reviewed" not in vault_frontmatter(p.read_text(errors="replace"))[0]
     live = [x for x in combined["pairs"] if alive(x["side"], x["path"]) and alive(x["side"], x["other"])]
-    return out | {"combine": {"scanned": combined["scanned"], "pairs": live}}
+    return out | {"combine": {"scanned": combined["scanned"], "pairs": live, "conflicts": _conflicts()}}
 
 
 @app.post("/api/health/combine-scan")
 async def combine_scan():
-    """Ask the local model about every pair of similar notes in the same folder. Streams NDJSON: progress, then pairs."""
+    """Ask the local model about every pair of similar notes in the same folder: could they be one note, do they
+    disagree on a fact? Streams NDJSON: progress, pairs and conflicts."""
     if not CHAT_BASE_URL:
         raise HTTPException(503, "CHAT_BASE_URL not configured")
 
     async def run():
         todo = [(side, a, b) for side, v in vaults.items() for a, b in await asyncio.to_thread(v.combine_candidates)]
-        found = []
+        found, conflicts = [], []
         for i, (side, a, b) in enumerate(todo):
             yield json.dumps({"checked": i, "total": len(todo)}) + "\n"
             v = vault(side)
             try:
-                d = await chat.combine(a, v.read(a), b, v.read(b), CHAT_BASE_URL, CHAT_MODEL)
+                ta, tb = v.read(a), v.read(b)
+                d = await chat.combine(a, ta, b, tb, CHAT_BASE_URL, CHAT_MODEL)
             except (httpx.HTTPError, ValueError, FileNotFoundError):
                 continue
+            if c := _conflict(side, a, ta, b, tb, d.get("conflict")):
+                conflicts.append(c)
+                yield json.dumps({"conflict": c}) + "\n"
             if d.get("merge") is True:
                 small, big = (a, b) if str(d.get("into")).upper() == "B" else (b, a)  # row = the note that goes away
                 x = {"side": side, "path": small, "other": big, "reason": str(d.get("reason") or "")[:300]}
                 found.append(x)
                 yield json.dumps({"pair": x}) + "\n"
-        combined.update(scanned=int(time.time()), pairs=found)
+        combined.update(scanned=int(time.time()), pairs=found, conflicts=conflicts)
         yield json.dumps({"checked": len(todo), "total": len(todo), "done": True}) + "\n"
     return StreamingResponse(run(), media_type="application/x-ndjson")
 
@@ -1100,7 +1127,7 @@ def _fix_options(v: Vault, kind: str, path: str, target: str) -> list[str]:
     if kind == "status":
         seen = {str(vault_frontmatter(p.read_text(errors="replace"))[0].get("status") or "") for p in v.notes() if v.rel(p).startswith(PROJECTS)}
         return sorted((set(STATUSES) | seen) - {""})
-    if kind == "stale":
+    if kind in ("stale", "readstale"):
         return ["keep", "archive"]
     if kind == "thin":
         return ["keep", "archive"] + [f"merge:{r['path']}" for r in v.related(path, 4)]
@@ -1110,7 +1137,7 @@ def _fix_options(v: Vault, kind: str, path: str, target: str) -> list[str]:
 
 
 class FixIn(NoteRef):
-    kind: str  # orphan | broken | status | stale | thin | duplicate
+    kind: str  # orphan | broken | status | stale | readstale | thin | duplicate | verify (apply only)
     target: str = ""  # broken: the missing link target; duplicate: the other note
     choice: str = ""  # apply only
 
@@ -1158,7 +1185,10 @@ def health_apply(body: FixIn):
             raise HTTPException(400, "invalid status")
         v.update_properties(body.path, {"status": c}, [], OWNER)
         return {"done": f"status: {c}"}
-    if body.kind in ("stale", "thin", "duplicate"):
+    if body.kind == "verify":  # checked against the live system today
+        v.update_properties(body.path, {"verified": date.today().isoformat()}, [], OWNER)
+        return {"done": "verified today"}
+    if body.kind in ("stale", "readstale", "thin", "duplicate"):
         if c == "keep":
             v.update_properties(body.path, {"reviewed": date.today().isoformat()}, [], OWNER)
             return {"done": "marked as reviewed"}
@@ -1167,7 +1197,7 @@ def health_apply(body: FixIn):
             v.move(body.path, dest, OWNER)
             return {"done": f"archived as {dest}"}
         how, _, other = c.partition(":")
-        if how in ("merge", "absorb") and body.kind != "stale":
+        if how in ("merge", "absorb") and body.kind not in ("stale", "readstale"):
             other = v.canon(other)
             if not v.safe_path(other).exists() or other.startswith((ARCHIVE, CHANNELS)):
                 raise HTTPException(400, f"{other} is not a note to merge with")

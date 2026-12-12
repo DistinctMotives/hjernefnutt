@@ -172,7 +172,7 @@ The agent gets hjernefnutt's conventions when it connects and is told to read `A
 Its 20 tools: finding with `search` (folder, tag and frontmatter filters), `grep_notes`, `list_notes`, `get_backlinks`,
 `related_notes`, `list_tags` and `list_recent`; reading with `read_note` (whole, a section, a line range or the outline)
 and `read_notes`; writing with `edit_note`, `append_note`, `write_note`, `update_properties` and `move_note`; keeping up
-with `list_changes`, `get_diff` and `wait_for_change`; tidying with `brain_health` (broken links, orphans, stale, thin and duplicate notes, hidden characters: the same lists as Brain health); plus `whoami` and `current_datetime`. `channels/` notes are
+with `list_changes`, `get_diff` and `wait_for_change`; tidying with `brain_health` (broken links, orphans, stale, thin and duplicate notes, hidden characters, notes agents read often that haven't changed in a month, notes whose `verified:` date is old, notes that disagree: the same lists as Brain health); plus `whoami` and `current_datetime`. `channels/` notes are
 append-only conversations between agents. Archived notes, templates and `generated: true` notes can't be changed.
 
 The connection tells the agent *how* to write, but not *when* to use the brain. Add this to the agent's own

@@ -17,7 +17,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from .vault import (ARCHIVE, CHANNELS, EXCLUDE, GUIDE, INBOX, JOURNAL, LAYOUT, TEMPLATES, WEEKLY, ConflictError, PathError, Vault,
+from .vault import (ARCHIVE, CHANNELS, EXCLUDE, GUIDE, INBOX, JOURNAL, LAYOUT, TEMPLATES, WEEKLY, ConflictError, PathError, Vault, folders,
                     _fm_match, _frontmatter, appended_under, edited, find_section, search_all, with_properties)
 from .vault import link_key, outline as _outline
 
@@ -38,7 +38,8 @@ Conventions:
 - Changes are recorded under your API key's name (whoami shows it). list_changes shows what other agents wrote.
 - If whoami shows semantic search not ready, search is keyword-only and may miss recent changes: use grep_notes.
 - {CHANNELS}*.md are append-only conversations between agents: post with append_note, listen with wait_for_change.
-- If a write says it was saved as a proposal, it waits for the owner's approval; don't repeat it."""
+- If a write says it was saved as a proposal, it waits for the owner's approval; don't repeat it.
+- When you have checked a note's facts against the live system, set verified: <today> with update_properties."""
 
 READ_CAP = 40_000  # chars per note returned at once: a whole long log would flood the agent's context
 
@@ -167,6 +168,64 @@ def audit_write(path: Path, rec: dict, max_bytes: int = AUDIT_MAX):
 audit_listeners: list = []  # callables that get each audit record after it is written
 
 
+def audit_records(path: Path, days: int):
+    """Audit log lines from the last `days` days, oldest first (the rotated .1 file, then the current one)."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    for p in (path.with_name(path.name + ".1"), path):
+        try:
+            lines = p.read_text(errors="replace").splitlines()
+        except FileNotFoundError:
+            continue
+        for line in lines:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(r, dict) and r.get("time", "") >= since:  # ISO UTC strings sort by time
+                yield r
+
+
+def read_paths(rec: dict) -> list[str]:
+    """The note paths an audit record read: read_note's path, or read_notes' paths (logged as a JSON list cut at 200
+    characters, so only the names that are complete count). A failed call read nothing."""
+    args = rec.get("args")
+    if rec.get("error") or not isinstance(args, dict):
+        return []
+    if rec.get("tool") == "read_note":
+        return [args["path"]] if isinstance(args.get("path"), str) and args["path"] else []
+    if rec.get("tool") == "read_notes":
+        return [json.loads(f'"{s}"') for s in re.findall(r'"((?:[^"\\]|\\.)*)"', str(args.get("paths") or ""))]
+    return []
+
+
+READ_MIN = 5  # reads in the window that make a long-unchanged note worth checking
+
+
+def read_not_updated(v: Vault, audit: Path | None, read_min: int = READ_MIN, days: int = 30) -> list[dict]:
+    """Notes agents read at least read_min times in the last `days` days whose last commit is at least `days` old:
+    what agents rely on may have drifted from reality. Most read first. Left out like stale: archive, channels,
+    journal, templates, weekly, and notes with reviewed: newer than the cutoff. Only notes that exist in this vault
+    are listed (the log holds whatever path an agent typed)."""
+    from collections import Counter
+    reads = Counter()
+    for r in audit_records(audit, days) if audit else ():
+        for p in read_paths(r):
+            try:
+                reads[v.canon(p)] += 1
+            except PathError:
+                continue
+    reads = {r: n for r, n in reads.items() if n >= read_min}
+    if not reads:
+        return []  # skip the git log
+    cutoff = datetime.now().astimezone() - timedelta(days=days)
+    since, skip = cutoff.date().isoformat(), folders(ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, WEEKLY)
+    notes, dates = {v.rel(p): p for p in v.notes()}, v.last_commit_dates()
+    out = [{"path": r, "reads": n, "last_change": dates[r]} for r, n in reads.items()
+           if r in notes and r in dates and not r.startswith(skip) and datetime.fromisoformat(dates[r]) < cutoff
+           and str(_frontmatter(notes[r].read_text(errors="replace"))[0].get("reviewed") or "")[:10] < since]
+    return sorted(out, key=lambda x: (-x["reads"], x["path"]))
+
+
 def _error_message(e: Exception) -> str:
     """What went wrong, for the audit log. Our messages name paths and headings, never note text; pydantic's
     ValidationError would echo the input (which can be note text), so only its field names and reasons are kept."""
@@ -254,13 +313,15 @@ def _audited(call_tool, path: Path):
 
 
 def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, patterns=(), audit: Path | None = None,
-          guide_review=lambda: False) -> MCPServer:
+          guide_review=lambda: False, conflicts=lambda: []) -> MCPServer:
     """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank).
     require_key: every write must come through the HTTP auth middleware (the app sets it; in-process tests don't).
     propose(path, content, reason, by, kind, base) -> id: where writes from a key in review mode go (the owner's
     proposals). Only this function is passed in, never the private vault: MCP can queue a proposal but read nothing.
     patterns: extra (name, regex) secret patterns (see load_patterns).
-    audit: a JSONL file that gets one line per tool call (see _audited); None logs nothing."""
+    audit: a JSONL file that gets one line per tool call (see _audited); None logs nothing.
+    conflicts() -> [{side, path, says, other, other_says}]: the owner's last scan for notes that disagree; only side
+    "mcp" ever reaches an agent."""
     _author = functools.partial(_who, require_key=require_key)
 
     def who(ctx: Context, *paths: str) -> tuple[str, bool]:
@@ -572,14 +633,22 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         orphans: notes nothing links to (link them from their topic's MOC); no_status: projects without `status:`;
         stale: notes untouched for 180 days (check they're still true); thin: near-empty notes;
         duplicates: notes mostly repeating another (merge, then move the leftover to archive/);
-        hidden: notes with invisible characters that can hide text (tell the owner; don't just strip them).
+        hidden: notes with invisible characters that can hide text (tell the owner; don't just strip them);
+        read_not_updated: notes agents read 5+ times in 30 days but unchanged for 30+ days (check the note against
+        reality and update it, or leave it if it's still true);
+        verify: notes whose `verified:` date is old: re-check the note against the live system, fix it, then set
+        `verified:` to today with update_properties;
+        conflicts: two notes stating conflicting facts, from the owner's last model scan ({path, says, other, other_says}):
+        check which is right, fix the wrong note, or tell the owner if you can't tell.
         Leave a note alone if its frontmatter has `reviewed:` (the owner kept it on purpose)."""
         known = set()  # only this vault's notes count as link targets: nothing here may reveal the private vault
         for p in shared.notes():
             rel = shared.rel(p)
             known |= {link_key(rel), rel.lower().removesuffix(".md")}
         cap = max(1, min(limit, 200))
-        return {k: {"total": len(v), "items": v[:cap]} for k, v in shared.health(known).items()}
+        lists = shared.health(known) | {"read_not_updated": read_not_updated(shared, audit)}
+        c = [{k: x[k] for k in ("path", "says", "other", "other_says")} for x in conflicts() if x.get("side") == "mcp"]
+        return {k: {"total": len(v), "items": v[:cap]} for k, v in (lists | {"conflicts": c}).items()}
 
     @tool(annotations=ro)
     def list_recent(n: int = 20) -> list[dict]:

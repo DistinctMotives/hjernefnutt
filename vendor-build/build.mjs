@@ -11,3 +11,8 @@ await build({ entryPoints: { 'marked.min': 'marked' }, bundle: true, format: 'ii
   outdir: out, legalComments: 'none', logLevel: 'info' });
 cpSync('node_modules/dompurify/dist/purify.min.js', `${out}/purify.min.js`);
 cpSync('node_modules/@highlightjs/cdn-assets/highlight.min.js', `${out}/highlight.min.js`);
+// the UI typeface (OFL), latin and latin-ext subsets; served from /vendor/fonts so the app needs no font CDN
+mkdirSync(`${out}/fonts`, { recursive: true });
+for (const s of ['latin', 'latin-ext'])
+  cpSync(`node_modules/@fontsource-variable/schibsted-grotesk/files/schibsted-grotesk-${s}-wght-normal.woff2`, `${out}/fonts/schibsted-grotesk-${s}.woff2`);
+cpSync('node_modules/@fontsource-variable/schibsted-grotesk/LICENSE', `${out}/fonts/OFL.txt`);

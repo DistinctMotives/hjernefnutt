@@ -6,7 +6,8 @@
   "dependencies": {
     "codemirror": "^6", "@codemirror/lang-markdown": "^6", "@codemirror/view": "^6", "@codemirror/language": "^6",
     "@lezer/highlight": "^1", "@codemirror/lang-yaml": "^6", "@codemirror/language-data": "^6", "@codemirror/theme-one-dark": "^6",
-    "force-graph": "^1", "mermaid": "^12", "marked": "^18", "dompurify": "^3", "@highlightjs/cdn-assets": "^11"
+    "force-graph": "^1", "mermaid": "^12", "marked": "^18", "dompurify": "^3", "@highlightjs/cdn-assets": "^11",
+    "@fontsource-variable/schibsted-grotesk": "^5"
   },
   "devDependencies": { "esbuild": "^0.28" }
 }

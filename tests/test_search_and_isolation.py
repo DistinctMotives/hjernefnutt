@@ -739,6 +739,14 @@ def test_mcp_brain_health_lists_what_needs_tidying_without_naming_private_notes(
     assert sorted(x["target"] for x in r["broken"]["items"]) == ["diary", "nowhere"]
     assert r["orphans"]["items"] == ["topic/lonely.md"] and r["no_status"] == {"total": 1, "items": ["projects/p.md"]}
     assert call(1)["broken"]["total"] == 2 and len(call(1)["broken"]["items"]) == 1
+    shared.write("topic/nas.md", "---\nverified: 2020-01-01\n---\n# NAS\n", "o")
+    shared.flush()
+    assert call(50)["verify"] == {"total": 1, "items": [{"path": "topic/nas.md", "verified": "2020-01-01"}]}
+    # conflicts come from the app's last scan; even if it handed over a private pair, MCP drops it
+    c = lambda side, p: {"side": side, "path": p, "says": "on alpha", "other": "o.md", "other_says": "on beta"}
+    m = mcp_server.build(shared, conflicts=lambda: [c("private", "diary.md"), c("mcp", "topic/a.md")])
+    r = json.loads(asyncio.run(m.call_tool("brain_health", {})).content[0].text)["conflicts"]
+    assert r == {"total": 1, "items": [{k: v for k, v in c("mcp", "topic/a.md").items() if k != "side"}]}
 
 
 def test_mcp_search_says_when_the_index_is_behind(vaults, monkeypatch):
