@@ -426,7 +426,7 @@ def live_diff(commit: str, path: str):
 
 SEARCH_TOOLS = {"search", "grep_notes", "list_notes", "related_notes"}
 WRITE_TOOLS = {"write_note", "edit_note", "append_note", "update_properties", "move_note"}
-READ_TOOLS = {"read_note", "read_notes", "get_backlinks", "get_diff", "list_changes", "list_recent", "list_tags"}
+READ_TOOLS = {"read_note", "read_notes", "get_backlinks", "get_diff", "list_changes", "list_recent", "list_tags", "brain_health"}
 
 
 def kind(tool: str) -> str:

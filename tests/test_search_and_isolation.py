@@ -1,5 +1,6 @@
 """Run: MEILI_URL=http://localhost:7799 MEILI_MASTER_KEY=... uv run pytest -q
 Meili-backed tests are skipped when MEILI_URL is unset."""
+import json
 import asyncio
 import os
 import uuid
@@ -722,3 +723,19 @@ def test_mcp_search_survives_a_repeated_heading(vaults):
     shared.flush()
     res = asyncio.run(mcp_server.build(shared).call_tool("search", {"query": "ocelot"}))
     assert [(h["path"], h["line"]) for h in res.structured_content["result"]] == [("journal/d.md", 1)]
+
+
+def test_mcp_brain_health_lists_what_needs_tidying_without_naming_private_notes(vaults):
+    shared, private = vaults
+    private.write("diary.md", "secret\n", "o")
+    shared.write("topic/topic-moc.md", "# Topic\n\n[[a]] [[p]] [[diary]] [[nowhere]]\n", "o")
+    shared.write("topic/a.md", "# A\n\nlinked from the MOC\n", "o")
+    shared.write("topic/lonely.md", "# Lonely\n\nnothing links here\n", "o")
+    shared.write("projects/p.md", "# P\n", "o")
+    shared.flush()
+    call = lambda limit: json.loads(asyncio.run(mcp_server.build(shared).call_tool("brain_health", {"limit": limit})).content[0].text)
+    r = call(50)
+    # a link to a private note counts as broken: MCP can't see the private vault, so it can't confirm the name
+    assert sorted(x["target"] for x in r["broken"]["items"]) == ["diary", "nowhere"]
+    assert r["orphans"]["items"] == ["topic/lonely.md"] and r["no_status"] == {"total": 1, "items": ["projects/p.md"]}
+    assert call(1)["broken"]["total"] == 2 and len(call(1)["broken"]["items"]) == 1

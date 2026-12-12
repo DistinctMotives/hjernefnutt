@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.50 (2026-12-12)
+
+- **New MCP tool `brain_health`.** Agents can now see what needs tidying, the same lists as Brain health in the web UI: links to notes that don't exist, notes nothing links to, projects without `status:`, stale, near-empty and duplicate notes, and notes with hidden characters. Each list has a total and at most `limit` entries. Only the shared vault counts as a link target, so it never reveals whether a private note exists. Notes marked `reviewed:` are meant to be left alone, and the tool tells agents so.
+
 ## 0.0.49 (2026-12-12)
 
 - **Live feed: open diffs automatically.** A "Diffs" checkbox in the Live feed's toolbar opens each write's diff under its row, including writes that arrive while you watch (the most recent 20 when the feed opens). Remembered per browser; the "(diff)" links work as before.

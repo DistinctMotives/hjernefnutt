@@ -19,7 +19,7 @@ from mcp.types import ToolAnnotations
 
 from .vault import (ARCHIVE, CHANNELS, EXCLUDE, GUIDE, INBOX, JOURNAL, LAYOUT, TEMPLATES, WEEKLY, ConflictError, PathError, Vault,
                     _fm_match, _frontmatter, appended_under, edited, find_section, search_all, with_properties)
-from .vault import outline as _outline
+from .vault import link_key, outline as _outline
 
 RULES = f"""This is the user's shared second brain: plain Markdown with Obsidian [[wikilinks]].
 Conventions:
@@ -549,6 +549,23 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     def list_tags() -> list[dict]:
         """All frontmatter tags with how many notes use them. Reuse existing tags instead of inventing new ones."""
         return shared.tags()
+
+    @tool(annotations=ro)
+    def brain_health(limit: int = 50) -> dict:
+        """What needs tidying in the brain, the same lists as Brain health in the owner's web UI. Each list is
+        {total, items} (at most `limit` items each):
+        broken: [[links]] to notes that don't exist (fix the link or create the note);
+        orphans: notes nothing links to (link them from their topic's MOC); no_status: projects without `status:`;
+        stale: notes untouched for 180 days (check they're still true); thin: near-empty notes;
+        duplicates: notes mostly repeating another (merge, then move the leftover to archive/);
+        hidden: notes with invisible characters that can hide text (tell the owner; don't just strip them).
+        Leave a note alone if its frontmatter has `reviewed:` (the owner kept it on purpose)."""
+        known = set()  # only this vault's notes count as link targets: nothing here may reveal the private vault
+        for p in shared.notes():
+            rel = shared.rel(p)
+            known |= {link_key(rel), rel.lower().removesuffix(".md")}
+        cap = max(1, min(limit, 200))
+        return {k: {"total": len(v), "items": v[:cap]} for k, v in shared.health(known).items()}
 
     @tool(annotations=ro)
     def list_recent(n: int = 20) -> list[dict]:

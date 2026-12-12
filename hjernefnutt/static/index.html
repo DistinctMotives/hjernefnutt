@@ -2628,7 +2628,7 @@ function liveText(r) {
     list_notes: () => `listed notes${where}`, related_notes: () => `looked for notes related to ${n(a.path)}${res}`,
     read_note: () => `read ${n(a.path)}${a.section ? ' § ' + esc(a.section) : ''}`, read_notes: () => `read ${paths()}`,
     get_backlinks: () => `checked what links to ${n(a.path)}`, get_diff: () => `looked at a change to ${n(a.path)}`,
-    list_changes: () => `checked recent changes${a.actor ? ' by ' + esc(a.actor) : ''}`, list_recent: () => 'listed recently changed notes', list_tags: () => 'listed tags',
+    list_changes: () => `checked recent changes${a.actor ? ' by ' + esc(a.actor) : ''}`, list_recent: () => 'listed recently changed notes', list_tags: () => 'listed tags', brain_health: () => 'checked what needs tidying',
     write_note: () => `wrote ${n(a.path)}`, edit_note: () => `edited ${n(a.path)}`,
     append_note: () => a.path?.startsWith(DIR.channels) ? `posted in ${n(a.path)}` : `added to ${n(a.path)}`,
     update_properties: () => `updated the properties of ${n(a.path)}`, move_note: () => `moved ${esc(a.path || '')} → ${n(a.new_path)}`,
