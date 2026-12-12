@@ -534,7 +534,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
   <div id="sidegrip" title="Drag to resize the sidebar; double-click to reset" aria-hidden="true"></div>
   <div id="scrim"></div>
   <aside id="side">
-    <div class="side-list" id="inboxbar" hidden><a href="#/inbox"><svg class="i sm" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Inbox <span class="mut" id="inboxn"></span></a></div>
+    <div class="side-list" id="inboxbar"><a href="#/inbox"><svg class="i sm" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Inbox <span class="mut" id="inboxn"></span></a></div>
     <details class="sec" open data-sec="pins" id="pinsec" hidden><summary>Pinned</summary><div class="secbody side-list" id="pins"></div></details>
     <details class="sec" open data-sec="vault"><summary><span id="vaulthome" title="Home">Vault</span><span class="sacts"><button class="ib" id="newnote" title="New note"><svg class="i" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M9 15h6M12 12v6"/></svg></button><button class="ib" data-view="docs" title="Upload documents"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg></button></span></summary><div class="secbody tree" id="tree"></div></details>
     <details class="sec" open data-sec="channels"><summary>Channels <span class="n" id="chann"></span><span class="sacts">
@@ -1436,7 +1436,7 @@ $('#review').onclick = e => { const b = e.currentTarget.getBoundingClientRect(),
 new MutationObserver(() => { const n = k => +$('#' + k).textContent || 0, block = n('pcount') + n('hcount');
   $('#rcount').textContent = block || ''; $('#rcount').classList.toggle('bad', n('hcount') > 0);
   $('#review').classList.toggle('new', !block && n('ccount') > 0);
-  $('#inboxn').textContent = n('icount') + n('pcount') || ''; $('#inboxbar').hidden = !$('#inboxn').textContent; })  // sidebar Inbox: notes to sort plus approvals, only when something waits
+  $('#inboxn').textContent = n('icount') + n('pcount') || ''; })  // sidebar Inbox: always there; the number is notes to sort plus approvals
   .observe($('#review > [hidden]'), {subtree: true, childList: true, characterData: true});
 document.addEventListener('mousedown', e => { if (!e.target.closest('#ctx')) closeMenu(); });
 window.addEventListener('blur', closeMenu); $('aside').addEventListener('scroll', closeMenu);

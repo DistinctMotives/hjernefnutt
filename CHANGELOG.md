@@ -2,6 +2,11 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.46 (2026-12-12)
+
+- **The sidebar's Inbox is always there.** It used to appear only when something was waiting, which moved the rest of the sidebar up and down. Now it stays put and shows a number only when there are notes to sort or changes to approve.
+- CI: `astral-sh/setup-uv` 7.6.0 → 10.4.2.
+
 ## 0.0.45 (2026-12-12)
 
 - **Approvals show up in the Inbox.** Changes waiting for your approval (from the chat, review-mode keys, or any agent's change to the agent guide) are listed at the top of the Inbox with the diff behind "Show the change" and Approve / Reject. A change to the agent guide is tagged "agent guide". The sidebar's Inbox count includes them. The Proposals page and the bell work as before.
