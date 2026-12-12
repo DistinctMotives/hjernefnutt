@@ -206,7 +206,7 @@
   pre.diff span { display:block; padding:0 16px 0 calc(16px + 1ch); text-indent:-1ch; white-space:pre-wrap; overflow-wrap:anywhere; } pre.diff .add { background:rgb(46 160 67 / .16); color:#4fd18b; }
   pre.diff .del { background:rgb(248 81 73 / .14); color:#ff8079; } pre.diff .hunk { color:var(--acc); } pre.diff .meta { color:var(--mut); }
   .note-msg { color:var(--mut); padding:6px 0; }
-  .icard { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:0 0 10px; }
+  .icard { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:0 0 10px; } .icard.pin .t { cursor:default; } .icard.pin details { margin:6px 0 10px; } .icard.pin summary { cursor:pointer; font-size:13px; } .icard.pin pre.diff { margin:6px 0 0; max-height:320px; overflow:auto; }
   .icard .t { font-weight:600; cursor:pointer; } .icard .t .dir, .hrow .dir { color:var(--mut); font-weight:400; }
   .icard .pv { color:var(--mut); font-size:13px; margin:6px 0 10px; white-space:pre-wrap; max-height:4.6em; overflow:hidden; }
   .icard .acts { display:flex; flex-wrap:wrap; gap:6px; } .icard .acts .btn { padding:4px 10px; font-size:13px; }
@@ -265,7 +265,7 @@
   .atable { border-collapse:collapse; width:100%; font-size:13.5px; } .atable th, .atable td { text-align:left; padding:5px 10px 5px 0; border-bottom:1px solid var(--line); white-space:nowrap; }
   .atable th { color:var(--mut); font-weight:500; } .atable td.n, .atable th.n { text-align:right; font-variant-numeric:tabular-nums; }
   .atable a { color:inherit; } .awrap { overflow-x:auto; } .acols { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap:10px; } .acols.wide { grid-template-columns:repeat(auto-fit, minmax(min(380px, 100%), 1fr)); } .acols > .hsec { min-width:0; }
-  .hsec .cnt { font-size:12px; font-weight:600; padding:0 8px; border-radius:9px; line-height:19px; }
+  .hsec .cnt, .icard .cnt { font-size:12px; font-weight:600; padding:0 8px; border-radius:9px; line-height:19px; }
   .cnt.bad { background:color-mix(in srgb, var(--bad) 18%, transparent); color:var(--bad); }
   .cnt.warn { background:color-mix(in srgb, var(--warn) 18%, transparent); color:var(--warn); } .cnt.ok { color:var(--ok); }
   .hsec .hint { color:var(--mut); font-size:13px; margin:3px 0 8px; max-width:70ch; }
@@ -1432,11 +1432,11 @@ $('#review').onclick = e => { const b = e.currentTarget.getBoundingClientRect(),
     [...(hid ? [{label: `Hidden characters in ${hid} note${hid === '1' ? '' : 's'}`, danger: true, run: () => show('health')}] : []),
      ...REVIEW.map(([v, label, c]) => ({label: label + ($('#' + c).textContent ? ` (${$('#' + c).textContent})` : ''), run: () => show(v)}))]); };
 // The bell's badge: a number only for what is stuck waiting on you (approvals, and hidden characters in red);
-// unseen agent edits just give it a dot; the inbox count lives on the sidebar's Inbox.
+// unseen agent edits just give it a dot; the sidebar's Inbox counts notes to sort plus approvals.
 new MutationObserver(() => { const n = k => +$('#' + k).textContent || 0, block = n('pcount') + n('hcount');
   $('#rcount').textContent = block || ''; $('#rcount').classList.toggle('bad', n('hcount') > 0);
   $('#review').classList.toggle('new', !block && n('ccount') > 0);
-  $('#inboxn').textContent = $('#icount').textContent; $('#inboxbar').hidden = !$('#icount').textContent; })  // sidebar Inbox: only when something waits
+  $('#inboxn').textContent = n('icount') + n('pcount') || ''; $('#inboxbar').hidden = !$('#inboxn').textContent; })  // sidebar Inbox: notes to sort plus approvals, only when something waits
   .observe($('#review > [hidden]'), {subtree: true, childList: true, characterData: true});
 document.addEventListener('mousedown', e => { if (!e.target.closest('#ctx')) closeMenu(); });
 window.addEventListener('blur', closeMenu); $('aside').addEventListener('scroll', closeMenu);
@@ -2538,19 +2538,31 @@ navigator.serviceWorker?.register('/sw.js').catch(e => console.warn('offline rea
 let inboxRows = [], chatOn = null;
 async function loadInbox() {
   if (chatOn === null) await status().catch(() => {});
-  inboxRows = await api('/api/inbox');
-  $('#icount').textContent = inboxRows.length || '';
+  let ps; [inboxRows, ps] = await Promise.all([api('/api/inbox'), api('/api/proposals')]);
+  $('#icount').textContent = inboxRows.length || ''; $('#pcount').textContent = ps.length || '';
+  // approvals first: they wait on you just like unsorted notes do (the same proposals as on the Proposals page)
+  const waiting = ps.length ? `<div class="glabel">Waiting for your approval</div>${ps.map(p => `<div class="icard pin"><div class="t"><span class="dir">→ mcp/${esc(split(p.target)[0])}</span>${esc(split(p.target)[1])}${p.target === DIR.guide ? ' <span class="cnt warn" title="Every agent follows this note">agent guide</span>' : ''}</div>
+      <div class="pv">${esc(p.reason)}${p.kind === 'append' ? ' · adds to the end' : ''} · ${esc(p.created)}</div>
+      <details><summary class="mut">Show the change</summary><pre class="diff">${diffHtml(p.diff)}</pre></details>
+      <div class="acts"><button class="btn p" data-pa="approve" data-id="${esc(p.id)}">Approve</button><button class="btn" data-pa="reject" data-id="${esc(p.id)}">Reject</button></div></div>`).join('')}
+    ${inboxRows.length ? '<div class="glabel" style="margin-top:22px">Notes to sort</div>' : ''}` : '';
+  const what = [ps.length ? `${ps.length} change${ps.length === 1 ? '' : 's'} waiting for your approval` : '', `${inboxRows.length} note${inboxRows.length === 1 ? '' : 's'} waiting in ${esc(DIR.inbox)}`].filter(Boolean).join(', ');
   $('#v-inbox').innerHTML = `<div class="page"><h1>Inbox</h1>
-    <div class="sub">${inboxRows.length} note${inboxRows.length === 1 ? '' : 's'} waiting in ${esc(DIR.inbox)}. The suggested folders are where the most similar notes live.</div>
+    <div class="sub">${what}. The suggested folders are where the most similar notes live.</div>${waiting}
     ${inboxRows.map((n, i) => `<div class="icard" data-i="${i}"><div class="t" data-open>${n.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(n.side)}/${esc(split(n.path)[0])}</span>${esc(split(n.path)[1])}</div>
       <div class="pv">${esc(n.preview.replace(/^# .*\n+/, ''))}</div>
       <div class="acts">${n.suggest.map(d => `<button class="btn" data-to="${esc(d)}" title="Move to ${esc(n.side + '/' + d)}">→ ${esc(d)}</button>`).join('')}
         <button class="btn" data-act="move">Move to…</button><button class="btn" data-act="archive">Archive</button>
         ${chatOn ? `<button class="btn" data-act="suggest" title="Ask the local model for a folder, name, tags and links">Suggest</button>` : ''}</div><div class="sug" hidden></div></div>`).join('')
-      || '<p class="note-msg">Inbox is empty.</p>'}</div>`;
+      || (ps.length ? '' : '<p class="note-msg">Inbox is empty.</p>')}</div>`;
 }
-$('#v-inbox').onclick = e => {
-  const card = e.target.closest('.icard'); if (!card) return;
+$('#v-inbox').onclick = async e => {
+  const pa = e.target.closest('button[data-pa]');
+  if (pa) {
+    try { await api(`/api/proposals/${encodeURIComponent(pa.dataset.id)}/${pa.dataset.pa}`, {method: 'POST'}); } catch (err) { return toast(proposalErr(err), 'bad'); }
+    loadInbox(); if (pa.dataset.pa === 'approve') loadTree(); return;
+  }
+  const card = e.target.closest('.icard:not(.pin)'); if (!card) return;
   const n = inboxRows[+card.dataset.i], b = e.target.closest('button');
   if (e.target.closest('[data-open]')) return openNote(n.side, n.path);
   if (!b) return;
