@@ -147,7 +147,7 @@
   .view { flex:1; overflow:auto; min-height:0; }
   .page { max-width:1100px; margin:0 auto; padding:34px 40px 80px; }
   .page h1 { font:650 26px/1.2 var(--sans); letter-spacing:-.015em; margin:0 0 6px; }
-  .sub { color:var(--mut); margin-bottom:22px; }
+  .sub { color:var(--mut); margin-bottom:22px; } .mut { color:var(--mut); } #pw-msg, #share-msg { color:var(--bad); }
   .brain { font:22.5px/1.2 var(--mono); color:var(--acc); text-align:left; display:inline-block; margin:0 0 calc(22px + 1.2em); text-shadow:0 0 12px color-mix(in srgb, var(--acc) 35%, transparent); }
   .welcome { color:var(--mut); display:grid; place-items:center; height:100%; text-align:center; }
 
@@ -223,7 +223,7 @@
   .icard .t { font-weight:600; cursor:pointer; } .icard .t .dir, .hrow .dir { color:var(--mut); font-weight:400; }
   .icard .pv { color:var(--mut); font-size:13px; margin:6px 0 10px; white-space:pre-wrap; max-height:4.6em; overflow:hidden; }
   .icard .acts { display:flex; flex-wrap:wrap; gap:6px; } .icard .acts .btn { padding:4px 10px; font-size:13px; display:inline-flex; align-items:center; gap:6px; }
-  .hrow .hs { padding:1px 8px; font-size:12px; margin-left:auto; opacity:0; } .hrow:hover .hs, .hrow .hs:focus { opacity:1; }
+  .hrow .hs { padding:1px 8px; font-size:12px; margin-left:auto; color:var(--mut); border-color:transparent; } .hrow:hover .hs, .hrow .hs:focus-visible { color:var(--fg); border-color:var(--line2); }
   @media (hover:none) { .hrow .hs { opacity:1; } }
   .hsec > .sug { margin:4px 0 10px 8px; } .sug .acts { display:flex; gap:6px; } .sug .acts .btn { padding:4px 10px; font-size:13px; }
   .sug select { font:13px inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); max-width:100%; }
@@ -231,10 +231,14 @@
   .icard .sug input { margin-left:6px; width:min(420px, 70%); font:13px var(--mono); padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
   .icard .sug .chip { margin-left:4px; }
   .hgrp { margin-top:34px; padding-top:20px; border-top:1px solid var(--line); }
-  .glabel { font-size:13.5px; font-weight:600; color:var(--mut); margin:0 0 8px; } .hgrp > .glabel { font:650 19px/1.2 var(--sans); letter-spacing:-.01em; color:var(--fg); margin:0 0 16px; }
-  .hsum { margin:6px 0 26px; font-size:14px; }
+  .glabel { font-size:13.5px; font-weight:600; color:var(--mut); margin:0 0 8px; } .hgrp > .glabel { font:650 19px/1.2 var(--sans); letter-spacing:-.01em; color:var(--fg); margin:0 0 16px; display:flex; align-items:center; gap:8px; } .hgrp > .hint { color:var(--mut); font-size:13px; margin:-8px 0 8px; }
+  .hsum { margin:18px 0 8px; } .htot { font:650 17px/1.3 var(--sans); }
+  .hsum nav { display:flex; flex-wrap:wrap; gap:4px 6px; margin:8px 0 0 -8px; }
+  .hjump { display:inline-flex; align-items:center; gap:6px; background:none; border:0; color:var(--fg); font:14px var(--sans); padding:4px 8px; border-radius:6px; cursor:pointer; }
+  .hjump:hover { background:var(--hover); } .hgrp { scroll-margin-top:16px; }
+  .hclear { color:var(--mut); font-size:13.5px; display:flex; flex-wrap:wrap; gap:4px 16px; } #v-health span.ok { color:var(--ok); }
+  #v-health .page { max-width:860px; } #v-health .page > .sub { max-width:70ch; }
   .hsec { margin:0 0 26px; }
-  .hsec.ok { margin:0 0 10px; } .hsec.ok h2 { color:var(--mut); font-weight:400; }
   .hsec h2 { font:600 15.5px var(--sans); margin:0; display:flex; align-items:center; gap:8px; }
   .atitle { font:650 20px var(--sans); margin:0 6px 0 0; } .page > .atitle { margin:0 0 10px; }
   /* agents working: the icon glows in the home brain's spark red, fading in and out (colour only, no movement) */
@@ -282,14 +286,14 @@
   .atable { border-collapse:collapse; width:100%; font-size:13.5px; } .atable th, .atable td { text-align:left; padding:5px 10px 5px 0; border-bottom:1px solid var(--line); white-space:nowrap; }
   .atable th { color:var(--mut); font-weight:500; } .atable td.n, .atable th.n { text-align:right; font-variant-numeric:tabular-nums; }
   .atable a { color:inherit; } .awrap { overflow-x:auto; } .acols { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap:10px; } .acols.wide { grid-template-columns:repeat(auto-fit, minmax(min(380px, 100%), 1fr)); } .acols > .hsec { min-width:0; }
-  .hsec .cnt, .icard .cnt { font-size:12px; font-weight:600; padding:0 8px; border-radius:9px; line-height:19px; }
+  #v-health .cnt, .icard .cnt { font-size:12px; font-weight:600; padding:0 8px; border-radius:9px; line-height:19px; }
   .cnt.bad { background:color-mix(in srgb, var(--bad) 18%, transparent); color:var(--bad); }
   .cnt.warn { background:color-mix(in srgb, var(--warn) 18%, transparent); color:var(--warn); } .cnt.ok { color:var(--ok); }
   .hsec .hint { color:var(--mut); font-size:13px; margin:3px 0 8px; max-width:70ch; }
   .hrow + .hrow, .hmore > .hrow:first-child { border-top:1px solid var(--line); }
   .hdis + .hdis, .hmore > .hdis:first-child { border-top:1px solid var(--line); } .hdis { padding-bottom:8px; }
-  .hdacts { margin:6px 8px 2px; } .hscan { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:0 0 22px; padding:12px 14px; border-radius:10px; background:var(--panel); }
-  .hscan > div { flex:1 1 320px; } .hscan .hint { margin:2px 0 0; color:var(--mut); font-size:13px; }
+  .hdacts { margin:6px 8px 2px; } .hscan { display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; margin:0 0 22px; padding:12px 14px; border-radius:10px; background:var(--panel); }
+  .hscan > .hint { flex:1 1 320px; margin:0; color:var(--mut); font-size:13.5px; } #cscan-msg { display:block; margin-top:2px; }
   .csug { margin:8px 8px 4px; padding:10px 12px; border-radius:8px; background:var(--hover); display:grid; gap:8px; font-size:13px; }
   .csug select, .csug textarea { font:13px var(--sans); padding:5px 8px; border:1px solid var(--line2); border-radius:6px; background:var(--bg); color:var(--fg); max-width:100%; }
   .csug select { justify-self:start; } .csug .cline { display:grid; gap:4px; } .csug .cline textarea { width:100%; font-family:var(--mono); resize:vertical; } .csug .cold { overflow-wrap:anywhere; } .csug .acts { display:flex; gap:6px; }
@@ -2857,14 +2861,19 @@ async function loadHealth() {
   const r = await api('/api/health'), all = k => SIDES.flatMap(s => (r[s]?.[k] || []).map(x => [s, x]));
   const row = (side, path, extra = '', kind = '', target = '') => { const [dir, name] = split(path);
     return `<div class="hrow" data-side="${side}" data-path="${esc(path)}" data-kind="${kind}" data-target="${esc(target)}"><span class="hn">${side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name)}</span>${extra ? `<span class="x">${extra}</span>` : ''}${kind === 'verify' ? '<button class="btn hs" data-act="verified">Verified today</button>' : chatOn && kind ? '<button class="btn hs" data-act="suggest">Suggest</button>' : ''}</div>`; };
-  // one card per check: a check with nothing to report shrinks to a single ✓ line; the explanation shows only when there's work
-  let issues = 0;
-  const sec = (title, hint, rows, tone = 'warn', always = false) => { issues += rows.length;
-    return `<div class="hsec${rows.length || always ? '' : ' ok'}"><h2>${title} <span class="cnt ${rows.length ? tone : 'ok'}">${rows.length || '✓'}</span></h2>${rows.length || always ? `<div class="hint">${hint}</div>` : ''}${rows.length > 6  // long lists start folded
+  // a check with work shows its explanation and rows; checks with nothing to report are named on one line at the end of
+  // their group, so they don't break up the lists. The top of the page jumps to each group with its count.
+  const sec = (title, hint, rows, tone = 'warn') => ({title, n: rows.length, tone, html: `<div class="hsec"><h2>${title} <span class="cnt ${tone}">${rows.length}</span></h2><div class="hint">${hint}</div>${rows.length > 6  // long lists start folded
       ? rows.slice(0, 5).join('') + `<div class="hmore" hidden>${rows.slice(5).join('')}</div><button class="lnk" data-more>Show ${rows.length - 5} more</button>`
-      : rows.join('')}</div>`; };
-  const group = (label, ...secs) => `<div class="hgrp"><div class="glabel">${label}</div>${secs.join('')}</div>`;
-  const body = `<div class="hsec"><h2>Search</h2><div class="hint">Meilisearch: keyword + semantic search. Changes are indexed as they're saved.</div><div id="idx-info"></div></div>` + group('Safety', sec('Hidden characters', 'Invisible characters (zero-width, text-direction or Unicode tag characters) that hide text from you but not from an AI. Open the note: Preview shows each one as a red U+… mark and the editor as a red dot (hover it for its code). Delete any you did not put there.', all('hidden').map(([s, x]) => row(s, x.path, `${x.count} hidden`)), 'bad'))
+      : rows.join('')}</div>`});
+  const groups = [];
+  const group = (label, ...items) => { const secs = items.filter(x => typeof x === 'object'), n = secs.reduce((a, x) => a + x.n, 0);
+    const clear = secs.filter(x => !x.n).map(x => x.title), tone = secs.some(x => x.n && x.tone === 'bad') ? 'bad' : 'warn';
+    groups.push({label, n, tone, empty: !secs.length});
+    return `<section class="hgrp" id="hg-${groups.length}"><h2 class="glabel">${label}</h2>`
+      + items.map(x => typeof x === 'object' ? (x.n ? x.html : '') : x).join('')
+      + (clear.length ? `<div class="hclear">${n ? 'Also checked, nothing to fix:' : 'Nothing to fix:'} ${clear.map(t => `<span><span class="ok">✓</span> ${t}</span>`).join('')}</div>` : '') + '</section>'; };
+  const body = group('Safety', sec('Hidden characters', 'Invisible characters (zero-width, text-direction or Unicode tag characters) that hide text from you but not from an AI. Open the note: Preview shows each one as a red U+… mark and the editor as a red dot (hover it for its code). Delete any you did not put there.', all('hidden').map(([s, x]) => row(s, x.path, `${x.count} hidden`)), 'bad'))
     + group('Links', sec('Broken links', "[[Links]] to notes that don't exist in either vault (archive left out).", all('broken').map(([s, x]) => row(s, x.path, '→ [[' + esc(x.target) + ']]', 'broken', x.target)))
     , sec('Orphans', 'Notes nothing links to. Link them from their topic MOC so search and agents find them (inbox, journal, archive and MOCs left out).', all('orphans').map(([s, p]) => row(s, p, '', 'orphan'))))
     + group('Upkeep', sec('Projects without status', esc(DIR.projects) + ' notes with no <code>status:</code> in their frontmatter.', all('no_status').map(([s, p]) => row(s, p, '', 'status')))
@@ -2875,18 +2884,21 @@ async function loadHealth() {
     , sec('Thin notes', 'Fewer than 40 words (MOCs, inbox and journal left out): stubs and placeholders. Fill them in, merge them into a related note, or archive them.', all('thin').map(([s, x]) => row(s, x.path, `${x.words} word${x.words === 1 ? '' : 's'}`, 'thin'))))
     + group('Overlap', sec('Possible duplicates', 'Notes where most of the text also appears in another note. Merging keeps all the text in one note and archives the other.', all('duplicates').map(([s, x]) => row(s, x.path, `≈ ${esc(x.other)} · ${Math.round(x.overlap * 100)}% shared`, 'duplicate', x.other))))
     // the model scan feeds the two checks under it: its own group, the scan first, the results only once there is a scan
-    + group('Checked by the local model', `<div class="hscan"><div><b>Scan with the local model</b><div class="hint">Compares similar notes in the same folder: could they be one note, and do they disagree on a fact?</div></div>
-      ${chatOn ? `<button class="btn${r.combine.scanned ? '' : ' p'}" data-act="combine-scan">${r.combine.scanned ? 'Scan again' : 'Scan now'}</button><span class="mut" id="cscan-msg">${r.combine.scanned ? 'Last scan ' + ago(new Date(r.combine.scanned * 1000).toISOString()) : 'About a second per pair of notes.'}</span>`
-        : '<span class="mut">Needs the chat model (CHAT_BASE_URL).</span>'}</div>`
+    + group('Checked by the local model', `<div class="hscan"><div class="hint">Compares similar notes in the same folder: could they be one note, and do they disagree on a fact?
+      <span id="cscan-msg">${!chatOn ? 'Needs the chat model (CHAT_BASE_URL).' : r.combine.scanned ? 'Last scan ' + ago(new Date(r.combine.scanned * 1000).toISOString()) + '.' : 'Not scanned yet; it takes about a second per pair of notes.'}</span></div>
+      ${chatOn ? `<button class="btn${r.combine.scanned ? '' : ' p'}" data-act="combine-scan">${r.combine.scanned ? 'Scan again' : 'Scan now'}</button>` : ''}</div>`
     , ...(r.combine.scanned ? [sec('Could be combined', 'Similar notes in the same folder that the local model thinks would read better as one note.',
       r.combine.pairs.map(x => row(x.side, x.path, `+ ${esc(x.other)}`, 'combine', x.other)))
     // both notes, each with the line the model quoted from it (the server checked each quote is really there)
     , sec('Notes that disagree', 'Related notes that state conflicting facts. Fix it lets the local model suggest which is right and rewrite the other line; you check it before anything changes.',
       r.combine.conflicts.map((x, i) => `<div class="hdis">${[[x.path, x.says], [x.other, x.other_says]].map(([p, q]) => row(x.side, p) + `<div class="hq">${esc(q)}</div>`).join('')}`
-        + (chatOn ? `<div class="hdacts"><button class="btn p" data-act="cfix" data-i="${i}">Fix it</button></div>` : '') + '</div>'))] : []));
+        + (chatOn ? `<div class="hdacts"><button class="btn p" data-act="cfix" data-i="${i}">Fix it</button></div>` : '') + '</div>'))] : []))
+    + `<section class="hgrp"><h2 class="glabel">Search index</h2><div class="hint">Keyword and meaning search over both vaults; changes are indexed as they're saved.</div><div id="idx-info"></div></section>`;
+  const issues = groups.reduce((a, g) => a + g.n, 0);
   healthConflicts = r.combine.conflicts;
   $('#v-health').innerHTML = `<div class="page"><h1>Brain health</h1><div class="sub">Things that make the brain harder for you and the AIs to use. Click a note to open it${chatOn ? ', or press Suggest to let the local model propose a fix you can apply' : ''}.</div>
-    <div class="hsum">${issues ? `<b>${issues}</b> thing${issues === 1 ? '' : 's'} to look at.` : '✓ All clear.'}</div>${body}</div>`;
+    <div class="hsum"><div class="htot">${issues ? `${issues} thing${issues === 1 ? '' : 's'} to look at` : 'Nothing to fix'}</div>
+      <nav aria-label="Jump to">${groups.map((g, i) => `<button class="hjump" data-jump="hg-${i + 1}">${g.label}${g.n ? ` <span class="cnt ${g.tone}">${g.n}</span>` : g.empty ? ' <span class="mut">not scanned</span>' : ' <span class="ok">✓</span>'}</button>`).join('')}</nav></div>${body}</div>`;
   pollIndex();  // fills the Search card
   // the scan already decided: show its verdict ready to apply (merge the smaller note into the other one)
   const csec = [...$('#v-health').querySelectorAll('.hsec')].find(x => x.querySelector('h2')?.textContent.startsWith('Could be combined'));
@@ -2963,6 +2975,8 @@ const FIXLABEL = {orphan: o => `Link it from ${o}`, broken: o => `Point the link
   duplicate: o => o === 'keep' ? 'Keep both (mark as reviewed)' : o.startsWith('merge:') ? `Merge this into ${o.slice(6)}` : `Merge ${o.slice(7)} into this`,
   combine: o => o === 'keep' ? 'Keep both (don\'t suggest again)' : FIXLABEL.duplicate(o)};
 $('#v-health').onclick = async e => {
+  const jump = e.target.closest('[data-jump]');
+  if (jump) return document.getElementById(jump.dataset.jump)?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
   const more = e.target.closest('[data-more]');
   if (more) { more.previousElementSibling.hidden = false; return more.remove(); }
   const cb = e.target.closest('button[data-act="cfix"], .csug button[data-act]'); if (cb) return conflictAct(cb);

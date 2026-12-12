@@ -2,6 +2,11 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.58 (2026-12-12)
+
+- Brain health: the top lists each group with its count and jumps to it. Checks with nothing to fix are gathered on one line at the end of their group instead of sitting between the lists. The page has one reading width, Suggest is always visible (quiet until you hover the row), the scan panel no longer repeats its heading, and the search index status moved to the end.
+- Secondary text (counts, hints, "Nothing yet." and similar) is now grey everywhere, as intended; it showed in full text colour before. Errors in the password form and Share are red.
+
 ## 0.0.57 (2026-12-12)
 
 - Brain health: the local-model scan has its own group, "Checked by the local model", with a panel that says what it does, the scan button and when it last ran. "Could be combined" and "Notes that disagree" show only after a scan.
