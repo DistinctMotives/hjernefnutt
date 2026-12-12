@@ -76,15 +76,17 @@ def propose(private: Vault, path: str, content: str, reason: str, shared: Vault,
     ns = time.time_ns()  # ids sort in the order proposals were made, also within one second
     pid = time.strftime("%Y%m%d-%H%M%S-", time.localtime(ns // 10**9)) + f"{ns % 10**9:09d}-" + uuid.uuid4().hex[:4]
     fm = json.dumps({"target": target, "reason": reason, "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "base": base,
-                     "by": by, "kind": kind})
+                     "by": by, "kind": kind}, ensure_ascii=False)  # YAML reads "\ud83d\ude80" back as two broken halves
     private.write(f"outbox/{pid}.md", f"---\n{fm}\n---\n{content}", by)
     if shared.notify:  # who and which mcp note only: no content, nothing from the private vault
         shared.notify("hjernefnutt: new proposal", f"{by} proposes a change to {target} (mcp vault).")
     return pid
 
 
-def _load(private: Vault, pid: str) -> tuple[dict, str]:
-    fm, body = _frontmatter(_proposal_file(private, pid).read_text())
+def _load(private: Vault, pid: str, path=None) -> tuple[dict, str]:
+    fm, body = _frontmatter((path or _proposal_file(private, pid)).read_text())
+    whole = lambda v: v.encode("utf-16", "surrogatepass").decode("utf-16") if isinstance(v, str) else v  # older files
+    fm = {k: whole(v) for k, v in fm.items()}
     if not isinstance(fm.get("target"), str):
         raise ValueError(f"outbox/{pid}.md is not a proposal (no target)")
     return fm, body
@@ -120,7 +122,21 @@ def _proposal_file(private: Vault, pid: str):
 def approve(private: Vault, shared: Vault, pid: str):
     """Writes the proposal unless the mcp note changed since it was proposed (ConflictError: reject and propose again)."""
     p = _proposal_file(private, pid)
-    fm, body = _load(private, pid)
+    claim = p.with_suffix(".approving")  # one rename wins: a double click can't apply it twice
+    try:
+        p.rename(claim)
+    except FileNotFoundError:
+        raise FileNotFoundError(f"proposal {pid} was already handled") from None
+    try:
+        _apply(private, shared, pid, claim)
+    except BaseException:
+        claim.rename(p)  # still waiting, as before
+        raise
+    claim.unlink()
+
+
+def _apply(private: Vault, shared: Vault, pid: str, claim):
+    fm, body = _load(private, pid, claim)
     by = fm.get("by") if isinstance(fm.get("by"), str) else "hjernefnutt-chat"  # older proposals: the chat's
     author, kind = f"{by} (approved by owner)", fm.get("kind")
     target = _target(shared, fm["target"], kind)
@@ -131,7 +147,6 @@ def approve(private: Vault, shared: Vault, pid: str):
     else:
         base = fm.get("base")  # proposals from before "base" was recorded: None, no conflict check
         shared.write(target, body, author, base if isinstance(base, str) else None)
-    p.unlink()
 
 
 def reject(private: Vault, pid: str):

@@ -50,12 +50,18 @@ MENTION = re.compile(r"(?<![\w@])@\w")  # a task addressed to someone (not an em
 READ_CAP = 40_000  # chars per note returned at once: a whole long log would flood the agent's context
 
 
+def _short_outline(text: str, keep: int = 200) -> list:
+    """The outline, at most `keep` headings from each end: a log with a heading per entry has more than fits."""
+    o = _outline(text)
+    return o if len(o) <= 2 * keep else o[:keep] + [{"omitted": len(o) - 2 * keep}] + o[-keep:]
+
+
 def _capped(out: dict, content: str, note: str) -> dict:
     """out with the content, or, past READ_CAP, the note's outline and how to narrow the read. The revision stays,
     so edit_note and append_note (which don't need the text) and write_note's base_revision keep working."""
     if len(content) <= READ_CAP:
         return {**out, "content": content}
-    return {**out, "truncated": True, "size": len(content), "outline": _outline(note),
+    return {**out, "truncated": True, "size": len(content), "outline": _short_outline(note),
             "hint": f"over {READ_CAP} characters: read part of it with section=, lines= or tail=/head= "
                     "(edit_note and append_note don't need the full text)"}
 
@@ -156,7 +162,7 @@ def _expose(fn):
 
 
 # Identifiers only: note bodies and write content (content, old, new, text, set) never go in the audit log
-AUDIT_ARGS = ("query", "path", "paths", "new_path", "folder", "tag", "section", "lines", "limit", "since", "actor")
+AUDIT_ARGS = ("query", "path", "paths", "new_path", "folder", "tag", "section", "lines", "limit", "since", "actor", "mine")
 AUDIT_MAX = 5_000_000  # bytes; then the file moves to .1 (one old file kept)
 _audit_lock = threading.Lock()
 log = logging.getLogger("hjernefnutt")
@@ -283,7 +289,8 @@ def fix_arguments(name: str, args: dict | None) -> dict | None:
     if name == "read_note" and isinstance(args.get("lines"), int) and not isinstance(args["lines"], bool):
         args["lines"] = str(args["lines"])
     if name == "read_notes" and isinstance(args.get("paths"), str):
-        args["paths"] = [x.strip() for x in args["paths"].split(",") if x.strip()]
+        parts = [x.strip() for x in args["paths"].split(",") if x.strip()]
+        args["paths"] = parts if all(x.endswith(".md") for x in parts) else [args["paths"]]  # "q1, q2 review.md" is one name
     return args
 
 
@@ -415,6 +422,11 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
                     raise PermissionError(f"refused: line {n} of {what} looks like a credential ({name}). Don't store "
                                           "secrets in the brain; say where the secret lives instead.")
 
+    def not_generated(new: str, old: str = ""):
+        """generated: true locks a note against every agent: only the owner may set it."""
+        if _frontmatter(new)[0].get("generated") is True and _frontmatter(old)[0].get("generated") is not True:
+            raise PermissionError("refused: only the owner can mark a note generated: true (agents can't change those).")
+
     def saved(msg: str, path: str) -> str:
         """The result of a write, with anything worth fixing in the note (hidden characters, broken links, ...)."""
         problems = shared.check(path, shared.read(path))
@@ -498,7 +510,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         all_lines = text.splitlines()
         out = {"path": path, "revision": shared.revision(text), "total_lines": len(all_lines)}
         if outline:
-            return {**out, "size": len(text), "outline": _outline(text)}
+            return {**out, "size": len(text), "outline": _short_outline(text)}
         a, b = 1, len(all_lines)
         if section:
             if (h := find_section(text, section)) is None:
@@ -506,8 +518,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             a, b = h["line"], h["end"]
         elif lines:
             try:
-                x, _, y = lines.partition("-")
-                a, b = max(int(x), 1), min(int(y or x), len(all_lines))
+                x, dash, y = lines.partition("-")
+                a, b = max(int(x), 1), min(int(y) if y else len(all_lines) if dash else int(x), len(all_lines))  # "120-": to the end
             except ValueError:
                 raise PathError("lines looks like '120-180'") from None
         if head > 0:
@@ -546,6 +558,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
                              "content, and pass its revision as base_revision (or use edit_note for a small change).")
         a, review = who(ctx, path)
         no_secrets(content, current(path)[0], "the note")
+        not_generated(content, current(path)[0])
         base = "" if base_revision is None else base_revision
         if review:  # the same conflict check as a write, now; approving checks it again
             if (now := current(path)[1]) != base:
@@ -564,6 +577,9 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         guard(path)
         a, review = who(ctx, path)
         no_secrets(new, old, "new")
+        if "generated" in new:
+            text = current(path)[0]
+            not_generated(edited(text, old, new), text)
         if review:
             text, now = current(path)
             if base_revision is not None and now != base_revision:
@@ -586,6 +602,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         path = shared.canon(path)
         a, review = who(ctx, path)
         no_secrets(text)
+        if not current(path)[1]:  # a new note: its frontmatter comes from this text
+            not_generated(text)
         if path.startswith(CHANNELS):
             if review:
                 return proposed(path, text, a, kind="append")
@@ -610,6 +628,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         a, review = who(ctx, path)
         old = current(path)[0]
         no_secrets(with_properties(old, set, unset), old, "the note")
+        not_generated(with_properties(old, set, unset), old)
         if review:
             text = shared.read(path)
             now = shared.revision(text)
@@ -630,7 +649,10 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         if review:
             raise PermissionError(f"moving the agent guide ({GUIDE}) needs the owner. Ask them to move it." if GUIDE in (path, new_path)
                                   else "this key is in review mode: moves need the owner. Ask them to move it.")
-        changed = shared.move(path, new_path, a)
+        def protected(r: str, text: str) -> bool:  # a link update must not become a way to write into these
+            return (r.startswith((CHANNELS, ARCHIVE, WEEKLY, TEMPLATES, *EXCLUDE)) or (r == GUIDE and bool(guide_review()))
+                    or _frontmatter(text)[0].get("generated") is True)
+        changed = shared.move(path, new_path, a, skip=protected)
         return {"moved": f"{path} → {new_path}", "links_updated_in": changed}
 
     @tool(annotations=ro)

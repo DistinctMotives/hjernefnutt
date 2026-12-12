@@ -82,3 +82,23 @@ def test_review_mode_proposes_positioned_append(tmp_path, monkeypatch):
     path, content, *_ = props[-1]
     assert path == "projects/box.md" and content == "## Log\n\n- 2025-01-03 c\n- 2025-01-02 b\n- 2025-01-01 a\n"
     assert v.read("projects/box.md").startswith("## Log\n\n- 2025-01-02")  # unchanged until approved
+
+
+def test_open_line_range_and_comma_names(tmp_path):  # 2026-12-12 audit
+    import pytest
+    import asyncio, json
+    from hjernefnutt import mcp_server
+    from hjernefnutt.vault import Vault
+    from meilisearch import Client
+    v = Vault("x", tmp_path / "v", Client("http://unused"), tmp_path / "f")
+    v.index_text = v.unindex = lambda *a, **k: None
+    v.write("n.md", "a\nb\nc\nd\n", "o")
+    v.write("meetings/q1, q2 review.md", "hi\n", "o")
+    m = mcp_server.build(v)
+    call = lambda t, a: json.loads(asyncio.run(m.call_tool(t, a)).content[0].text)
+    assert call("read_note", {"path": "n.md", "lines": "2-"})["content"] == "b\nc\nd"
+    assert asyncio.run(m.call_tool("read_notes", {"paths": "meetings/q1, q2 review.md"})).structured_content["result"][0]["content"] == "hi\n"
+    with pytest.raises(Exception, match="generated"):
+        call("update_properties", {"path": "n.md", "set": {"generated": True}})
+    big = "\n".join(f"## {i}\nx" for i in range(1000))
+    assert len(mcp_server._short_outline(big)) == 401

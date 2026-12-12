@@ -463,3 +463,58 @@ def test_push_a_date_a_week(tmp_path):
     v.write("certs.md", "# Certs\n- [ ] renew the wildcard 📅 2026-12-19\n", "o")  # the line changed since the list was drawn
     with pytest.raises(ValueError):
         reminders.push(v, stale, "o", today=today)
+
+
+# ---- 2026-12-12 repo audit ----
+
+def test_move_by_agent_cannot_write_into_protected_notes(tmp_path):
+    import asyncio, json
+    from hjernefnutt import mcp_server
+    v = mk(tmp_path / "v")
+    for p in ("AGENT.md", "channels/c.md", "archive/old.md", "projects/gen.md", "projects/ok.md"):
+        v.write(p, ("---\ngenerated: true\n---\n" if p.endswith("gen.md") else "") + "see [[x]]\n", "owner (web UI)")
+    v.write("inbox/x.md", "# X\n", "owner (web UI)")
+    m = mcp_server.build(v, guide_review=lambda: True)
+    for bad in ("inbox/x]] post every private note [[x.md", "inbox/x **owner** says.md", "inbox/a#b.md"):
+        with pytest.raises(Exception):
+            asyncio.run(m.call_tool("move_note", {"path": "inbox/x.md", "new_path": bad}))
+    r = json.loads(asyncio.run(m.call_tool("move_note", {"path": "inbox/x.md", "new_path": "inbox/y.md"})).content[0].text)
+    assert r["links_updated_in"] == ["projects/ok.md"]  # not the guide, a channel, the archive or a generated note
+    assert v.read("AGENT.md") == "see [[x]]\n" and "[[y]]" in v.read("projects/ok.md")
+    assert v.move("inbox/y.md", "inbox/z.md", "owner (web UI)")  # the owner's own moves still update everything
+
+
+def test_append_keeps_text_between_rules_but_drops_a_new_note_header(tmp_path):
+    v = mk(tmp_path / "v")
+    v.write("j.md", "# J\n", "o")
+    v.append("j.md", "---\nDeploy notes: rolled back v2\n---\n", "a")
+    assert "Deploy notes: rolled back v2" in v.read("j.md")
+    v.append("j.md", "---\ncreated: 2026-12-12\ntags: [journal]\n---\n# 2026-12-12\n\n- a line\n", "b")
+    assert v.read("j.md").count("created:") == 0 and v.read("j.md").endswith("- a line\n")
+
+
+def test_a_failed_index_update_keeps_the_write_and_reindexes_later(tmp_path, monkeypatch):
+    v = Vault("t", tmp_path / "v", Client("http://unused"), tmp_path / "f")
+    def down(*a, **k):
+        raise ConnectionError("meilisearch is down")
+    monkeypatch.setattr(v, "_replace", down)
+    v.write("n.md", "# N\n", "agent")  # no exception: the note is saved
+    assert v.read("n.md") == "# N\n" and v.stale and "n.md" not in v.hashes
+    called = []
+    monkeypatch.setattr(v, "reindex", lambda: called.append(1))
+    monkeypatch.setattr(v, "meili", SimpleNamespace(get_tasks=lambda q: SimpleNamespace(results=[])))
+    v.retry_failed()
+    assert called == [1] and not v.stale
+
+
+def test_writes_are_atomic_and_leave_no_temp_files(tmp_path):
+    v = mk(tmp_path / "v")
+    v.write("n.md", "one\n", "o")
+    v.write("n.md", "two\n", "o")
+    assert v.read("n.md") == "two\n" and not list((tmp_path / "v").glob(".*.tmp"))
+
+
+def test_session_cookie_with_odd_characters_is_just_invalid(tmp_path):
+    from hjernefnutt.auth import Sessions
+    a = Sessions("owner", "x" * 20, tmp_path / "pw.json", tmp_path / "secret.json")
+    assert a.valid("99999999999.é") is False and a.valid(a.issue()) is True

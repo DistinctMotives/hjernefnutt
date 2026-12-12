@@ -377,3 +377,25 @@ def test_agent_guide_changes_need_approval_unless_turned_off(tmp_path, monkeypat
     assert "appended to n.md" in call("append_note", {"path": "n.md", "text": "fine"})  # other notes: as before
     on[0] = False  # the owner turned the setting off
     assert "appended to AGENT.md" in call("append_note", {"path": "AGENT.md", "text": "direct"})
+
+
+def test_proposal_with_emoji_loads_and_approves_once(tmp_path):  # 2026-12-12 audit
+    import threading
+    from hjernefnutt.vault import Vault
+    from meilisearch import Client
+    mk = lambda n: Vault(n, tmp_path / n, Client("http://unused"), tmp_path / (n + "-f"))
+    shared, private = mk("s"), mk("p")
+    for v in (shared, private):
+        v.index_text = v.unindex = lambda *a, **k: None
+    shared.write("log.md", "# Log\n", "o")
+    pid = chat.propose(private, "log.md", "- shipped 🚀\n", "ship it 🚀", shared, by="scout", kind="append")
+    assert chat.get_proposal(private, shared, pid)["reason"] == "ship it 🚀"
+    errors = []
+    def go():
+        try:
+            chat.approve(private, shared, pid)
+        except FileNotFoundError as e:
+            errors.append(e)
+    ts = [threading.Thread(target=go) for _ in range(2)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert shared.read("log.md").count("shipped") == 1 and len(errors) == 1

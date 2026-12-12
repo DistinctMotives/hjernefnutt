@@ -179,7 +179,8 @@ class _NoAliases(yaml.SafeLoader):
 THIN_WORDS = 40  # fewer words than this (headings left out) = a stub worth a look
 VERIFY_DAYS = int(os.environ.get("VERIFY_DAYS") or 60)  # a verified: date older than this = re-check against the live system
 MAX_NOTE = 2 * 1024 * 1024  # bytes; bigger notes are refused (memory, git and index)
-CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+CONTROL = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]")  # line breaks of any kind: a path must stay one line
+LINK_BREAKING = re.compile(r"[\[\]|#^]")  # can't be in a [[link]] (Obsidian refuses them in names too)
 
 
 def _blocks(md: str) -> list[str]:
@@ -385,9 +386,11 @@ def _without_new_note_header(text: str) -> str:
         return text
     rest = lines[end + 1:]
     first = next((i for i, x in enumerate(rest) if x.strip()), len(rest))
-    if first < len(rest) and (m := HEADING.match(rest[first].rstrip("\r"))) and len(m.group(1)) == 1:
-        rest = rest[first + 1:]
-    return "\n".join(rest).strip("\n") + "\n"
+    # only frontmatter followed by a "# title" is a new note's header; text between two --- rules is kept as it is
+    if not _frontmatter(text.lstrip("\n"))[0] or first == len(rest) or not (
+            (m := HEADING.match(rest[first].rstrip("\r"))) and len(m.group(1)) == 1):
+        return text
+    return "\n".join(rest[first + 1:]).strip("\n") + "\n"
 
 
 def _fm_match(actual, wanted) -> bool:
@@ -416,6 +419,7 @@ class Vault:
         self.index = meili.index(name)
         self.skip_dirs = skip_dirs  # not indexed (e.g. private outbox/)
         self.lock = threading.RLock()  # one writer: file writes + local git
+        self.stale, self._near = False, {}  # index needs a full sync; duplicate candidates per note version
         self.sync_lock = threading.Lock()  # one git_sync at a time (fetch/push run outside self.lock)
         self.hashes: dict[str, str] = {}
         self.authors: dict[str, set[str]] = {}  # path -> actors since last commit
@@ -521,6 +525,13 @@ class Vault:
         """An embedder that can't be reached fails the whole batch: those notes keep their previous version in the
         index (see _replace). When the newest indexing task failed, sync again: reindex finds the notes whose
         indexed hash is stale or missing and queues them once more."""
+        if self.stale:  # an index update failed outright (see _index_failed)
+            self.stale = False
+            try:
+                self.reindex()
+            except Exception:
+                self.stale = True
+                raise
         q = {"indexUids": [self.name], "types": ["documentAdditionOrUpdate"], "limit": 1}
         last = self.meili.get_tasks(q | {"statuses": ["succeeded", "failed"]}).results
         if last and last[0].status == "failed":
@@ -600,11 +611,24 @@ class Vault:
     def index_text(self, path: str, text: str, source: str = "note"):
         docs = self._chunks(path, text, source)
         if docs is not None:
-            self._replace([path], docs)
+            try:
+                self._replace([path], docs)
+            except Exception:
+                self._index_failed(path)
 
     def unindex(self, path: str):
-        self._replace([path], [])
+        try:
+            self._replace([path], [])
+        except Exception:
+            return self._index_failed(path)
         self.hashes.pop(path, None)
+
+    def _index_failed(self, path: str):
+        """Meilisearch unreachable after the file was saved: the write stands (failing it would make agents retry and
+        write twice); the hash is forgotten and retry_failed reindexes once Meilisearch answers."""
+        log.exception("%s: indexing %s failed; will reindex", self.name, path)
+        self.hashes.pop(path, None)
+        self.stale = True
 
     def _sync_one(self, rel: str, p: Path):
         if rel.lower().endswith(".pdf"):
@@ -695,18 +719,36 @@ class Vault:
         log.info("%s: reindex queued %d changed, %d removed notes", self.name, len(changed), len(gone))
 
     async def watch(self):
+        """Index files as they change on disk (git pulls, Obsidian on the same disk). A renamed or deleted folder
+        reports only the folder, so that means a full sync. If the watcher fails, it starts again after a sync."""
         from watchfiles import awatch
-        async for changes in awatch(self.root, watch_filter=lambda c, p: p.endswith((".md", ".pdf")) and "/.git/" not in p):
-            for change, p in changes:
-                p = Path(p)
+        keep = lambda c, p: "/.git/" not in p and (p.endswith((".md", ".pdf")) or not Path(p).suffix)  # notes, PDFs, folders
+        while True:
+            try:
+                async for changes in awatch(self.root, watch_filter=keep):
+                    full = False
+                    for change, p in changes:
+                        p = Path(p)
+                        try:
+                            rel = self.rel(p)
+                            if (self.skipped(rel) or any(x.startswith(".") for x in Path(rel).parts)
+                                    or (p.exists() and not self.inside(p))):
+                                continue
+                            if not p.suffix:  # a folder (or something without an extension): sync everything once
+                                full = True
+                                continue
+                            await asyncio.to_thread(self._sync_one, rel, p)
+                        except Exception:
+                            log.exception("%s: reindex of %s failed", self.name, p)
+                    if full:
+                        await asyncio.to_thread(self.reindex)
+            except Exception:
+                log.exception("%s: file watcher stopped; restarting", self.name)
+                await asyncio.sleep(5)
                 try:
-                    rel = self.rel(p)
-                    if (self.skipped(rel) or any(x.startswith(".") for x in Path(rel).parts)
-                            or (p.exists() and not self.inside(p))):
-                        continue
-                    await asyncio.to_thread(self._sync_one, rel, p)
+                    await asyncio.to_thread(self.reindex)  # what changed while nobody watched
                 except Exception:
-                    log.exception("%s: reindex of %s failed", self.name, p)
+                    log.exception("%s: reindex after watcher restart failed", self.name)
 
     def _query(self, q: str, semantic_ratio: float, body: bool = False, per_note: bool = False, folder: str = "",
                tag: str = "") -> dict:
@@ -739,9 +781,10 @@ class Vault:
             if p.exists():
                 return p.read_text()
         p = self.safe_path(rel)
-        if not p.exists():
-            raise FileNotFoundError(rel)
-        return p.read_text()
+        with self.lock:  # git_sync's rebase holds it: mid-rebase, notes made since the last push don't exist yet
+            if not p.exists():
+                raise FileNotFoundError(rel)
+            return p.read_text()
 
     @staticmethod
     def revision(text: str | None) -> str:
@@ -758,8 +801,12 @@ class Vault:
                 current = self.revision(p.read_text() if p.exists() else None)
                 if current != base_revision:
                     raise ConflictError(rel, current)
+            if not p.exists() and LINK_BREAKING.search(rel):
+                raise PathError(f"{rel}: note names can't contain [ ] | # ^ (they break [[links]])")
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(content)
+            tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")  # then rename: a full disk or crash can't leave half a note
+            tmp.write_text(content)
+            os.replace(tmp, p)
             self.authors.setdefault(rel, set()).add(author)
             if not self.skipped(rel):  # under the lock: index updates queue in write order
                 self.index_text(rel, content)
@@ -894,8 +941,9 @@ class Vault:
             self.authors.setdefault(rel, set()).add(author)
             self.unindex(rel)
 
-    def move(self, rel: str, new_rel: str, author: str, update_links: bool = True) -> list[str]:
-        """Rename/move a note inside this vault. Rewrites [[links]] to it; returns the notes whose links changed."""
+    def move(self, rel: str, new_rel: str, author: str, update_links: bool = True, skip=None) -> list[str]:
+        """Rename/move a note inside this vault. Rewrites [[links]] to it (not in notes where skip(rel, text) is true);
+        returns the notes whose links changed."""
         src, dst = self.safe_path(rel), self.safe_path(new_rel)
         rel, new_rel = self.rel(src), self.rel(dst)
         if src == dst:
@@ -905,11 +953,13 @@ class Vault:
                 raise FileNotFoundError(rel)
             if dst.exists():
                 raise ConflictError(new_rel, self.revision(dst.read_text()), f"{new_rel} already exists")
+            if LINK_BREAKING.search(new_rel):
+                raise PathError(f"{new_rel}: note names can't contain [ ] | # ^ (they break [[links]])")
             dst.parent.mkdir(parents=True, exist_ok=True)
             src.rename(dst)
             for r in (rel, new_rel):
                 self.authors.setdefault(r, set()).add(author)
-            changed = self._rewrite_links(rel, new_rel, author) if update_links else []
+            changed = self._rewrite_links(rel, new_rel, author, skip=skip) if update_links else []
             self._prune_dirs(src.parent)
             self.unindex(rel)
             if not self.skipped(new_rel):
@@ -998,7 +1048,7 @@ class Vault:
                 self._prune_dirs(self.safe_path(r).parent)
         return len(rels)
 
-    def _rewrite_links(self, old: str, new: str, author: str, ignore: str = "") -> list[str]:
+    def _rewrite_links(self, old: str, new: str, author: str, ignore: str = "", skip=None) -> list[str]:
         old_key, old_path = link_key(old), old.removesuffix(".md").lower()
         new_name, new_path = Path(new).stem, new.removesuffix(".md")
         # ponytail: name-only links are left alone if another note shares the old name (Obsidian would ask)
@@ -1017,6 +1067,8 @@ class Vault:
         for p in self.notes():
             r = self.rel(p)
             text = p.read_text(errors="replace")
+            if skip and skip(r, text):
+                continue
             new_text = LINK_PARTS.sub(fix, text)
             if new_text != text:
                 self.write(r, new_text, author)
@@ -1210,7 +1262,10 @@ class Vault:
         sh = {r: {" ".join(w[i:i + 5]).lower() for i in range(len(w) - 4)} for r, w in words.items()}
         out, seen = [], set()
         for r in words:
-            for o in (x["path"] for x in self.related(r, 5)):
+            h = self.hashes.get(r)
+            if (hit := self._near.get(r)) is None or hit[0] != h:  # one /similar call per changed note, not per note
+                hit = self._near[r] = (h, [x["path"] for x in self.related(r, 5)])
+            for o in hit[1]:
                 pair = tuple(sorted((r, o)))
                 if o not in sh or pair in seen or not sh[r] or not sh[o]:
                     continue

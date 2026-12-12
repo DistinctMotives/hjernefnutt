@@ -52,6 +52,13 @@ def _pinned(url: str, ip: str) -> tuple[str, dict, dict]:
 
 def fetch(url: str, max_bytes: int = MAX_BYTES) -> tuple[str, bytes, str]:
     """(final url, body, content type). Redirects are followed by hand so every hop is checked. 60 s in all."""
+    try:
+        return _fetch(url, max_bytes)
+    except httpx.HTTPError as e:  # timeouts, refused connections, bad TLS: the owner's error message, not a 500
+        raise ValueError(f"can't fetch the page: {e or type(e).__name__}") from None
+
+
+def _fetch(url: str, max_bytes: int) -> tuple[str, bytes, str]:
     deadline = time.monotonic() + 60
     # trust_env=False: an HTTP(S)_PROXY would resolve the host itself, past the check. No keep-alive: a pooled
     # connection is keyed by IP, so a redirect to another host on the same IP would reuse a TLS session made for the first.

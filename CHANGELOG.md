@@ -2,6 +2,35 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.64 (2026-12-12)
+
+Fixes from a full code audit.
+
+**Security**
+- **Moving a note can no longer write into notes agents may not change.** An agent's `move_note` used to rewrite `[[links]]` everywhere, including in `AGENT.md`, channels, the archive and `generated: true` notes, using a name the agent chose. Those notes are now left alone; your own moves in the web UI still update every link.
+- **New note names can't contain `[ ] | # ^` or Unicode line breaks.** These break `[[links]]` (Obsidian refuses them too), and could be used to slip text into other notes. Existing notes keep their names.
+- **Agents can't mark a note `generated: true`.** That locks the note against every agent, so only you can set it.
+- **The login form is limited to 4 KB**, so oversized requests can't fill memory before anyone has logged in.
+- **PDF and Office files are read in a separate process limited to 1 GB of memory.** A small file that unpacks to many GB is refused instead of crashing the server, including on every restart if it sits in `attachments/`.
+- **A fake proposal card inside a chat answer no longer stops the real Approve buttons.**
+- A session cookie with odd characters is treated as invalid instead of causing a server error.
+- Restoring an archived chat only accepts notes that really are in `private/chats/`.
+
+**Data**
+- **Appended text that starts with a `---` line is kept.** It used to be mistaken for a new note's header and dropped. Only frontmatter followed by a `# title` is removed now.
+- **An emoji in a proposal no longer breaks the Proposals list.** Older proposals with emoji load again.
+- **A double click on Approve applies a proposal once.**
+- **If Meilisearch is unreachable, writes still succeed** and the note is indexed once it's back. Before, the agent got an error for a saved write, retried, and the text landed twice.
+- Notes are written to a temporary file and then renamed into place, so a full disk or crash can't leave half a note.
+- While git pull rebases, reads wait for it to finish, so a note made since the last push no longer briefly "disappears" and stops the editor's live updates.
+- The file watcher restarts if it fails, and a folder renamed on disk triggers a full index sync.
+
+**Smaller**
+- Brain health caches each note's similar notes until the note changes: one search request per changed note instead of one per note.
+- `read_note(lines="120-")` reads to the end; `read_notes` keeps a name with a comma in it as one name; a huge outline is capped at its first and last 200 headings.
+- The Live feed shows `list_tasks(mine=False)` as "listed open tasks".
+- Clipper network errors (timeouts, refused connections) show as a clear message instead of a server error.
+
 ## 0.0.63 (2026-12-12)
 
 - API key names can no longer contain `@`. A task names an agent as `@name`, so a key called `bot@home` would have shown with the wrong colour and filter on the Tasks page. Existing keys keep working.

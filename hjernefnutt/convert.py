@@ -14,8 +14,37 @@ class ConvertError(ValueError):
     pass
 
 
+PACKED = {".pdf", ".docx", ".pptx", ".xlsx"}  # compressed inside: a small file can unpack to many GB
+WORKER_MEMORY = 1024 ** 3  # bytes of address space the parsing process may use
+_pool = None
+
+
+def _limit():
+    import resource
+    resource.setrlimit(resource.RLIMIT_AS, (WORKER_MEMORY, WORKER_MEMORY))
+
+
 def to_markdown(data: bytes, ext: str, charset: str | None = None) -> tuple[str, str]:
-    """(markdown text, title or ""). Raises ConvertError for types it can't read; libraries raise on broken files."""
+    """(markdown text, title or ""). Raises ConvertError for types it can't read; libraries raise on broken files.
+    PDF and Office files are parsed in a separate process with a memory limit, so a "zip bomb" fails there with a
+    MemoryError instead of taking the server down."""
+    global _pool
+    if ext.lower() not in PACKED:
+        return _convert(data, ext, charset)
+    from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures.process import BrokenProcessPool
+    if _pool is None:
+        _pool = ProcessPoolExecutor(1, initializer=_limit)
+    try:
+        return _pool.submit(_convert, data, ext, charset).result()
+    except MemoryError:
+        raise ConvertError("the file unpacks to more than 1 GB") from None
+    except BrokenProcessPool:  # the worker died: start a fresh one next time
+        _pool = None
+        raise ConvertError("the file could not be read") from None
+
+
+def _convert(data: bytes, ext: str, charset: str | None = None) -> tuple[str, str]:
     ext = ext.lower()
     if ext == ".pdf":
         from pdfminer.high_level import extract_text

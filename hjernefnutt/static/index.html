@@ -2332,7 +2332,7 @@ const propHtml = x => `<div class="pcard" data-pid="${esc(x.id)}"><div class="ph
   <span class="pst mut">${esc(PSTATUS[x.status] || 'loading…')}</span></div><div class="pbody"></div></div>`;
 const propRef = id => history.flatMap(m => m.proposals || []).find(p => p.id === id);
 async function fillProposals(root = $('#log')) {
-  for (const c of root.querySelectorAll('.pcard:not([data-done])')) {
+  for (const c of root.querySelectorAll(':scope > .msg.pcards > .pcard:not([data-done])')) {  // not cards inside an answer's text
     c.dataset.done = '1'; const x = propRef(c.dataset.pid) || {};
     if (x.status) continue;
     try {
@@ -2784,7 +2784,7 @@ function liveText(r) {
     list_notes: () => `listed notes${where}`, related_notes: () => `looked for notes related to ${n(a.path)}${res}`,
     read_note: () => `read ${n(a.path)}${a.section ? ' § ' + esc(a.section) : ''}`, read_notes: () => `read ${paths()}`,
     get_backlinks: () => `checked what links to ${n(a.path)}`, get_diff: () => `looked at a change to ${n(a.path)}`,
-    list_changes: () => `checked recent changes${a.actor ? ' by ' + esc(a.actor) : ''}`, list_recent: () => 'listed recently changed notes', list_tags: () => 'listed tags', brain_health: () => 'checked what needs tidying', list_tasks: () => a.mine === false ? 'listed open tasks' : 'checked its tasks',
+    list_changes: () => `checked recent changes${a.actor ? ' by ' + esc(a.actor) : ''}`, list_recent: () => 'listed recently changed notes', list_tags: () => 'listed tags', brain_health: () => 'checked what needs tidying', list_tasks: () => a.mine === 'false' ? 'listed open tasks' : 'checked its tasks',
     write_note: () => `wrote ${n(a.path)}`, edit_note: () => `edited ${n(a.path)}`,
     append_note: () => a.path?.startsWith(DIR.channels) ? `posted in ${n(a.path)}` : `added to ${n(a.path)}`,
     update_properties: () => `updated the properties of ${n(a.path)}`, move_note: () => `moved ${esc(a.path || '')} → ${n(a.new_path)}`,

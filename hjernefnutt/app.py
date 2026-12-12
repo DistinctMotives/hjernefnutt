@@ -231,7 +231,7 @@ def _with_session(r, request: Request):
     return r
 
 
-@app.post("/login")
+@app.post("/login", max_body_size=4096)  # the one form open without login: no room to fill memory
 def login(request: Request, username: str = Form(""), password: str = Form("")):
     ok = sessions.attempt(username, password, _client(request))
     if ok is None:

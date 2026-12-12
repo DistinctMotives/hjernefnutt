@@ -107,7 +107,7 @@ class Sessions:
     def valid(self, cookie: str | None) -> bool:
         exp, _, sig = (cookie or "").partition(".")
         return (exp.isascii() and exp.isdigit() and len(exp) < 12 and int(exp) > time.time()
-                and hmac.compare_digest(sig, self._sig(int(exp))) and sig not in self.revoked)
+                and hmac.compare_digest(sig.encode(), self._sig(int(exp)).encode()) and sig not in self.revoked)  # bytes: a non-ASCII cookie mustn't raise
 
     def revoke(self, cookie: str | None):
         """Logout: this cookie stops working even if someone copied it."""

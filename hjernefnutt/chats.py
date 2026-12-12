@@ -123,6 +123,7 @@ class Chats:
 
     def restore(self, path: str, private: Vault) -> str:
         """Reopen an archived transcript (private/chats/*.md) as a saved chat and remove the note. Returns the chat id."""
+        path = private.canon(path)  # "chats/../x.md" is x.md
         if not (path.startswith("chats/") and path.endswith(".md")):
             raise ValueError("only notes in private/chats/ can be reopened as chats")
         text = private.read(path).replace("\r\n", "\n")  # a transcript edited on Windows (CRLF) parses the same
