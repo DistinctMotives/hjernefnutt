@@ -15,15 +15,20 @@ WINDOW = 4  # hours after REMIND_HOUR it may still go out (a late start); after 
 def dated(vaults: dict) -> list[dict]:
     """Every open dated thing in both vaults, oldest date first: {side, path, line, text, raw, date, kind (task|due|review)};
     raw is the task's whole line (empty for a note's own date)."""
-    out = []
-    for side, v in vaults.items():
-        for t in v.tasks():
-            out += [{"side": side, "path": t["path"], "line": i["line"], "text": i["text"], "raw": i["raw"],
-                     "date": i["due"], "kind": "task"}
-                    for i in t["items"] if i["due"]]
-            out += [{"side": side, "path": t["path"], "line": 0, "text": "", "raw": "", "date": t[k], "kind": k}
-                    for k in ("due", "review") if t.get(k)]
+    out = [x for side, v in vaults.items() for x in dated_in(side, v.tasks())]
     return sorted(out, key=lambda x: (x["date"], x["side"], x["path"], x["line"]))
+
+
+def dated_in(side: str, notes: list[dict]) -> list[dict]:
+    """The dated things in one vault's Vault.tasks() output, unsorted."""
+    out = []
+    for t in notes:
+        out += [{"side": side, "path": t["path"], "line": i["line"], "text": i["text"], "raw": i["raw"],
+                 "date": i["due"], "kind": "task"}
+                for i in t["items"] if i["due"]]
+        out += [{"side": side, "path": t["path"], "line": 0, "text": "", "raw": "", "date": t[k], "kind": k}
+                for k in ("due", "review") if t.get(k)]
+    return out
 
 
 def summary(items: list[dict], today: date) -> tuple[str, str] | None:

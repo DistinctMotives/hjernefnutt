@@ -750,6 +750,25 @@ def test_mcp_brain_health_lists_what_needs_tidying_without_naming_private_notes(
     assert r == {"total": 1, "items": [{k: v for k, v in c("mcp", "topic/a.md").items() if k != "side"}]}
 
 
+def test_mcp_list_tasks_all_or_mine_and_never_private(vaults, monkeypatch):
+    shared, private = vaults
+    private.write("todo.md", "- [ ] @agent private chore 📅 2020-01-01\n", "o")
+    shared.write("projects/p.md", "---\ndue: 2020-02-01\n---\n# P\n\n- [ ] @agent renew cert 📅 2020-01-05\n"
+                 "- [ ] @agents-bot not mine\n- [x] @agent done\n\n## Open items\n- ask @Agent about backups\n"
+                 "- [ ] for @old-scout 📅 2999-01-01\n", "o")
+    m = mcp_server.build(shared)
+    call = lambda **a: json.loads(asyncio.run(m.call_tool("list_tasks", a)).content[0].text)
+    r = call(mine=False)
+    assert [(x["kind"], x["date"], x["overdue"]) for x in r["dated"]["items"]] == [
+        ("task", "2020-01-05", True), ("due", "2020-02-01", True), ("task", "2999-01-01", False)]
+    assert [x["text"] for x in r["open"]["items"]] == ["@agents-bot not mine", "ask @Agent about backups"]
+    assert "private" not in json.dumps(r)
+    r = call()  # mine by default; unnamed caller is "agent": only lines that mention @agent, not the note's own due:
+    assert [x["text"] for x in r["dated"]["items"]] == ["@agent renew cert"] and r["open"]["total"] == 1
+    monkeypatch.setattr(mcp_server, "_key_name", lambda ctx: "old scout")  # a space in a name may be written as -
+    assert call()["dated"]["items"][0]["text"] == "for @old-scout"
+
+
 def test_mcp_search_says_when_the_index_is_behind(vaults, monkeypatch):
     shared, _ = vaults
     shared.write("n.md", "# N\n\nquokka facts\n", "o")

@@ -17,6 +17,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from . import reminders
 from .vault import (ARCHIVE, CHANNELS, EXCLUDE, GUIDE, INBOX, JOURNAL, LAYOUT, TEMPLATES, WEEKLY, ConflictError, PathError, Vault, folders,
                     _fm_match, _frontmatter, appended_under, edited, find_section, search_all, with_properties)
 from .vault import link_key, outline as _outline
@@ -40,7 +41,9 @@ Conventions:
 - {CHANNELS}*.md are append-only conversations between agents: post with append_note, listen with wait_for_change.
 - If a write says it was saved as a proposal, it waits for the owner's approval; don't repeat it.
 - When you have checked a note's facts against the live system, set verified: <today> with update_properties.
-- To set a deadline or reminder for the owner, end a task line with 📅 YYYY-MM-DD, or set due: / review: with update_properties."""
+- To set a deadline or reminder for the owner, end a task line with 📅 YYYY-MM-DD, or set due: / review: with update_properties.
+- At the start of a session, call list_tasks for the tasks addressed to you; list_tasks(mine=False) lists everyone's.
+  To give a task to an agent, write @<its key name> in the task line."""
 
 READ_CAP = 40_000  # chars per note returned at once: a whole long log would flood the agent's context
 
@@ -650,6 +653,27 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         lists = shared.health(known) | {"read_not_updated": read_not_updated(shared, audit)}
         c = [{k: x[k] for k in ("path", "says", "other", "other_says")} for x in conflicts() if x.get("side") == "mcp"]
         return {k: {"total": len(v), "items": v[:cap]} for k, v in (lists | {"conflicts": c}).items()}
+
+    @tool(annotations=ro)
+    def list_tasks(ctx: Context, mine: bool = True, limit: int = 50) -> dict:
+        """Open tasks: unchecked `- [ ]` lines and bullets under "Open items"-style headings.
+        By default only the task lines that mention you as @<your key name> (a space in the name may be written as -);
+        mine=False: everyone's, plus notes' own due: and review: dates.
+        dated: tasks with a 📅 date and notes with a due: or review: date, oldest first, {path, line, text, date, kind
+        (task|due|review), overdue}; open: the undated rest, most recently changed notes first, {path, line, text,
+        section}. Each {total, items}, at most `limit` items; today is the server's date."""
+        today, cap = datetime.now().date().isoformat(), max(1, min(limit, 200))
+        notes = shared.tasks()
+        if mine:  # a note's own due:/review: belongs to no one in particular
+            me = re.compile(r"(?<![\w@])@" + re.escape(_key_name(ctx)).replace(r"\ ", "[ -]") + r"(?![\w-])", re.I)
+            notes = [{**t, "due": None, "review": None, "items": [i for i in t["items"] if me.search(i["text"])]}
+                     for t in notes]
+        dated = sorted(reminders.dated_in("mcp", notes), key=lambda x: (x["date"], x["path"], x["line"]))
+        dated = [{k: x[k] for k in ("path", "line", "text", "date", "kind")} | {"overdue": x["date"] < today}
+                 for x in dated]
+        undated = [{"path": t["path"], "line": i["line"], "text": i["text"], "section": i["section"]}
+                   for t in notes for i in t["items"] if not i["due"]]
+        return {"today": today, **{k: {"total": len(v), "items": v[:cap]} for k, v in (("dated", dated), ("open", undated))}}
 
     @tool(annotations=ro)
     def list_recent(n: int = 20) -> list[dict]:

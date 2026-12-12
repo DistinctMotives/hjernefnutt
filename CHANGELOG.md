@@ -2,6 +2,11 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.60 (2026-12-12)
+
+- Agents can see their tasks: the new `list_tasks` MCP tool lists the open tasks addressed to the calling agent (task lines that mention `@<key name>`), dated ones first with overdue marked. `mine=False` lists everyone's, plus notes' own `due:` and `review:` dates. It reads the shared vault only.
+- The conventions agents get on connecting now tell them to call `list_tasks` at the start of a session, and to write `@<name>` in a task line to give it to an agent.
+
 ## 0.0.59 (2026-12-12)
 
 - Sidebar: daily journal notes are grouped by month, newest first, with the newest month open. Open and closed months are remembered. The files stay in `journal/`; it only changes how the sidebar shows them. Settings → "Group the journal by month" turns it off.
