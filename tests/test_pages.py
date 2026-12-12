@@ -1,0 +1,96 @@
+"""Every page of the web UI opens in a real browser without a script error or a server error.
+
+The other tests never run the page's JavaScript, so a broken view (the Tasks page crashed on open for over a dozen
+releases) went unnoticed. This one seeds the simulated brain (dev/seed.py) into a temp folder, starts the app on it and
+opens each view in headless Chromium, on a desktop and a phone screen. Skipped when playwright isn't installed or no
+Meilisearch is reachable; CI has both.
+"""
+import os
+import socket
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+import httpx
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+
+ROOT = Path(__file__).resolve().parent.parent
+PW = "pages-test-password"
+VIEWS = ["", "#mcp/resources/homelab/nas.md", "#mcp/resources/homelab/backup-strategy.md", "#/inbox", "#/changes", "#/docs",
+         "#/proposals", "#/chat", "#/graph", "#/tasks", "#/health", "#/activity", "#/live", "#/keys", "#/changelog",
+         "#/table/mcp/projects", "#/folder/mcp/resources/", "#/clip", "#/share?title=t&text=hello"]
+PHONE = ["", "#mcp/resources/homelab/nas.md", "#/inbox", "#/tasks", "#/live", "#/health"]
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    meili = os.environ.get("MEILI_URL", "http://127.0.0.1:7700")
+    try:
+        httpx.get(meili + "/health", timeout=2).raise_for_status()
+    except Exception:
+        pytest.skip("no Meilisearch at " + meili)
+    d = tmp_path_factory.mktemp("pages")
+    subprocess.run([sys.executable, str(ROOT / "dev/seed.py"), str(d)], check=True, capture_output=True)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = {**os.environ, "OWNER_PASSWORD": PW, "MCP_TOKEN": "", "MEILI_URL": meili, "INDEX_PREFIX": f"pages-{uuid.uuid4().hex[:8]}-",
+           "SHARED_VAULT": str(d / "vault/shared"), "PRIVATE_VAULT": str(d / "vault/private"), "FILES_DIR": str(d / "files"),
+           "EMBED_SOURCE": "off", "PRIVATE_EMBED_SOURCE": "off", "CHAT_BASE_URL": "", "RERANK_URL": "", "NOTIFY_URL": ""}
+    p = subprocess.Popen([sys.executable, "-m", "uvicorn", "hjernefnutt.app:app", "--host", "127.0.0.1", "--port", str(port)],
+                         cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    base = f"http://127.0.0.1:{port}"
+    try:
+        for _ in range(120):
+            try:
+                if httpx.get(base + "/login", timeout=2).status_code == 200:
+                    break
+            except httpx.TransportError:
+                pass
+            if p.poll() is not None:
+                pytest.fail("the app exited: " + p.stderr.read()[-2000:])
+            time.sleep(0.5)
+        else:
+            pytest.fail("the app didn't start in 60 s")
+        yield base
+    finally:
+        p.terminate()
+        p.wait(20)
+
+
+def visit(browser, base, views, **ctx) -> list[str]:
+    """Open each view after logging in; return every uncaught script error and every 5xx answer, with the view it was on."""
+    page = browser.new_context(**ctx).new_page()
+    problems, at = [], ["login"]
+    page.on("pageerror", lambda e: problems.append(f"{at[0]}: {e}"))
+    page.on("response", lambda r: r.status >= 500 and problems.append(f"{at[0]}: {r.status} {r.url}"))
+    page.goto(base + "/login")
+    page.fill("input[name=username]", "owner")
+    page.fill("input[name=password]", PW)
+    page.press("input[name=password]", "Enter")
+    page.wait_for_url(base + "/")
+    for v in views:
+        at[0] = v or "home"
+        page.goto(f"{base}/{v}")
+        page.reload()  # a hash change alone keeps the old page
+        page.wait_for_timeout(1500)  # not "networkidle": the Live feed keeps a stream open
+    at[0] = "settings"
+    page.evaluate("() => { openSettings(); }")
+    page.wait_for_timeout(300)
+    page.context.close()
+    return problems
+
+
+def test_every_page_opens_without_errors(server):
+    with sync_api.sync_playwright() as p:
+        b = p.chromium.launch()
+        try:
+            problems = visit(b, server, VIEWS, viewport={"width": 1440, "height": 900})
+            problems += visit(b, server, PHONE, **{**p.devices["Pixel 7"], "device_scale_factor": 1})
+        finally:
+            b.close()
+    assert problems == []
