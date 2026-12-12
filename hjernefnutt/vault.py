@@ -36,6 +36,20 @@ EMBEDDER = {
 }
 
 
+def _day(v) -> str | None:
+    """A frontmatter date (YAML date, datetime or string) as YYYY-MM-DD; None if missing or not a date."""
+    try:
+        return date.fromisoformat(str(v)[:10]).isoformat() if v else None
+    except ValueError:
+        return None
+
+
+def _item(n: int, line: str, text: str, section: str, checkbox: bool) -> dict:
+    m = DUE.search(text)
+    return {"line": n, "raw": line, "text": DUE.sub("", text).strip(), "section": section, "checkbox": checkbox,
+            "due": _day(m.group(1)) if m else None}
+
+
 def notifier(url: str, token: str = ""):
     """A (title, text) -> None that POSTs text to url (ntfy takes the body as the message and the Title header) from a
     background thread: a slow or dead endpoint never holds up a sync or a proposal. None when url is empty."""
@@ -98,6 +112,8 @@ class ConflictError(Exception):
 
 
 TASK = re.compile(r"^\s*[-*+] \[ \] (.+)$")
+DUE = re.compile(r"\s*📅\s*(\d{4}-\d\d-\d\d)")  # a task's due date, as the Obsidian Tasks plugin writes it
+DONE_STATUS = {"done", "complete", "completed", "cancelled", "canceled", "archived"}  # a note's due:/review: no longer counts
 OPEN_ITEMS = re.compile(r"open items|todo|to do|next steps", re.I)
 WIKILINK = re.compile(r"\[\[([^\[\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]")
 
@@ -1039,14 +1055,20 @@ class Vault:
         return {self.rel(p): sorted({t.strip() for t in WIKILINK.findall(p.read_text(errors="replace"))}) for p in self.notes()}
 
     def tasks(self) -> list[dict]:
-        """Unchecked `- [ ]` items, plus top-level bullets under an "Open items"-style heading, per note."""
+        """Unchecked `- [ ]` items, plus top-level bullets under an "Open items"-style heading, per note. An item's
+        `📅 YYYY-MM-DD` becomes its `due`; the note's own `due:` and `review:` dates (frontmatter) come along too, and a
+        note with only those is listed with no items."""
         out = []
         for p in self.notes():
             rel = self.rel(p)
             if rel.startswith((ARCHIVE, CHANNELS, TEMPLATES)):
                 continue
+            text = p.read_text(errors="replace")
+            fm = _frontmatter(text)[0]
+            live = str(fm.get("status") or "").strip().lower() not in DONE_STATUS
+            dates = {k: _day(fm.get(k)) if live else None for k in ("due", "review")}
             items, section, fence = [], "", False
-            for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
+            for n, line in enumerate(text.splitlines(), 1):
                 if line.lstrip().startswith("```"):
                     fence = not fence
                 if fence:
@@ -1054,11 +1076,11 @@ class Vault:
                 if line.startswith("#"):
                     section = line.lstrip("#").strip()
                 elif m := TASK.match(line):
-                    items.append({"line": n, "raw": line, "text": m.group(1).strip(), "section": section, "checkbox": True})
+                    items.append(_item(n, line, m.group(1), section, True))
                 elif OPEN_ITEMS.search(section) and re.match(r"[-*+] (?!\[[xX ]\])", line):
-                    items.append({"line": n, "raw": line, "text": line[2:].strip(), "section": section, "checkbox": False})
-            if items:
-                out.append({"path": rel, "mtime": p.stat().st_mtime, "items": items})
+                    items.append(_item(n, line, line[2:], section, False))
+            if items or any(dates.values()):
+                out.append({"path": rel, "mtime": p.stat().st_mtime, "items": items, **dates})
         return sorted(out, key=lambda x: -x["mtime"])
 
     def tags(self) -> list[dict]:

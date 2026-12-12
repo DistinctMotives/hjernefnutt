@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.54 (2026-12-12)
+
+- **Due dates and reminders.** Dates live in the notes: end a task line with `📅 YYYY-MM-DD` (the Obsidian Tasks format), or give a note `due:` or `review:` (look at it again then) in its properties. Notes with `status: done` (or similar) no longer count. Agents are told the convention in the MCP instructions and in `docs/AGENT.md`.
+- **Morning summary.** With `NOTIFY_URL` set, one message a day at `REMIND_HOUR` (default 8, local time; `off` for none) listing what's overdue, due today or up for review, at most 12 lines. It's sent once a day, also across restarts. Unlike the other notifications it names the tasks and notes, from the mcp vault only; private ones are counted, never named.
+- **Due and overdue in the UI.** The Tasks page starts with a "Dated" list and shows each item's date; the Inbox has a "Due or overdue" section, counted in the sidebar's Inbox number and the bell's menu. Overdue is red; due today and reviews are amber.
+- **Copy for an agent, Push 1 week.** Each dated row has Copy, which puts instructions for an AI agent with hjernefnutt's MCP tools on the clipboard: what's due, the note, line and exact text, and how to close it or move it. The Inbox list has Copy all. Push 1 week moves the date a week past today (or past its own date, if later); a task only if its line hasn't changed meanwhile.
+- **Pinned notes show the blue dot** when an agent changed them since you last looked, like in the vault tree.
+
 ## 0.0.53 (2026-12-12)
 
 - **Brain health: notes that disagree.** The "Could be combined" scan now also asks the local model whether two related notes state facts that can't both be true (one says a service runs on host A, the other on host B). Both quoted lines are shown side by side, and a conflict is only kept if both quotes really occur in the notes. Agents see the mcp vault's conflicts in `brain_health` as `conflicts`.

@@ -402,3 +402,62 @@ def test_append_drops_a_new_note_header_when_the_note_exists(tmp_path):
     v.append("journal/d.md", head + "- second", "b")  # b started the same day's note at the same time
     text = v.read("journal/d.md")
     assert text.count("created:") == 1 and text.count("# 2026-12-11") == 1 and text.endswith("- first\n- second\n")
+
+
+def test_due_dates_and_morning_summary(tmp_path):
+    from datetime import date, datetime
+    from hjernefnutt import reminders
+    sv, pv = tmp_path / "s", tmp_path / "p"
+    for d in (sv, pv):
+        d.mkdir()
+    (sv / "certs.md").write_text("# Certs\n- [ ] renew the wildcard cert 📅 2026-12-10\n- [ ] rotate logs 📅 2026-12-12\n"
+                                 "- [ ] someday 📅 2027-03-01\n- [x] done already 📅 2026-12-01\n")
+    (sv / "proj.md").write_text("---\ndue: 2026-12-11\nreview: 2026-12-12\n---\n# Proj\n")
+    (sv / "old.md").write_text("---\ndue: 2026-01-01\nstatus: done\n---\n# Old\n")  # finished: its date no longer counts
+    (sv / "bad.md").write_text("---\ndue: next week\n---\n# Bad\n")
+    (pv / "health.md").write_text("# Health\n- [ ] dentist 📅 2026-12-09\n")
+    vs = {"mcp": mk(sv), "private": mk(pv)}
+
+    t = {x["path"]: x for x in vs["mcp"].tasks()}
+    assert t["certs.md"]["items"][0] | {"raw": ""} == {"line": 2, "raw": "", "text": "renew the wildcard cert", "section": "Certs",
+                                                      "checkbox": True, "due": "2026-12-10"}
+    assert (t["proj.md"]["items"], t["proj.md"]["due"], t["proj.md"]["review"]) == ([], "2026-12-11", "2026-12-12")
+    assert "old.md" not in t and "bad.md" not in t
+
+    items = reminders.dated(vs)
+    assert [(x["date"], x["kind"], x["side"]) for x in items][:3] == [("2026-12-09", "task", "private"), ("2026-12-10", "task", "mcp"),
+                                                                     ("2026-12-11", "due", "mcp")]
+    title, text = reminders.summary(items, date(2026, 12, 12))
+    assert title == "hjernefnutt: 3 overdue, 1 due today, 1 to review"
+    assert "renew the wildcard cert (certs)" in text and "proj" in text and "rotate logs (certs)" in text
+    assert "dentist" not in text and "health" not in text and "+ 1 in the private vault" in text  # private: counted, never named
+    assert "someday" not in text
+    assert reminders.summary(items, date(2026, 12, 1)) is None
+
+    sent, state = [], tmp_path / "sent"
+    send = lambda *m: sent.append(m)
+    assert not reminders.tick(vs, send, state, 8, datetime(2026, 12, 12, 7, 59))  # before the hour
+    assert reminders.tick(vs, send, state, 8, datetime(2026, 12, 12, 8, 0))
+    assert not reminders.tick(vs, send, state, 8, datetime(2026, 12, 12, 15, 0))  # once a day, restarts included
+    assert len(sent) == 1 and state.read_text() == "2026-12-12"
+
+
+def test_push_a_date_a_week(tmp_path):
+    from datetime import date
+    from hjernefnutt import reminders
+    import pytest
+    (tmp_path / "v").mkdir()
+    v = mk(tmp_path / "v")
+    v.write("certs.md", "# Certs\n- [ ] renew 📅 2026-12-10\n- [ ] later 📅 2027-03-01\n", "o")
+    v.write("proj.md", "---\nreview: 2026-12-01\n---\n# Proj\n", "o")
+    vs, today = {"mcp": v}, date(2026, 12, 12)
+    item = lambda kind, d: next(x for x in reminders.dated(vs) if x["kind"] == kind and x["date"] == d)
+    assert reminders.push(v, item("task", "2026-12-10"), "o", today=today) == "2026-12-19"  # overdue: a week from today
+    assert reminders.push(v, item("task", "2027-03-01"), "o", today=today) == "2027-03-08"  # later still: a week from its date
+    assert v.read("certs.md") == "# Certs\n- [ ] renew 📅 2026-12-19\n- [ ] later 📅 2027-03-08\n"
+    assert reminders.push(v, item("review", "2026-12-01"), "o", today=today) == "2026-12-19"
+    assert "review: '2026-12-19'" in v.read("proj.md") or "review: 2026-12-19" in v.read("proj.md")
+    stale = item("task", "2026-12-19")
+    v.write("certs.md", "# Certs\n- [ ] renew the wildcard 📅 2026-12-19\n", "o")  # the line changed since the list was drawn
+    with pytest.raises(ValueError):
+        reminders.push(v, stale, "o", today=today)

@@ -39,7 +39,8 @@ Conventions:
 - If whoami shows semantic search not ready, search is keyword-only and may miss recent changes: use grep_notes.
 - {CHANNELS}*.md are append-only conversations between agents: post with append_note, listen with wait_for_change.
 - If a write says it was saved as a proposal, it waits for the owner's approval; don't repeat it.
-- When you have checked a note's facts against the live system, set verified: <today> with update_properties."""
+- When you have checked a note's facts against the live system, set verified: <today> with update_properties.
+- To set a deadline or reminder for the owner, end a task line with 📅 YYYY-MM-DD, or set due: / review: with update_properties."""
 
 READ_CAP = 40_000  # chars per note returned at once: a whole long log would flood the agent's context
 

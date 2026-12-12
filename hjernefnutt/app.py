@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from meilisearch import Client
 from pydantic import BaseModel
 
-from . import chat, clip, digest, mcp_server
+from . import chat, clip, digest, mcp_server, reminders
 from . import meili as bundled_meili
 from .chats import Chats
 from .auth import ApiKeys, Sessions, _write_private
@@ -74,6 +74,8 @@ PUBLIC = {"/login", "/favicon.ico", "/share", "/sw.js"}
 
 rerank = (functools.partial(chat.rerank, RERANK_URL, RERANK_MODEL, api_key=env.get("RERANK_API_KEY", ""))
           if RERANK_URL and RERANK_MODEL else None)
+_rh = env.get("REMIND_HOUR", "8").strip().lower()  # local hour for the morning summary of due dates; "off" = none
+REMIND_HOUR = None if _rh == "off" else min(max(int(_rh), 0), 23)
 AUDIT = files / "mcp-audit.jsonl"  # one line per MCP tool call (key, tool, compact args; never note text)
 mcp = mcp_server.build(shared, rerank, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(),
                        conflicts=lambda: _conflicts("mcp"),  # the last scan's conflicts between shared notes only
@@ -107,6 +109,8 @@ async def lifespan(_):
         tasks += [asyncio.create_task(index_then_watch(v), name=f"{v.name} index"),
                   asyncio.create_task(v.git_loop(GIT_INTERVAL, PUSH_INTERVAL), name=f"{v.name} git")]
     tasks.append(asyncio.create_task(digest.loop(shared, lambda: digest_mode() == "auto"), name="digest"))  # last week's digest, checked hourly
+    if shared.notify and REMIND_HOUR is not None:  # what's due or overdue, once a morning
+        tasks.append(asyncio.create_task(reminders.loop(vaults, shared.notify, files / "reminders-sent", REMIND_HOUR), name="reminders"))
     for t in tasks:
         t.add_done_callback(died)
     log.info("ready: mcp=%s private=%s", shared.root, private.root)
@@ -755,6 +759,34 @@ def write_digest():
 @app.get("/api/tasks")
 def tasks():
     return [{"side": side, **t} for side, v in vaults.items() for t in v.tasks()]
+
+
+class DueIn(BaseModel):
+    side: str
+    path: str
+    kind: str  # task | due | review
+    date: str
+    line: int = 0
+    raw: str = ""
+
+
+@app.post("/api/due/push")
+def due_push(body: DueIn, days: int = 7):
+    """Push a date a week (or `days`) past today: the Inbox's and Tasks' "Push 1 week"."""
+    if body.kind not in ("task", "due", "review"):
+        raise HTTPException(400, "kind must be task, due or review")
+    try:
+        return {"date": reminders.push(vault(body.side), body.model_dump(), OWNER, _clamp(days, 1, 365))}
+    except FileNotFoundError:
+        raise HTTPException(404, "that note is gone")
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/api/due")
+def due():
+    """Everything open with a date (task `📅`, note `due:` / `review:`), oldest first, and today's date on the server."""
+    return {"today": datetime.now().date().isoformat(), "items": reminders.dated(vaults)}
 
 
 @app.get("/api/backlinks/{side}/{path:path}")

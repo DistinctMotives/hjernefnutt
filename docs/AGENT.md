@@ -24,6 +24,8 @@ add the block from the hjernefnutt README ("Connect an agent").
 - Start from the topic's MOC to see where something belongs; `related_notes` helps too.
 - Notes can be stale. Check facts against the live system when it matters, and fix the note if it's wrong. Then set
   `verified: YYYY-MM-DD` (today) with `update_properties`: Brain health lists notes whose `verified:` date is old.
+- Deadlines and reminders: end a task line with `📅 YYYY-MM-DD` (`- [ ] renew the cert 📅 2027-01-15`), or set `due:` or
+  `review:` (look at it again then) with `update_properties`. The owner gets them in the Inbox and a morning message.
 
 ## Writing notes
 - Filenames are kebab-case `.md` and make sense out of context: prefix the topic (`nas-disk-layout`, not `disk-layout`).

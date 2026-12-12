@@ -1,0 +1,96 @@
+"""Due dates in notes: what's overdue or due today, and one morning summary through NOTIFY_URL.
+
+Dates live in the notes themselves (a task's `📅 YYYY-MM-DD`, a note's `due:` or `review:`), so there is nothing to
+store here except the day the last summary went out."""
+import asyncio
+import logging
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+log = logging.getLogger("hjernefnutt.reminders")
+MAX_LINES = 12  # one message, however many dates agents write
+
+
+def dated(vaults: dict) -> list[dict]:
+    """Every open dated thing in both vaults, oldest date first: {side, path, line, text, raw, date, kind (task|due|review)};
+    raw is the task's whole line (empty for a note's own date)."""
+    out = []
+    for side, v in vaults.items():
+        for t in v.tasks():
+            out += [{"side": side, "path": t["path"], "line": i["line"], "text": i["text"], "raw": i["raw"],
+                     "date": i["due"], "kind": "task"}
+                    for i in t["items"] if i["due"]]
+            out += [{"side": side, "path": t["path"], "line": 0, "text": "", "raw": "", "date": t[k], "kind": k}
+                    for k in ("due", "review") if t.get(k)]
+    return sorted(out, key=lambda x: (x["date"], x["side"], x["path"], x["line"]))
+
+
+def summary(items: list[dict], today: date) -> tuple[str, str] | None:
+    """(title, text) for what's overdue, due today or up for review; None when nothing is. Private notes are only
+    counted: the notification service never sees their text or names."""
+    day = today.isoformat()
+    groups = [("Overdue", [x for x in items if x["date"] < day and x["kind"] != "review"]),
+              ("Due today", [x for x in items if x["date"] == day and x["kind"] != "review"]),
+              ("To review", [x for x in items if x["date"] <= day and x["kind"] == "review"])]
+    if not any(g for _, g in groups):
+        return None
+    title = "hjernefnutt: " + ", ".join(f"{len(g)} {name.lower()}" for name, g in groups if g)
+    lines, left = [], MAX_LINES
+    for name, g in groups:
+        if not g:
+            continue
+        shared = [x for x in g if x["side"] != "private"]
+        lines.append(name)
+        show = shared[:left]
+        left -= len(show)
+        for x in show:
+            note = x["path"].removesuffix(".md")
+            what = f"{x['text']} ({note})" if x["text"] else note
+            lines.append(f"  {x['date'] + '  ' if name == 'Overdue' else ''}{what}")
+        if more := len(shared) - len(show):
+            lines.append(f"  + {more} more")
+        if hidden := len(g) - len(shared):
+            lines.append(f"  + {hidden} in the private vault")
+    return title, "\n".join(lines)
+
+
+def push(v, x: dict, author: str, days: int = 7, today: date | None = None) -> str:
+    """Move a dated thing `days` past today, or past its own date if that's later still. A task gets its `📅` changed on
+    that one line, and only if the line still reads `raw`; a note's due:/review: is set in its properties."""
+    today = today or datetime.now().date()
+    new = (max(today, date.fromisoformat(x["date"])) + timedelta(days=days)).isoformat()
+    if x["kind"] in ("due", "review"):
+        v.update_properties(x["path"], {x["kind"]: new}, [], author)
+        return new
+    text = v.read(x["path"])
+    lines = text.split("\n")
+    same = lambda i: 0 <= i < len(lines) and lines[i].rstrip("\r") == x["raw"]
+    i = x["line"] - 1 if same(x["line"] - 1) else next((j for j in range(len(lines)) if same(j)), -1)
+    if i < 0 or f"📅 {x['date']}" not in lines[i]:
+        raise ValueError("that line changed in the note")
+    lines[i] = lines[i].replace(f"📅 {x['date']}", f"📅 {new}", 1)
+    v.write(x["path"], "\n".join(lines), author, v.revision(text))
+    return new
+
+
+def tick(vaults: dict, notify, state: Path, hour: int, now: datetime | None = None) -> bool:
+    """Send today's summary once, at or after `hour` (local time). True if a message went out."""
+    now = now or datetime.now()
+    today = now.date().isoformat()
+    if now.hour < hour or (state.exists() and state.read_text().strip() == today):
+        return False
+    msg = summary(dated(vaults), now.date())
+    state.write_text(today)  # also on a quiet day: a restart later today doesn't send it after all
+    if msg:
+        notify(*msg)
+    return bool(msg)
+
+
+async def loop(vaults: dict, notify, state: Path, hour: int):
+    """Every 10 minutes: send the morning summary if it's due."""
+    while True:
+        try:
+            await asyncio.to_thread(tick, vaults, notify, state, hour)
+        except Exception:
+            log.exception("reminder summary failed")
+        await asyncio.sleep(600)
