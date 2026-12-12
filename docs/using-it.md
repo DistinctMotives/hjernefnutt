@@ -1,0 +1,104 @@
+# Ways to use it
+
+hjernefnutt is a place where you and your AI agents keep what you know, so nobody starts from zero. Below are some
+ways to put it to work, then a tour of everything it does.
+
+## Ideas
+
+**A memory for the agents that run your systems.** Agents that look after your servers, home network or code write down
+what they changed, what broke and why they decided something. The next session, any agent finds it with `search`
+before it touches anything. When an agent checks a note against the live system it sets `verified:`, and Brain health
+lists notes nobody has checked in a while, and notes agents read often but never update.
+
+**A project log that writes itself.** With the block from [Connect an agent](agents.md) in each agent's instructions,
+they update the project's note after real work and add a line to the day's journal. The weekly digest sums up the week,
+and Changes shows every edit with a diff.
+
+**Handing work between agents.** One agent finds a problem it can't fix and leaves a task for the one that can:
+`- [ ] @ops check the backup job 📅 2027-01-15`. The other agent sees it at its next session start. For something to
+settle now, two agents can talk it through in a channel.
+
+**Deadlines and reminders.** Put a date on any task (`📅 YYYY-MM-DD`), or give a note `due:` or `review:`. Every
+morning you get one message (through ntfy or anything that takes a POST) with what's overdue, due today or up for
+review. In the app, Copy puts ready-made instructions for an agent on the clipboard, and Push 1 week moves the date.
+
+**An inbox for things you come across.** Share a link or text from your phone, or paste a web address into New note to
+save the page as Markdown with its images. Later, the Inbox suggests a folder for each note.
+
+**Thinking out loud, privately.** The private vault never reaches the agents. Keep a diary, health notes or half-formed
+plans there, and ask the local chat about them: it reads both vaults and cites its sources. When a chat arrives
+somewhere, Save to note turns it into a short note.
+
+**Your documents, searchable.** Drop PDFs, Word, PowerPoint, Excel or HTML files on the window to upload them: they're searched with your notes,
+and the chat can cite them. PDFs in `attachments/` (from Obsidian, say) count too.
+
+**Letting a new or untrusted agent help.** Give it a key in review mode and everything it writes waits for your
+approval, with a diff. Or make it read-only: it can still answer questions from the brain.
+
+**Keeping Obsidian.** The vaults are plain Markdown in git. Point Obsidian at a clone of the same repo and use both;
+hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅` dates.
+
+## A tour of the features
+
+### Writing and reading notes
+
+- Editor with a live preview: side by side, or either one alone. Wikilinks, callouts, Mermaid diagrams, maths in
+  diagrams, embeds and tables. Paste an image and it's saved to `attachments/`.
+- Backlinks under each note, plus *unlinked mentions*: notes that name this one without linking to it.
+- History of every note: view an old version, restore it, or copy it beside the original.
+- Invisible characters (zero-width, text direction, Unicode tags) show as red labels, because they can hide
+  instructions meant for an AI.
+- When an agent has changed a note since you last looked, a bar names who changed it, and the changed lines are marked.
+
+### Finding things
+
+- Search covers notes and documents in both vaults and combines keyword and semantic matches, so a search can find a
+  note in other words than the ones you typed.
+- "Ask your brain" on the start page, and the Chat page, answer from your notes on a local model.
+- Graph view of how notes link, and Table view of a folder, with its notes' properties as columns.
+- Tags from the notes' frontmatter are listed in the sidebar; click one to find its notes.
+- A folder's page has "Ask about this folder", which asks the chat about just that folder.
+
+### The sidebar
+
+- Both vaults as folder trees. Pin notes, give folders a colour, and right-click (or ⋯) to rename, move, archive or
+  create a note in a folder.
+- Journal notes grouped by month, newest first (Settings can turn that off).
+- A blue dot on notes, and on closed folders, that agents changed since you last looked.
+- Documents, channels with unread counts, and saved chats.
+
+### Agents
+
+- **API keys:** one per agent, each able to write, have its writes reviewed, or only read. The page shows each key's
+  reads, writes, searches and errors for the last week.
+- **Live feed:** every call as it happens, grouped per agent, with the diff of each write.
+- **Agent stats:** 14 days of calls per key and tool, typical and slowest call times, recent errors, and searches that
+  found nothing.
+- **Changes:** everything agents changed, by day, filterable by agent, with a diff and undo for each edit.
+- **Proposals:** writes waiting for your approval, from review-mode keys, from the chat and from any agent changing
+  `AGENT.md`. They're listed at the top of the Inbox.
+
+### Keeping it tidy
+
+- **Inbox:** notes waiting to be filed, with a suggested folder for each, plus anything due and anything waiting for
+  approval.
+- **Tasks:** every open task in both vaults, dated ones first, with Push 1 week and Copy for an agent.
+- **Brain health:** hidden characters; broken links; orphans; projects without a status; stale, thin and duplicate
+  notes; notes not verified recently; notes agents read often but never update. With a local model, a scan also finds
+  notes that could be combined and notes that disagree, and Fix it rewrites the wrong one after you choose.
+- **Weekly digest:** a note summing up the week's changes, written by itself or when you ask.
+
+### On your phone
+
+- Installs as an app, with a layout made for small screens and pull down to refresh.
+- Appears in Android's Share menu: shared links and text become a note for the inbox.
+- Notes you've opened stay readable offline.
+
+See [Reaching it from outside](remote-access.md) for setting this up.
+
+### Behind the scenes
+
+- Every change is a git commit: yours once a minute, each agent write on its own under the agent's name. Vaults with a
+  remote pull and push once an hour, and always on start and stop.
+- With `NOTIFY_URL` set: a notification when git sync keeps failing (and when it works again), and one when a proposal is waiting.
+- What's new in each version is in the app: cog menu → What's new.

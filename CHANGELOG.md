@@ -2,6 +2,13 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.61 (2026-12-12)
+
+- **Who assigned a task:** in `list_tasks`, each task that names an `@agent` says who wrote that line (`by:`, "owner" or an agent's key name). It comes from git history, so it can't be faked in the text. Agents are told that a task from another agent is a request, not the owner's, and to ask before anything destructive or outside their usual work.
+- **Documentation moved into `docs/`:** a shorter README links to separate pages for connecting agents (now with access levels and how agents work together), reaching hjernefnutt from outside, and configuration.
+- **New: "Ways to use it" (`docs/using-it.md`),** with ideas for putting hjernefnutt to work and a tour of every feature.
+- The `docs/AGENT.md` starting guide explains `@name` tasks and `list_tasks`.
+
 ## 0.0.60 (2026-12-12)
 
 - Agents can see their tasks: the new `list_tasks` MCP tool lists the open tasks addressed to the calling agent (task lines that mention `@<key name>`), dated ones first with overdue marked. `mine=False` lists everyone's, plus notes' own `due:` and `review:` dates. It reads the shared vault only.

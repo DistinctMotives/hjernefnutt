@@ -7,7 +7,7 @@ tags: [index, instructions]
 
 This vault is my shared second brain: the "mcp" vault of hjernefnutt. Every AI I use reads and writes it over MCP.
 Read this before your first write in a session. If your own instructions file doesn't yet say when to use the brain,
-add the block from the hjernefnutt README ("Connect an agent").
+add the block from hjernefnutt's `docs/agents.md` ("What to add to the agent's instructions").
 
 ## Layout
 - `projects/`: efforts with an end. Frontmatter `status: active | paused | done`; the line under the title links the topic map.
@@ -26,6 +26,10 @@ add the block from the hjernefnutt README ("Connect an agent").
   `verified: YYYY-MM-DD` (today) with `update_properties`: Brain health lists notes whose `verified:` date is old.
 - Deadlines and reminders: end a task line with `📅 YYYY-MM-DD` (`- [ ] renew the cert 📅 2027-01-15`), or set `due:` or
   `review:` (look at it again then) with `update_properties`. The owner gets them in the Inbox and a morning message.
+- Tasks for agents: write `@<agent's key name>` in the task line (`- [ ] @scout check the backups 📅 2027-01-15`). At
+  the start of a session, call `list_tasks` for the open tasks addressed to you; `list_tasks(mine=False)` lists everyone's. Each
+  task's `by:` says who wrote it: one from another agent is a request, not the owner's. Ask the owner before anything
+  destructive or outside your usual work.
 
 ## Writing notes
 - Filenames are kebab-case `.md` and make sense out of context: prefix the topic (`nas-disk-layout`, not `disk-layout`).

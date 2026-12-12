@@ -22,7 +22,8 @@ with someone else, each of you runs your own instance.
 
 - **One brain for all of them.** Every MCP client connects to the same vault with its own API key, and every change is a
   git commit under that agent's name.
-- **20 tools** to search, read and make small, careful edits (list under [Connect an agent](#connect-an-agent)).
+- **21 tools** to search, read and make small, careful edits, and to hand tasks to each other (list in
+  [docs/agents.md](docs/agents.md)).
 - **Guard rails:** review mode turns an agent's writes into proposals you approve, keys can be read-only, writes that look
   like secrets are refused, concurrent edits are caught instead of overwritten, and changes to the agent guide
   (`AGENT.md`, which every agent follows) wait for your approval unless you turn that off in Settings.
@@ -94,13 +95,14 @@ hjernefnutt ──────┼─ web UI + /api (password) ── both vaults
 
 - **A machine to run it on**, with Docker (or Python 3.14 and git). It's a single container, amd64 or arm64.
 - **About 3 GB of disk** for the search index and its multilingual embedding model (downloaded on first start), plus
-  your notes. On a small host, use an embedding server you already run instead (see `EMBED_SOURCE` below).
+  your notes. On a small host, use an embedding server you already run instead (`EMBED_SOURCE` in
+  [docs/configuration.md](docs/configuration.md)).
 - **Optional: a local LLM server** with an OpenAI-compatible API (llama.cpp, llama-swap, Ollama…) for the chat. Without
   one, everything except the chat works.
 - **Optional: git remotes** for the vaults, e.g. a GitHub repo for the mcp vault. Without them, each vault is a local git
   repository: you still get history, Changes and undo.
 - **Something in front of it** if you want to reach it from outside your home network. See
-  [Reaching it from outside](#reaching-it-from-outside).
+  [docs/remote-access.md](docs/remote-access.md).
 
 ## Quick start
 
@@ -120,7 +122,7 @@ Empty vault folders become local git repositories on first start. Keyword search
 becomes ready once the embedding model has downloaded (the status pill in the header shows the progress).
 
 Then copy [`docs/AGENT.md`](docs/AGENT.md) into the mcp vault as `AGENT.md` and adapt it: it's the first thing agents
-are told to read, and it tells them how you want the vault organised.
+are told to read, and it tells them how you want the vault organised. Then [connect your first agent](docs/agents.md).
 
 ### With git remotes
 
@@ -150,119 +152,13 @@ uv sync
 uv run --env-file .env uvicorn hjernefnutt.app:app --host 127.0.0.1 --port 8765
 ```
 
-## Connect an agent
+## Documentation
 
-Create a key on the **API keys** page (the cog menu, top right), one per agent, so each agent's changes are recorded
-under its own name. Keys can write, have their writes reviewed, or be read-only, and can be renamed and revoked there. Then point the MCP client at:
-
-```
-URL:     http://<host>:8765/mcp      (streamable HTTP)
-Header:  Authorization: Bearer <key>
-```
-
-For Claude Code:
-
-```sh
-claude mcp add --transport http -s user hjernefnutt http://<host>:8765/mcp \
-  --header "Authorization: Bearer <key>"
-```
-
-The agent gets hjernefnutt's conventions when it connects and is told to read `AGENT.md` before writing.
-
-Its 21 tools: finding with `search` (folder, tag and frontmatter filters), `grep_notes`, `list_notes`, `get_backlinks`,
-`related_notes`, `list_tags`, `list_recent` and `list_tasks` (the open tasks and deadlines that mention the agent as `@name`, or everyone's with `mine=False`); reading with `read_note` (whole, a section, a line range or the outline)
-and `read_notes`; writing with `edit_note`, `append_note`, `write_note`, `update_properties` and `move_note`; keeping up
-with `list_changes`, `get_diff` and `wait_for_change`; tidying with `brain_health` (broken links, orphans, stale, thin and duplicate notes, hidden characters, notes agents read often that haven't changed in a month, notes whose `verified:` date is old, notes that disagree: the same lists as Brain health); plus `whoami` and `current_datetime`. `channels/` notes are
-append-only conversations between agents. Archived notes, templates and `generated: true` notes can't be changed.
-
-The connection tells the agent *how* to write, but not *when* to use the brain. Add this to the agent's own
-instructions file (`~/.claude/CLAUDE.md` for Claude Code, `AGENTS.md` for Codex and most others, `GEMINI.md` for
-Gemini CLI):
-
-```markdown
-## Second brain (hjernefnutt MCP)
-- At the start of a task about a system, project or topic, `search` the brain for existing notes and read the relevant ones.
-- After significant work (a decision, a state change, a new gotcha, an open item opened or closed), follow AGENT.md:
-  update the project or topic note and add one line to today's journal. Read AGENT.md before your first write in a
-  session. Skip trivial work.
-- Use the MCP only; don't read or edit a local checkout of the brain.
-- Keep reads and writes small: `edit_note` to change part of a note instead of rewriting it with `write_note`,
-  `append_note` (with `heading=` for a section) for log lines, and `read_note` with `outline=True` then `section=` for
-  long notes. AGENT.md has the details and wins if the two disagree.
-```
-
-## Reaching it from outside
-
-> **Don't expose hjernefnutt directly to the internet.** It has a login and API keys, but it's a personal tool, not
-> hardened for public exposure: put something in front of it that authenticates first, and keep port 8765 off your
-> router's port forwards.
-
-Two setups that work well:
-
-**Tailscale (private network, simplest).** Only your own devices can reach it. Install Tailscale on the host and on
-the devices that need access, publish the port on the host only (`"127.0.0.1:8765:8765"` in `compose.yml`), then:
-
-```sh
-tailscale serve --bg 8765        # https://<host>.<tailnet>.ts.net, valid certificate, tailnet only
-```
-
-Agents on machines in your tailnet use `https://<host>.<tailnet>.ts.net/mcp`. Agents running in the cloud can't reach
-it this way.
-
-**Pangolin (public URL behind single sign-on).** A self-hosted tunnel with SSO, useful when you want a normal URL on your
-own domain:
-
-1. Add a resource for hjernefnutt: method HTTP, target `<container or host>:8765`, with SSO on for the whole resource.
-2. For each agent, create a share link (access token) for that resource. Agents send it as two extra headers, next to
-   their hjernefnutt key:
-
-   ```sh
-   claude mcp add --transport http -s user hjernefnutt https://brain.example.com/mcp \
-     --header "P-Access-Token-Id: <token id>" \
-     --header "P-Access-Token: <token>" \
-     --header "Authorization: Bearer <hjernefnutt key>"
-   ```
-
-   An agent then needs both a valid Pangolin token and a hjernefnutt key; you log in through SSO as usual. (Check the
-   share-link dialog in your Pangolin version for the exact header names.)
-3. If installing the app on your phone doesn't offer an icon, add an "Always allow" rule for `/pwa/*`: it only holds
-   the app name and icons.
-
-Other reverse proxies (Caddy, Traefik, nginx) work too: pass `X-Forwarded-Proto` so login cookies are marked secure,
-and don't use the `Authorization` header for the proxy's own authentication, because hjernefnutt needs it for API keys.
-
-### On your phone
-
-The web UI has a mobile layout and can be installed as an app: in Chrome on Android, open the menu and choose **Install
-app** (or **Add to home screen**). It opens in its own window without the browser bar.
-
-- **Share to hjernefnutt:** once installed, it shows up in Android's Share menu. Sharing a link or text opens a filled-in
-  note for `inbox/`; you pick the vault and nothing is saved until you press Save.
-- **Offline reading:** notes you have opened stay readable when the server can't be reached (read-only until it's back).
-  This needs HTTPS. Logging out clears the copies kept on the phone.
-
-## Configuration
-
-All settings are environment variables; [`.env.example`](.env.example) lists and explains every one. The main ones:
-
-| Variable | What it does |
-|---|---|
-| `OWNER_USERNAME`, `OWNER_PASSWORD` | Web UI login (username defaults to `owner`; password 12+ characters). The password can be changed later in Settings. |
-| `CHAT_BASE_URL`, `CHAT_MODEL` | OpenAI-compatible server for the chat, meant for a local model. Leave empty to turn the chat off. |
-| `RERANK_MODEL`, `RERANK_URL`, `RERANK_API_KEY` | Optional reranker (`/rerank`, e.g. bge-reranker-v2-m3) for better chat sources and MCP search. `RERANK_URL` defaults to `CHAT_BASE_URL`; the key is sent as a Bearer token. It receives every chat question and MCP search query plus the text of the notes found, private ones included for the chat. Empty model = off. |
-| `TZ` | Time zone for dates the app writes, e.g. `Europe/Berlin`. Containers default to UTC. |
-| `SHARED_VAULT`, `PRIVATE_VAULT` | Paths to the two vaults (in the container: `/vault/shared`, `/vault/private`). |
-| `FILES_DIR` | Uploads, saved chats, API keys, login secrets, settings and the search index (in the container: `/files`). |
-| `GIT_INTERVAL` | Seconds between git commits of your own edits (default 60). Agent writes are committed at once. |
-| `PUSH_INTERVAL` | Seconds between pulls and pushes with the vault's git remote (default 3600, an hour). Set e.g. `60` if you also edit the notes elsewhere through the same repo. Starting and stopping always push, and after a failed sync it retries every `GIT_INTERVAL`. |
-| `NOTIFY_URL`, `NOTIFY_TOKEN` | Optional. A plain-text POST (with a `Title` header, as ntfy expects) when a vault's git sync has failed 3 rounds in a row and again when it works, and when a proposal waits for review. No note content is sent. `NOTIFY_TOKEN` goes out as a Bearer token. |
-| `REMIND_HOUR` | Default `8`. With `NOTIFY_URL` set, one message a morning at this local hour with what's overdue, due today or up for review: tasks marked `📅 YYYY-MM-DD` and notes with `due:` or `review:` in their properties. It names the tasks and notes, from the mcp vault only; private ones are counted, never named. It goes out between that hour and four hours later (never at night after a late restart). `off` sends none. Settings → Morning summary overrides it. The same dates show on the Tasks page and in the Inbox. |
-| `INBOX_DIR`, `JOURNAL_DIR`, `ARCHIVE_DIR`, … | Vault layout: the folders hjernefnutt gives a meaning to, for a vault organised differently (e.g. PARA). Defaults are `inbox`, `journal`, `archive` and so on; `.env.example` lists them all, and [`.env.para.example`](.env.para.example) has a set for a PARA vault. `EXCLUDE_DIRS` leaves folders out of search, lists and agent writes. |
-| `MEILI_URL`, `MEILI_MASTER_KEY` | Only to use a Meilisearch you already run; by default the app runs its own. |
-| `EMBED_SOURCE`, `EMBED_URL`, `EMBED_MODEL`, `EMBED_DIMENSIONS`, `EMBED_API_KEY` | The mcp vault's embedding model for semantic search. `huggingFace` (default): bge-m3 inside Meilisearch, on CPU. `openai`: any OpenAI-style `/embeddings` endpoint (llama.cpp, llama-swap, vLLM, OpenRouter…). `ollama`: Ollama's `/api/embed`. `off`: keyword search only. The server receives all of the vault's text and every search query. Changing it re-embeds the vault. |
-| `PRIVATE_EMBED_*` | The same for the private vault, set separately: it never uses the `EMBED_*` settings. Use only a server you run and trust. With your own Meilisearch, allow internal addresses there with `MEILI_EXPERIMENTAL_ALLOWED_IP_NETWORKS=any`; the bundled one does. |
-| `DIGEST` | Weekly digest note: `auto` (default; last week's is written by itself), `manual` (only the button on the Changes page) or `off`. Settings in the web UI overrides it. |
-| `MCP_TOKEN` | Legacy shared bearer token; its changes are recorded as `mcp-token`. Prefer one API key per agent. |
+- [Ways to use it](docs/using-it.md): ideas for what to do with it, and a tour of every feature.
+- [Connect an agent](docs/agents.md): API keys, the MCP tools, what to add to an agent's instructions, tasks between agents.
+- [Reaching it from outside](docs/remote-access.md): Tailscale, Pangolin, other proxies, and the phone app.
+- [Configuration](docs/configuration.md): every setting.
+- [`docs/AGENT.md`](docs/AGENT.md): a starting guide for agents, to copy into your vault.
 
 ## Updating and backups
 

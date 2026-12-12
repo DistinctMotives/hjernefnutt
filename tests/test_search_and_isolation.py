@@ -769,6 +769,23 @@ def test_mcp_list_tasks_all_or_mine_and_never_private(vaults, monkeypatch):
     assert call()["dated"]["items"][0]["text"] == "for @old-scout"
 
 
+def test_mcp_list_tasks_says_who_assigned_each_task(tmp_path, monkeypatch):
+    import subprocess
+    for k in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{k}_NAME", "tester")
+        monkeypatch.setenv(f"GIT_{k}_EMAIL", "t@t")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    v = Vault("x", tmp_path, Client("http://unused"), tmp_path / "f")
+    v.index_text = v.unindex = lambda *a, **k: None
+    v.write("p.md", "# P\n\n- [ ] @agent from the owner\n", "owner (web UI)"); v.git_sync()
+    v.append("p.md", "- [ ] @agent from:owner, honest 📅 2020-01-01\n", "web-bot"); v.git_sync()  # the text can't fake it
+    v.append("p.md", "- [ ] @agent not committed yet\n- [ ] mention-free task\n", "scout")
+    r = json.loads(asyncio.run(mcp_server.build(v).call_tool("list_tasks", {"mine": False})).content[0].text)
+    assert [(x["text"], x["by"]) for x in r["dated"]["items"]] == [("@agent from:owner, honest", "web-bot")]
+    assert [(x["text"], x.get("by")) for x in r["open"]["items"]] == [
+        ("@agent from the owner", "owner"), ("@agent not committed yet", "scout"), ("mention-free task", None)]
+
+
 def test_mcp_search_says_when_the_index_is_behind(vaults, monkeypatch):
     shared, _ = vaults
     shared.write("n.md", "# N\n\nquokka facts\n", "o")

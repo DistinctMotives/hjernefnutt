@@ -1,4 +1,4 @@
-# hjernefnutt with Docker Compose. Quick start (see the README for git remotes and reaching it from outside):
+# hjernefnutt with Docker Compose. Quick start (see the README for git remotes, and docs/remote-access.md for reaching it from outside):
 #   mkdir -p ./data/vault/shared ./data/vault/private ./data/files ./data/ssh
 #   sudo chown -R 1000:1000 ./data ; cp .env.example .env ; set OWNER_PASSWORD in .env
 #   docker compose up -d                → http://<host>:8765 (UI, user "owner"), http://<host>:8765/mcp (MCP)

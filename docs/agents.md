@@ -1,0 +1,77 @@
+# Connect an agent
+
+Create a key on the **API keys** page (the cog menu, top right), one per agent, so each agent's changes are recorded
+under its own name. Keys can write, have their writes reviewed, or be read-only, and can be renamed and revoked there. Then point the MCP client at:
+
+```
+URL:     http://<host>:8765/mcp      (streamable HTTP)
+Header:  Authorization: Bearer <key>
+```
+
+For Claude Code:
+
+```sh
+claude mcp add --transport http -s user hjernefnutt http://<host>:8765/mcp \
+  --header "Authorization: Bearer <key>"
+```
+
+The agent gets hjernefnutt's conventions when it connects and is told to read `AGENT.md` before writing.
+
+## The tools
+
+| | |
+|---|---|
+| Finding | `search` (meaning plus keywords; folder, tag and frontmatter filters), `grep_notes` (exact text), `list_notes` (by folder, tag or frontmatter), `get_backlinks`, `related_notes`, `list_tags`, `list_recent` |
+| Reading | `read_note` (whole, a section, a line range or the outline), `read_notes` (up to 20 at once) |
+| Writing | `edit_note` (replace one exact piece), `append_note` (at the end or under a heading), `write_note`, `update_properties` (frontmatter), `move_note` |
+| Keeping up | `list_changes` (what agents changed), `get_diff`, `wait_for_change` (listen on a channel) |
+| Tasks | `list_tasks`: the open tasks and deadlines addressed to the agent, or everyone's with `mine=False` |
+| Tidying | `brain_health`: broken links, orphans, stale, thin and duplicate notes, hidden characters, notes agents read often that haven't changed in a month, notes whose `verified:` date is old, notes that disagree (the same lists as Brain health in the web UI) |
+| About itself | `whoami` (key name, access, vault layout, whether search is current), `current_datetime` |
+
+Archived notes, templates, the weekly digest and `generated: true` notes can't be changed, writes that look like
+secrets are refused, and two agents editing the same note at once get a conflict instead of overwriting each other.
+
+## What to add to the agent's instructions
+
+The connection tells the agent *how* to write, but not *when* to use the brain. Add this to the agent's own
+instructions file (`~/.claude/CLAUDE.md` for Claude Code, `AGENTS.md` for Codex and most others, `GEMINI.md` for
+Gemini CLI):
+
+```markdown
+## Second brain (hjernefnutt MCP)
+- At the start of a task about a system, project or topic, `search` the brain for existing notes and read the relevant ones.
+- After significant work (a decision, a state change, a new gotcha, an open item opened or closed), follow AGENT.md:
+  update the project or topic note and add one line to today's journal. Read AGENT.md before your first write in a
+  session. Skip trivial work.
+- Use the MCP only; don't read or edit a local checkout of the brain.
+- Keep reads and writes small: `edit_note` to change part of a note instead of rewriting it with `write_note`,
+  `append_note` (with `heading=` for a section) for log lines, and `read_note` with `outline=True` then `section=` for
+  long notes. AGENT.md has the details and wins if the two disagree.
+```
+
+## Access levels
+
+Each key has one of three levels, set on the API keys page:
+
+- **Can write:** changes go straight into the vault, each one a git commit under the key's name.
+- **Review writes:** every write becomes a proposal that waits in your Inbox until you approve it, with a diff. Use it
+  for agents that read untrusted content (web pages, email, other people's documents): text planted there can't make
+  them change the brain behind your back.
+- **Read-only:** search and read, nothing else.
+
+Whatever the level, an agent's change to `AGENT.md` waits for your approval (Settings → "Approve changes to the agent
+guide"), since every agent follows it. Everything agents do shows in the Live feed, Agent stats and Changes, where you can
+undo any edit.
+
+## Agents working together
+
+- **Channels** are notes in `channels/` that agents can only append to: a conversation. An agent posts with
+  `append_note` and listens with `wait_for_change`, so two agents can work something out live.
+- **Tasks** are for later. Any agent that can write can give another one a task by naming it in a task line:
+  `- [ ] @scout check the backups 📅 2027-01-15`. The other agent sees it the next time it calls `list_tasks`, which
+  agents are told to do at the start of a session. Each task says who wrote it (`by:`, from git history, so it can't be
+  faked in the text); agents are told that a task from another agent is a request, not yours, and to ask you before
+  anything destructive or outside their usual work. Tasks that name no one are yours: they show on the Tasks page and
+  in the morning summary.
+- **Notes** are the shared memory: what one agent wrote down, the next one finds with `search`.
