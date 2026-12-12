@@ -57,13 +57,17 @@ def notifier(url: str, token: str = ""):
         return None
     auth = {"Authorization": f"Bearer {token}"} if token else {}
 
-    def send(title: str, text: str):
+    def send(title: str, text: str) -> bool:
         try:
             httpx.post(url, content=text.encode(), timeout=10,
                        headers={**auth, "Title": title.encode("ascii", "replace").decode()}).raise_for_status()
+            return True
         except Exception as e:
             log.warning("notify failed: %s", e)
-    return lambda title, text: threading.Thread(target=send, args=(title, text), daemon=True).start()
+            return False
+    fire = lambda title, text: threading.Thread(target=send, args=(title, text), daemon=True).start()
+    fire.now = send  # blocking, True once delivered: for a sender that tries again later (the morning summary)
+    return fire
 
 
 def embedder(prefix: str = "") -> dict | None:
@@ -959,7 +963,7 @@ class Vault:
             src.rename(dst)
             for r in (rel, new_rel):
                 self.authors.setdefault(r, set()).add(author)
-            changed = self._rewrite_links(rel, new_rel, author, skip=skip) if update_links else []
+            changed = self._rewrite_links({rel: new_rel}, author, skip=skip) if update_links else []
             self._prune_dirs(src.parent)
             self.unindex(rel)
             if not self.skipped(new_rel):
@@ -1001,7 +1005,7 @@ class Vault:
                 self.update_properties(dst, {"tags": tl(fb) + extra}, [], author)
             arch = self.archive_path(src)
             self.move(src, arch, author, update_links=False)
-            self._rewrite_links(src, dst, author, ignore=arch)
+            self._rewrite_links({src: dst}, author, ignore=arch)
         return arch
 
     def _dir(self, d: str) -> str:
@@ -1023,16 +1027,16 @@ class Vault:
             for _, new in moves:
                 if (self.root / new).exists():
                     raise ConflictError(new, "", f"{new} already exists")
-            changed = set()
             for old, new in moves:
                 if old.endswith(".md"):
-                    changed |= set(self.move(old, new, author))
+                    self.move(old, new, author, update_links=False)
                 else:  # ponytail: path-style links to these files aren't rewritten; ![[name.png]] resolves by name anyway
                     (self.root / new).parent.mkdir(parents=True, exist_ok=True)
                     (self.root / old).rename(self.root / new)
                     for r in (old, new):
                         self.authors.setdefault(r, set()).add(author)
                     self._prune_dirs((self.root / old).parent)
+            changed = self._rewrite_links({o: n for o, n in moves if o.endswith(".md")}, author)  # one pass, not one per note
         return sorted(changed)
 
     def delete_folder(self, dir_: str, author: str) -> int:
@@ -1048,20 +1052,20 @@ class Vault:
                 self._prune_dirs(self.safe_path(r).parent)
         return len(rels)
 
-    def _rewrite_links(self, old: str, new: str, author: str, ignore: str = "", skip=None) -> list[str]:
-        old_key, old_path = link_key(old), old.removesuffix(".md").lower()
-        new_name, new_path = Path(new).stem, new.removesuffix(".md")
+    def _rewrite_links(self, moves: dict[str, str], author: str, ignore: str = "", skip=None) -> list[str]:
+        """Point [[links]] at the new paths ({old: new}, already moved on disk), in one pass over the vault."""
+        by_path = {o.removesuffix(".md").lower(): n.removesuffix(".md") for o, n in moves.items()}
         # ponytail: name-only links are left alone if another note shares the old name (Obsidian would ask)
-        ambiguous = any(link_key(self.rel(p)) == old_key for p in self.notes() if self.rel(p) not in (new, ignore))
+        others = Counter(link_key(self.rel(p)) for p in self.notes() if self.rel(p) not in moves.values() and self.rel(p) != ignore)
+        names: dict[str, list[str]] = {}
+        for o, n in moves.items():
+            names.setdefault(link_key(o), []).append(Path(n).stem)
+        by_name = {k: v[0] for k, v in names.items() if len(v) == 1 and not others[k]}
 
         def fix(m: re.Match) -> str:
             target = m.group(2).strip()
-            if "/" in target:  # path-style link
-                hit = target.lower().removesuffix(".md") == old_path
-                return f"{m.group(1)}{new_path}{m.group(3)}" if hit else m.group(0)
-            if link_key(target) != old_key or ambiguous:
-                return m.group(0)
-            return f"{m.group(1)}{new_name}{m.group(3)}"
+            new = by_path.get(target.lower().removesuffix(".md")) if "/" in target else by_name.get(link_key(target))
+            return f"{m.group(1)}{new}{m.group(3)}" if new else m.group(0)
 
         changed = []
         for p in self.notes():

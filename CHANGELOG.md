@@ -2,6 +2,18 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.65 (2026-12-12)
+
+**Settings shows the version again.** Since 0.0.41 the container image left out the file the app reads its version from, so Settings said "hjernefnutt unknown". The image includes it again.
+
+The rest of the audit fixes:
+- **The morning summary is marked as sent only once ntfy has received it.** If ntfy is down, it tries again 10 minutes later instead of skipping the day.
+- **The bundled Meilisearch keeps its index if it fails to start.** If a fresh, empty index doesn't start either (for example, the port is taken), the old index is put back. Before, it was deleted on the next failed start.
+- **Copy version only creates a new note.** It can no longer overwrite a note that appeared at that name in the meantime.
+- **Moving a note to the other vault keeps it safe from agent writes.** If an agent writes to the note during the move, the original stays and the copy is removed: "the note changed while it was being moved; try again".
+- **Brain health fixes refuse a note that isn't in that vault.**
+- **Moving a folder updates the links across the vault in one pass,** not one pass per note in the folder.
+
 ## 0.0.64 (2026-12-12)
 
 Fixes from a full code audit.

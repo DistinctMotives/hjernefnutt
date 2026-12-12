@@ -112,9 +112,11 @@ def start(data_dir: Path, binary: str = "meilisearch", timeout: float = 120, add
         db.rename(old)  # e.g. an index this version can't open: start empty, hjernefnutt reindexes the vaults
         log.warning("bundled Meilisearch could not open its index; moved it to %s and starting fresh", old)
         proc = _launch(binary, data_dir, key, addr)
-        if not _started(proc, addr, timeout):
+        if not _started(proc, addr, timeout):  # not the index after all (e.g. the port is taken): keep the old one
             _stop(proc)
-            raise SystemExit("bundled Meilisearch did not start; see its output above")
+            shutil.rmtree(db, ignore_errors=True)
+            old.rename(db)
+            raise SystemExit("bundled Meilisearch did not start, with or without its index; see its output above")
 
     stop = functools.partial(_stop, proc)
     atexit.register(stop)

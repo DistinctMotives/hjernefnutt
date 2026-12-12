@@ -243,3 +243,5 @@ def test_health_page_lists_read_often_notes(app, client, monkeypatch):  # noqa: 
     assert "read_not_updated" not in r["private"]
     assert client.post("/api/health/apply", json={"side": "mcp", "path": "relied.md", "kind": "readstale", "choice": "keep"}).status_code == 200
     assert client.get("/api/health").json()["mcp"]["read_not_updated"] == []  # "keep" silences it at once
+    r = client.post("/api/health/apply", json={"side": "mcp", "path": "secret-plan.md", "kind": "orphan", "choice": "x-moc.md"})
+    assert r.status_code == 404  # a note that isn't in this vault (e.g. a private one's name) is never linked from it

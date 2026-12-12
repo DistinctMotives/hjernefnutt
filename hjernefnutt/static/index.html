@@ -1671,7 +1671,7 @@ async function showHistory(side, path) {
       const day = new Date(hs[i].date).toLocaleDateString('sv'), stem = path.replace(/\.md$/, '') + '-' + day;
       let np = stem + '.md'; for (let k = 2; paths[side].includes(np); k++) np = `${stem}-${k}.md`;
       try { const {content} = await api(`/api/version/${side}/${hs[i].commit}/${enc(path)}`);
-        await api(`/api/note/${side}/${enc(np)}`, json('PUT', {content, base_revision: null}));
+        await api(`/api/note/${side}/${enc(np)}`, json('PUT', {content, base_revision: ''}));  // create only: never over a note made meanwhile
         await loadTree(); openNote(side, np); toast(`Copied the ${dayLabel(hs[i].date)} ${fmtTime(hs[i].date)} version to ${np}`); }
       catch (err) { toast(err.message, 'bad'); }
     }

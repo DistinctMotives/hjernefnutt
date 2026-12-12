@@ -25,7 +25,8 @@ RUN set -e; case "$TARGETARCH" in \
     echo "$sum  /usr/local/bin/meilisearch" | sha256sum -c -; chmod 755 /usr/local/bin/meilisearch
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
-COPY CHANGELOG.md ./
+# pyproject.toml: the app reads its version from it (without it, Settings says "unknown")
+COPY pyproject.toml CHANGELOG.md ./
 COPY hjernefnutt ./hjernefnutt
 ENV PATH=/app/.venv/bin:$PATH HOME=/tmp \
     GIT_AUTHOR_NAME=hjernefnutt GIT_AUTHOR_EMAIL=hjernefnutt@localhost \

@@ -60,9 +60,25 @@ def _fake(tmp_path, body: str):
 
 def test_exited_meili_moves_index_aside(tmp_path):
     (tmp_path / "data.ms").mkdir()
-    with pytest.raises(SystemExit):  # the fresh start exits too
+    (tmp_path / "data.ms" / "keep").write_text("x")
+    with pytest.raises(SystemExit):  # the fresh start exits too: the index wasn't the problem, so it goes back
         meili.start(tmp_path, _fake(tmp_path, "sys.exit(1)"), timeout=0.5, addr=_addr())
-    assert (tmp_path / "data.ms.old").exists() and not (tmp_path / "data.ms").exists()
+    assert (tmp_path / "data.ms" / "keep").exists() and not (tmp_path / "data.ms.old").exists()
+    marker = tmp_path / "started-once"  # an index this version can't open: the fresh start works, the old one is set aside
+    run = f"""
+import pathlib
+m = pathlib.Path({str(marker)!r})
+if not m.exists():
+    m.write_text("1"); sys.exit(1)
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers()
+host, port = sys.argv[sys.argv.index("--http-addr") + 1].split(":")
+HTTPServer((host, int(port)), H).serve_forever()"""
+    stop = meili.start(tmp_path, _fake(tmp_path, run), timeout=2, addr=_addr())[2]
+    stop()
+    assert (tmp_path / "data.ms.old" / "keep").exists()
 
 
 def test_slow_meili_keeps_index(tmp_path):

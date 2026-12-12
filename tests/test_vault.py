@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 from datetime import date, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -442,6 +443,11 @@ def test_due_dates_and_morning_summary(tmp_path):
     assert len(sent) == 1 and state.read_text() == "2026-12-12"
     assert not reminders.tick(vs, send, state, 8, datetime(2026, 12, 13, 23, 0))  # missed the morning (down, restarted late): not at night
     assert reminders.tick(vs, send, state, 8, datetime(2026, 12, 14, 11, 50))  # a late start within the window still sends
+    flaky = lambda *m: None
+    flaky.now = lambda *m: False  # ntfy down: not marked as sent, so the next round (10 min later) tries again
+    assert not reminders.tick(vs, flaky, state, 8, datetime(2026, 12, 15, 8, 0)) and state.read_text() == "2026-12-14"
+    flaky.now = lambda *m: True
+    assert reminders.tick(vs, flaky, state, 8, datetime(2026, 12, 15, 8, 10)) and state.read_text() == "2026-12-15"
 
 
 def test_push_a_date_a_week(tmp_path):
@@ -518,3 +524,8 @@ def test_session_cookie_with_odd_characters_is_just_invalid(tmp_path):
     from hjernefnutt.auth import Sessions
     a = Sessions("owner", "x" * 20, tmp_path / "pw.json", tmp_path / "secret.json")
     assert a.valid("99999999999.é") is False and a.valid(a.issue()) is True
+
+
+def test_image_ships_what_the_app_reads_at_runtime():  # 0.0.41-0.0.64 images showed version "unknown"
+    final = (Path(__file__).parent.parent / "Dockerfile").read_text().rsplit("\nFROM ", 1)[1]
+    assert re.search(r"^COPY .*\bpyproject\.toml\b", final, re.M) and re.search(r"^COPY .*\bCHANGELOG\.md\b", final, re.M)

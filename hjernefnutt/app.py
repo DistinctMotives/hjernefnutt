@@ -759,9 +759,17 @@ def move(body: MoveIn):
     if src is dst:
         return {"links_updated_in": src.move(body.path, body.new_path, OWNER)}
     # across vaults (owner only, explicit): copy then remove; links aren't rewritten across vaults
-    content = src.safe_path(body.path).read_text()  # a note only: src.read() would give a document's extracted text
+    p = src.safe_path(body.path)  # a note only: src.read() would give a document's extracted text
+    with src.lock:
+        content = p.read_text()
     dst.write(body.new_path, content, OWNER, base_revision="")
-    src.delete(body.path, OWNER)
+    with src.lock:  # one lock at a time (two moves in opposite directions can't deadlock)
+        same = p.exists() and p.read_text() == content
+        if same:
+            src.delete(body.path, OWNER)
+    if not same:  # an agent wrote to it meanwhile: keep the original, drop the copy
+        dst.delete(body.new_path, OWNER)
+        raise HTTPException(409, "the note changed while it was being moved; try again")
     return {"links_updated_in": []}
 
 
@@ -1311,6 +1319,8 @@ async def health_suggest(body: FixIn):
 def health_apply(body: FixIn):
     """Carry out a health fix. The choice is checked again here: the page could send anything."""
     v, c = vault(body.side), body.choice.strip()
+    if not v.safe_path(body.path).exists():  # e.g. a private note's name sent for the mcp vault
+        raise HTTPException(404, f"{body.path} is not a note in this vault")
     stem = Path(body.path).stem
     if body.kind == "orphan":
         moc = v.canon(c)

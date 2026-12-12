@@ -86,9 +86,13 @@ def tick(vaults: dict, notify, state: Path, hour: int, now: datetime | None = No
     if not hour <= now.hour < hour + WINDOW or (state.exists() and state.read_text().strip() == today):
         return False
     msg = summary(dated(vaults), now.date())
-    state.write_text(today)  # also on a quiet day: a restart later today doesn't send it after all
     if msg:
-        notify(*msg)
+        send = getattr(notify, "now", None)  # the blocking form when there is one: a failed send is retried next round
+        if send and not send(*msg):
+            return False
+        if not send:
+            notify(*msg)
+    state.write_text(today)  # also on a quiet day: a restart later today doesn't send it after all
     return bool(msg)
 
 
