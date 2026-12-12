@@ -232,7 +232,7 @@ def _audited(call_tool, path: Path):
                 rec["commit"] = _commit.get()[:12]
             sc = getattr(res, "structured_content", None) or {}
             if isinstance(sc.get("result"), list):
-                rec["results"] = len(sc["result"])
+                rec["results"] = sum(1 for x in sc["result"] if not (isinstance(x, dict) and set(x) == {"note"}))  # not search's index note
             else:
                 rec["chars"] = sum(len(getattr(c, "text", "")) for c in getattr(res, "content", None) or [])
             return res
@@ -327,7 +327,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         """Hybrid (keyword + semantic) search of the shared brain. One result per note, its best-matching section:
         path, title, heading, line (where that section starts), snippet, tags and score (0-1).
         Narrow it with folder ('projects'), tag ('vyos') and where (frontmatter values, e.g. {"status": "active"}).
-        For exact names, ids or versions use grep_notes. Use read_note on a path to get the text."""
+        For exact names, ids or versions use grep_notes. Use read_note on a path to get the text.
+        While the index is catching up, the last item is {"note": ...} saying so: a just-changed note may be missing."""
         limit = max(1, min(limit, 50))
         hits = search_all([shared], query, min(limit * 5, 100) if where else limit, 0.5, rerank, per_note=True,
                           folder=folder, tag=tag)
@@ -349,7 +350,20 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
                         "line": sec["line"] if sec else 1, **({"source": h["source"]} if h["source"] != "note" else {})})
             if len(out) == limit:
                 break
-        return out
+        return out + _index_note()
+
+    def _index_note() -> list[dict]:
+        """One line when search may be missing recent changes (GitHub #23); nothing when the index is current."""
+        try:
+            st = shared.index_status()
+        except Exception:  # Meilisearch unreachable: the search itself would have failed already
+            return []
+        if st["pending"]:
+            return [{"note": f"{st['pending']} index change{'s' if st['pending'] != 1 else ''} still queued: a note changed in "
+                             "the last minutes may be missing or outdated here. grep_notes and read_note read the files directly."}]
+        if st["embedder"] in ("setting up", "failing"):
+            return [{"note": f"semantic search is {st['embedder']}, so this was keyword-only: try grep_notes or other words."}]
+        return []
 
     @tool(annotations=ro)
     def list_notes(folder: str = "", tag: str = "", where: dict | None = None, limit: int = 100) -> dict:

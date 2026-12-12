@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.52 (2026-12-12)
+
+- **MCP `search` says when the index is behind.** While index changes are still queued, the results end with one `{"note": …}` item saying a just-changed note may be missing, and pointing to `grep_notes` and `read_note`, which read the files directly. When semantic search is setting up or failing, the note says the search was keyword-only. Nothing is added when the index is current, and the note isn't counted as a result in Agent stats. (#23)
+
 ## 0.0.51 (2026-12-12)
 
 - README: says plainly that hjernefnutt is built for one person (one owner login per instance, any number of agents with their own keys); to share notes with someone else, each of you runs your own instance.

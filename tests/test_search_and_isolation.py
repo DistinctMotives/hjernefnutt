@@ -739,3 +739,16 @@ def test_mcp_brain_health_lists_what_needs_tidying_without_naming_private_notes(
     assert sorted(x["target"] for x in r["broken"]["items"]) == ["diary", "nowhere"]
     assert r["orphans"]["items"] == ["topic/lonely.md"] and r["no_status"] == {"total": 1, "items": ["projects/p.md"]}
     assert call(1)["broken"]["total"] == 2 and len(call(1)["broken"]["items"]) == 1
+
+
+def test_mcp_search_says_when_the_index_is_behind(vaults, monkeypatch):
+    shared, _ = vaults
+    shared.write("n.md", "# N\n\nquokka facts\n", "o")
+    shared.flush()
+    m = mcp_server.build(shared)
+    search = lambda: asyncio.run(m.call_tool("search", {"query": "quokka"})).structured_content["result"]
+    assert [h.get("path") for h in search()] == ["n.md"]  # current index: hits only, no note
+    real = shared.index_status
+    monkeypatch.setattr(shared, "index_status", lambda: real() | {"pending": 3})
+    hits = search()
+    assert hits[0]["path"] == "n.md" and hits[-1] == {"note": hits[-1]["note"]} and "3 index changes still queued" in hits[-1]["note"]
