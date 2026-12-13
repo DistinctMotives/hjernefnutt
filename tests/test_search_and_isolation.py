@@ -383,6 +383,7 @@ def _plain_vault(tmp_path, name="v"):
 
 
 def test_health_unlinked_mentions_and_attachments(tmp_path):
+    from datetime import date
     from hjernefnutt.vault import link_key
     v = _plain_vault(tmp_path)
     v.write("resources/net/fleet-overview.md", "---\ntags: [x]\n---\n# Fleet Overview\n\nSee [[missing-note]] and [[net-moc]].\n", "t")
@@ -393,7 +394,13 @@ def test_health_unlinked_mentions_and_attachments(tmp_path):
     v.write("journal/2026-01-05.md", "# 2026-01-05\n\nWorked on [[dated]].\n", "t")
     v.write("journal/weekly/2026-W02.md", "# W02\n\n## New notes\n- [[resources/net/dated]]\n", "t")
     known = {k for p in v.notes() for k in (link_key(v.rel(p)), v.rel(p).removesuffix(".md").lower())}
+    v.write("projects/shipped.md", "---\nstatus: Done\n---\n# Shipped\n", "t")
+    v.write("projects/kept.md", "---\nstatus: done\nreviewed: 2026-01-01\n---\n# Kept on purpose\n", "t")
+    v.write("resources/net/trip.md", "---\ndue: 2001-05-01\n---\n# Trip\n", "t")
+    v.write("resources/net/soon.md", f"---\ndue: {date.today().isoformat()}\n---\n# Soon\n", "t")
+    known = {k for p in v.notes() for k in (link_key(v.rel(p)), v.rel(p).removesuffix(".md").lower())}
     h = v.health(known)
+    assert h["archivable"] == [{"path": "projects/shipped.md", "why": "status: done"}, {"path": "resources/net/trip.md", "why": "due 2001-05-01"}]
     assert "resources/net/dated.md" in h["orphans"]
     assert h["broken"] == [{"path": "resources/net/fleet-overview.md", "target": "missing-note"}]
     assert "resources/net/lonely.md" in h["orphans"] and "resources/net/fleet-overview.md" not in h["orphans"]

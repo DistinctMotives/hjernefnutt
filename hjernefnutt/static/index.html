@@ -224,11 +224,12 @@
   .icard .t { font-weight:600; cursor:pointer; } .icard .t .dir, .hrow .dir { color:var(--mut); font-weight:400; }
   .icard .pv { color:var(--mut); font-size:13px; margin:6px 0 10px; white-space:pre-wrap; max-height:4.6em; overflow:hidden; }
   .icard .acts { display:flex; flex-wrap:wrap; gap:6px; } .icard .acts .btn { padding:4px 10px; font-size:13px; display:inline-flex; align-items:center; gap:6px; }
-  .hrow .hs { padding:1px 8px; font-size:12px; margin-left:auto; color:var(--mut); border-color:transparent; } .hrow:hover .hs, .hrow .hs:focus-visible { color:var(--fg); border-color:var(--line2); }
+  .hrow .hbtns { margin-left:auto; display:flex; gap:6px; } .hrow .hbtns:empty { display:none; }  /* the buttons wrap as one group */
+  .hrow .hs { padding:1px 8px; font-size:12px; color:var(--mut); border-color:transparent; } .hrow:hover .hs, .hrow .hs:focus-visible { color:var(--fg); border-color:var(--line2); }
   @media (hover:none) { .hrow .hs { opacity:1; } }
   .hsec > .sug { margin:4px 0 10px 8px; } .sug .acts { display:flex; gap:6px; } .sug .acts .btn { padding:4px 10px; font-size:13px; }
   .sug select { font:13px inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); max-width:100%; }
-  .icard .sug, .hsec > .sug { margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--hover); display:grid; gap:8px; font-size:13px; }
+  .icard .sug, .hsec > .sug { margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--hover); display:grid; grid-template-columns:minmax(0, 1fr); gap:8px; font-size:13px; }  /* minmax: a long option can't widen it past the screen */
   .icard .sug input { margin-left:6px; width:min(420px, 70%); font:13px var(--mono); padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
   .icard .sug .chip { margin-left:4px; }
   .hgrp { margin-top:34px; padding-top:20px; border-top:1px solid var(--line); }
@@ -498,7 +499,7 @@
     .page { padding:20px 16px 70px; }
     .md { font-size:16px; } .md h1 { font-size:1.6em; } .md pre, .md table { max-width:100%; overflow-x:auto; display:block; }
     .props { padding:4px 12px; } .props div { grid-template-columns:84px 1fr; gap:8px; } .props dd { overflow-wrap:anywhere; }
-    .bar { padding-left:8px; padding-right:8px; } .bar .seg button { padding-left:8px; padding-right:8px; }
+    .bar { padding-left:8px; padding-right:8px; gap:4px; } .bar .seg button { padding-left:6px; padding-right:6px; }  /* view modes + 3 buttons fit 360px */
     .mdbar { overflow-x:auto; flex-wrap:nowrap; scrollbar-width:none; } .mdbar button { min-width:40px; height:40px; }
     .seg button { padding-top:9px; padding-bottom:9px; } .hrow .hs { padding:8px 12px; } .more { padding:10px 8px; }
     input[type=checkbox] { width:22px; height:22px; }
@@ -623,6 +624,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
           <span style="margin-left:auto"></span>
           <button class="ib" id="mvbtn" title="Rename / move"><svg class="i" viewBox="0 0 24 24"><path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10M9 16l3-3-3-3"/></svg></button>
           <button class="ib" id="histbtn" title="History"><svg class="i" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></svg></button>
+          <button class="ib" id="notemore" title="More: pin, rename, move, archive, delete" aria-label="More"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button>
           <a class="ib" id="dlbtn" title="Download original" hidden><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg></a>
         </div>
         <div class="mdbar" id="mdbar">
@@ -1221,7 +1223,7 @@ async function openNote(side, path, {keepMode} = {}) {
   $('#welcome').hidden = true; $('#noteui').hidden = false;
   $('#noteui').style.display = 'contents';
   const isFile = isDoc(path), pdf = isFile && !path.startsWith('files/');
-  $('#histbtn').hidden = $('#mvbtn').hidden = isFile; $('#dlbtn').hidden = !isFile;
+  $('#histbtn').hidden = $('#mvbtn').hidden = $('#notemore').hidden = isFile; $('#dlbtn').hidden = !isFile;
   if (isFile) $('#dlbtn').href = pdf ? `/api/attachment/${side}/${enc(path)}` : `/files/${side}/${encodeURIComponent(path.slice(6))}`;
   setCrumb(current); setSaved('');
   cmView?.destroy(); cmView = null; $('#ed').innerHTML = '';
@@ -1503,7 +1505,7 @@ function menu(e, title, items) {
   const m = $('#ctx');
   m.innerHTML = `<div class="hd">${esc(title)}</div>` + items.map((it, i) => it === '-' ? '<hr>' :
     `<button role="menuitem" data-i="${i}" class="${it.danger ? 'danger' : ''}">${it.dot ? `<span class="sw" style="background:${it.dot}"></span>` : ''}${esc(it.label)}</button>`).join('');
-  m.hidden = false;
+  m.hidden = false; m.from = document.activeElement;  // Escape gives focus back to what opened it
   const r = e.clientX || e.clientY ? {x: e.clientX, y: e.clientY} : (b => ({x: b.left + 24, y: b.bottom}))(e.target.getBoundingClientRect());
   m.style.left = Math.max(8, Math.min(r.x, innerWidth - m.offsetWidth - 8)) + 'px';  // stay on screen on every side (phones)
   m.style.top = Math.max(8, Math.min(r.y, innerHeight - m.offsetHeight - 8)) + 'px';
@@ -1530,7 +1532,7 @@ document.addEventListener('mousedown', e => { if (!e.target.closest('#ctx')) clo
 window.addEventListener('blur', closeMenu); $('aside').addEventListener('scroll', closeMenu);
 $('#ctx').onkeydown = e => {
   const bs = [...$('#ctx').querySelectorAll('button')], i = bs.indexOf(document.activeElement);
-  if (e.key === 'Escape') { closeMenu(); e.preventDefault(); }
+  if (e.key === 'Escape') { closeMenu(); e.preventDefault(); $('#ctx').from?.focus?.(); }
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); bs[(i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus(); }
 };
 async function newNoteIn(side, dir) {
@@ -1552,7 +1554,7 @@ $('#tree').oncontextmenu = e => {
   folderMenu(e, d);
 };
 const noteMenu = (e, side, path) => menu(e, `${side}/${path}`, [
-  {label: 'Open', run: () => openNote(side, path)},
+  ...(current?.side === side && current?.path === path ? [] : [{label: 'Open', run: () => openNote(side, path)}]),
   {label: isPinned(side, path) ? 'Unpin' : 'Pin to top', run: () => togglePin(side, path)}, '-',
   {label: 'Rename…', run: () => openMove(side, path, 'rename')},
   {label: 'Move to…', run: () => openMove(side, path, 'move')},
@@ -1668,6 +1670,8 @@ function markHidden(root) {  // Preview: each one becomes a red U+… mark
 const showHidden = s => s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|\udb40[\udc00-\udc7f]/g,
   c => `<mark class="hid" title="hidden character">U+${c.codePointAt(0).toString(16).toUpperCase()}</mark>`);
 $('#histbtn').onclick = () => showHistory(current.side, current.path);
+$('#notemore').onclick = e => { const r = e.currentTarget.getBoundingClientRect();  // the sidebar's right-click menu, for the open note
+  noteMenu({preventDefault() {}, clientX: r.right, clientY: r.bottom + 4, target: e.currentTarget}, current.side, current.path); };
 async function showHistory(side, path) {
   if (!await show('history')) return;
   const hs = await api(`/api/history/${side}/${enc(path)}`);
@@ -2969,7 +2973,9 @@ async function loadHealth() {
   if (chatOn === null) await status().catch(() => {});
   const r = await api('/api/health'), all = k => SIDES.flatMap(s => (r[s]?.[k] || []).map(x => [s, x]));
   const row = (side, path, extra = '', kind = '', target = '') => { const [dir, name] = split(path);
-    return `<div class="hrow" data-side="${side}" data-path="${esc(path)}" data-kind="${kind}" data-target="${esc(target)}"><span class="hn">${side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name)}</span>${extra ? `<span class="x">${extra}</span>` : ''}${kind === 'verify' ? '<button class="btn hs" data-act="verified">Verified today</button>' : chatOn && kind ? '<button class="btn hs" data-act="suggest">Suggest</button>' : ''}</div>`; };
+    return `<div class="hrow" data-side="${side}" data-path="${esc(path)}" data-kind="${kind}" data-target="${esc(target)}"><span class="hn">${side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name)}</span>${extra ? `<span class="x">${extra}</span>` : ''}`
+      + `<span class="hbtns">${kind === 'orphan' || kind === 'archivable' ? '<button class="btn hs" data-act="archive" title="Move it to archive/: out of the way, still searchable">Archive</button>' : ''}`
+      + `${kind === 'archivable' ? '<button class="btn hs" data-act="keep" title="Mark it reviewed: it won\'t be listed here again">Keep</button>' : kind === 'verify' ? '<button class="btn hs" data-act="verified">Verified today</button>' : chatOn && kind ? '<button class="btn hs" data-act="suggest">Suggest</button>' : ''}</span></div>`; };
   // a check with work shows its explanation and rows; checks with nothing to report are named on one line at the end of
   // their group, so they don't break up the lists. The top of the page jumps to each group with its count.
   const sec = (title, hint, rows, tone = 'warn') => ({title, n: rows.length, tone, html: `<div class="hsec"><h2>${title} <span class="cnt ${tone}">${rows.length}</span></h2><div class="hint">${hint}</div>${rows.length > 6  // long lists start folded
@@ -2984,17 +2990,20 @@ async function loadHealth() {
       + (clear.length ? `<div class="hclear">${n ? 'Also checked, nothing to fix:' : 'Nothing to fix:'} ${clear.map(t => `<span><span class="ok">✓</span> ${t}</span>`).join('')}</div>` : '') + '</section>'; };
   const body = group('Safety', sec('Hidden characters', 'Invisible characters (zero-width, text-direction or Unicode tag characters) that hide text from you but not from an AI. Open the note: Preview shows each one as a red U+… mark and the editor as a red dot (hover it for its code). Delete any you did not put there.', all('hidden').map(([s, x]) => row(s, x.path, `${x.count} hidden`)), 'bad'))
     + group('Links', sec('Broken links', "[[Links]] to notes that don't exist in either vault (archive left out).", all('broken').map(([s, x]) => row(s, x.path, '→ [[' + esc(x.target) + ']]', 'broken', x.target)))
-    , sec('Orphans', 'Notes no other note links to. Link them from their topic MOC so search and agents find them. Journal days and weekly digests don\'t count as links; inbox, archive and MOCs aren\'t listed.', all('orphans').map(([s, p]) => row(s, p, '', 'orphan'))))
+    , sec('Orphans', 'Notes no other note links to. Link them from their topic MOC so search and agents find them, or archive the ones you no longer need. Journal days and weekly digests don\'t count as links; inbox, archive and MOCs aren\'t listed.', all('orphans').map(([s, p]) => row(s, p, '', 'orphan'))))
     + group('Upkeep', sec('Projects without status', esc(DIR.projects) + ' notes with no <code>status:</code> in their frontmatter.', all('no_status').map(([s, p]) => row(s, p, '', 'status')))
     , sec('Untouched for 6+ months', 'Last changed more than 180 days ago. Still true? Refresh or archive.', all('stale').map(([s, x]) => row(s, x.path, 'changed ' + ago(x.date), 'stale')))
     , sec('Read often, not updated', 'Agents read these 5+ times in the last 30 days, but they haven\'t changed in 30+ days. Agents rely on them: check them against reality and update them, or keep them if they\'re still true.', all('read_not_updated').map(([s, x]) => row(s, x.path, `${x.reads} reads · changed ${ago(x.last_change)}`, 'readstale')))
     , sec('Not verified recently', 'Notes with a <code>verified:</code> date older than VERIFY_DAYS (default 60 days). Check them against the live system, fix what changed, then mark them verified. Notes without <code>verified:</code> are never listed.',
       all('verify').map(([s, x]) => row(s, x.path, /^\d{4}-\d\d-\d\d$/.test(x.verified) ? 'verified ' + x.verified : `verified: "${esc(x.verified)}" is not a date`, 'verify')))
+    , sec('Could be archived', 'Notes that look finished: <code>status: done</code> or similar, a <code>due:</code> date over 90 days ago, or the chat model\'s pick after a scan. Archive moves them to ' + esc(DIR.archive) + ', where search still finds them; Keep stops listing them.',
+      [...all('archivable').map(([s, x]) => row(s, x.path, esc(x.why), 'archivable', x.why)),
+       ...(r.combine.archive || []).map(x => row(x.side, x.path, 'chat model: ' + esc(x.reason), 'archivable', 'chat model: ' + x.reason))])
     , sec('Thin notes', 'Fewer than 40 words (MOCs, inbox and journal left out): stubs and placeholders. Fill them in, merge them into a related note, or archive them.', all('thin').map(([s, x]) => row(s, x.path, `${x.words} word${x.words === 1 ? '' : 's'}`, 'thin'))))
     // overlap in wording (duplicates), then in meaning: the chat model's scan feeds the two checks under it, which show once there is a scan
     + group('Overlap', sec('Possible duplicates', 'Notes where most of the text also appears in another note. Merging keeps all the text in one note and archives the other.', all('duplicates').map(([s, x]) => row(s, x.path, `≈ ${esc(x.other)} · ${Math.round(x.overlap * 100)}% shared`, 'duplicate', x.other)))
-    , `<div class="hscan"><div class="hint">Your chat model compares similar notes in the same folder: could they be one note, and do they disagree on a fact?
-      <span id="cscan-msg">${!chatOn ? 'Needs the chat model (CHAT_BASE_URL).' : r.combine.scanned ? 'Last scan ' + ago(new Date(r.combine.scanned * 1000).toISOString()) + '.' : 'Not scanned yet; it takes about a second per pair of notes.'}</span></div>
+    , `<div class="hscan"><div class="hint">Your chat model compares similar notes in the same folder: could they be one note, and do they disagree on a fact? It also reads each orphan and long-untouched note: is it still worth keeping?
+      <span id="cscan-msg">${!chatOn ? 'Needs the chat model (CHAT_BASE_URL).' : r.combine.scanned ? 'Last scan ' + ago(new Date(r.combine.scanned * 1000).toISOString()) + '.' : 'Not scanned yet; it takes about a second per pair or note.'}</span></div>
       ${chatOn ? `<button class="btn${r.combine.scanned ? '' : ' p'}" data-act="combine-scan">${r.combine.scanned ? 'Scan again' : 'Scan now'}</button>` : ''}</div>`
     , ...(r.combine.scanned ? [sec('Could be combined', 'Similar notes in the same folder that the chat model thinks would read better as one note.',
       r.combine.pairs.map(x => row(x.side, x.path, `+ ${esc(x.other)}`, 'combine', x.other)))
@@ -3063,7 +3072,7 @@ async function combineScan(b) {
   try {
     const res = await fetch('/api/health/combine-scan', {method: 'POST', headers: {'X-Hjernefnutt': '1'}});
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.status);
-    const rd = res.body.getReader(), dec = new TextDecoder(); let buf = '', found = 0, disagree = 0;
+    const rd = res.body.getReader(), dec = new TextDecoder(); let buf = '', found = 0, disagree = 0, old = 0;
     for (;;) {
       const {value, done} = await rd.read(); if (done) break;
       buf += dec.decode(value, {stream: true});
@@ -3071,13 +3080,14 @@ async function combineScan(b) {
         const ev = JSON.parse(buf.slice(0, i));
         if (ev.pair) found++;
         if (ev.conflict) disagree++;
-        if (ev.total !== undefined) msg.textContent = `Checked ${ev.checked} of ${ev.total} pairs · ${found} to combine · ${disagree} disagree`;
+        if (ev.archive) old++;
+        if (ev.total !== undefined) msg.textContent = `Checked ${ev.checked} of ${ev.total} · ${found} to combine · ${disagree} disagree · ${old} to archive`;
       }
     }
     loadHealth();
   } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
 }
-const FIXLABEL = {orphan: o => `Link it from ${o}`, broken: o => `Point the link at [[${o}]]`, status: o => `status: ${o}`,
+const FIXLABEL = {orphan: o => o === 'archive' ? `Move to ${DIR.archive}` : `Link it from ${o}`, broken: o => `Point the link at [[${o}]]`, status: o => `status: ${o}`,
   stale: o => o === 'keep' ? 'Keep (mark as reviewed)' : `Move to ${DIR.archive}`,
   readstale: o => o === 'keep' ? 'Keep (mark as reviewed)' : `Move to ${DIR.archive}`,
   thin: o => o === 'keep' ? 'Keep (mark as reviewed)' : o === 'archive' ? `Move to ${DIR.archive}` : `Merge into ${o.slice(6)}`,
@@ -3106,6 +3116,13 @@ $('#v-health').onclick = async e => {
   if (b?.dataset.act === 'combine-scan') return combineScan(b);
   const h = e.target.closest('.hrow'); if (!h) return;
   if (!b) return openNote(h.dataset.side, h.dataset.path);
+  if (b.dataset.act === 'keep') { b.disabled = true;
+    try { await api('/api/health/apply', json('POST', {side: h.dataset.side, path: h.dataset.path, kind: 'archivable', choice: 'keep'}));
+      toast(`Kept ${split(h.dataset.path)[1]}`); h.remove(); }
+    catch (err) { toast(err.message, 'bad'); b.disabled = false; }
+    return;
+  }
+  if (b.dataset.act === 'archive') { b.disabled = true; if (await archiveNote(h.dataset.side, h.dataset.path)) { toast(`Archived ${split(h.dataset.path)[1]}`); h.remove(); } else b.disabled = false; return; }
   if (b.dataset.act === 'verified') {
     b.disabled = true;
     try { const r = await api('/api/health/apply', json('POST', {side: h.dataset.side, path: h.dataset.path, kind: 'verify'}));

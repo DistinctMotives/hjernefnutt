@@ -337,6 +337,31 @@ def test_chat_note_without_a_working_model(app, client, monkeypatch):
     assert "typed by hand" in app.private.read(r.json()["path"]) and client.get("/api/chats/chat-down0001").status_code == 200
 
 
+def test_scan_flags_lone_notes_not_worth_keeping(app, client, monkeypatch):
+    app.shared.write("kit/howto.md", "# CPU hotplug\n\nGeneric steps from the docs.\n", "t")
+    app.shared.write("kit/mine.md", "# My rack\n\nWhy I chose these switches.\n", "t")
+    for v in app.vaults.values():
+        monkeypatch.setattr(v, "combine_candidates", lambda: [])
+    monkeypatch.setattr(app, "CHAT_BASE_URL", "http://127.0.0.1:1")
+    asked = []
+
+    async def worth(path, text, *_):
+        asked.append(path)
+        return {"keep": path != "kit/howto.md", "reason": "generic docs"}
+    monkeypatch.setattr(app.chat, "worth", worth)
+    lines = [json.loads(x) for x in client.post("/api/health/combine-scan").text.splitlines()]
+    assert {"kit/howto.md", "kit/mine.md"} <= set(asked) and [x["archive"]["path"] for x in lines if "archive" in x] == ["kit/howto.md"]
+    assert [(x["side"], x["path"]) for x in client.get("/api/health").json()["combine"]["archive"]] == [("mcp", "kit/howto.md")]
+    assert app._load_scan()["archive"] == app.combined["archive"]  # kept across restarts
+    # Keep marks it reviewed: gone from the list now, and not asked about on the next scan
+    r = client.post("/api/health/apply", json={"side": "mcp", "path": "kit/howto.md", "kind": "archivable", "choice": "keep"})
+    assert r.json()["done"] == "marked as reviewed" and client.get("/api/health").json()["combine"]["archive"] == []
+    asked.clear(); client.post("/api/health/combine-scan")
+    assert "kit/howto.md" not in asked and "kit/mine.md" in asked
+    r = client.post("/api/health/apply", json={"side": "mcp", "path": "kit/mine.md", "kind": "archivable", "choice": "archive"})
+    assert r.json()["done"] == "archived as archive/kit/mine.md"
+
+
 def test_combine_scan_keeps_only_conflicts_quoted_from_the_notes(app, client, monkeypatch):
     import asyncio
     app.shared.write("hosts/web.md", "# Web\n\nThe web server runs on **host alpha**.\n", "t")

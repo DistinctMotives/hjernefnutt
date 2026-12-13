@@ -1217,9 +1217,9 @@ COMBINED = files / "health-scan.json"  # the last "could be combined" scan, kept
 
 def _load_scan() -> dict:
     try:
-        return {"scanned": None, "pairs": [], "conflicts": []} | json.loads(COMBINED.read_text())
+        return {"scanned": None, "pairs": [], "conflicts": [], "archive": []} | json.loads(COMBINED.read_text())
     except (OSError, ValueError, TypeError):
-        return {"scanned": None, "pairs": [], "conflicts": []}
+        return {"scanned": None, "pairs": [], "conflicts": [], "archive": []}
 
 
 combined: dict = _load_scan()  # rows whose notes or quoted lines are gone are dropped when shown (alive, holds)
@@ -1288,21 +1288,33 @@ def health():
     aside = _aside()
     alive = lambda side, path: vault(side).safe_path(path).exists()  # noqa: E731
     live = [x for x in combined["pairs"] if _pair_key(x) not in aside and alive(x["side"], x["path"]) and alive(x["side"], x["other"])]
-    return out | {"combine": {"scanned": combined["scanned"], "pairs": live, "conflicts": _conflicts()}}
+    unreviewed = lambda side, path: "reviewed" not in vault_frontmatter(vault(side).read(path))[0]  # noqa: E731  "keep" silences it
+    worth = [x for x in combined["archive"] if alive(x["side"], x["path"]) and unreviewed(x["side"], x["path"])]
+    return out | {"combine": {"scanned": combined["scanned"], "pairs": live, "conflicts": _conflicts(), "archive": worth}}
 
 
 @app.post("/api/health/combine-scan")
 async def combine_scan():
-    """Ask the local model about every pair of similar notes in the same folder: could they be one note, do they
-    disagree on a fact? Streams NDJSON: progress, pairs and conflicts."""
+    """Ask the chat model about every pair of similar notes in the same folder (could they be one note, do they disagree
+    on a fact?), then about each orphan or long-untouched note (still worth keeping?). Streams NDJSON: progress, pairs,
+    conflicts and notes to archive."""
     if not CHAT_BASE_URL:
         raise HTTPException(503, "CHAT_BASE_URL not configured")
 
     async def run():
         todo = [(side, a, b) for side, v in vaults.items() for a, b in await asyncio.to_thread(v.combine_candidates)]
-        found, conflicts = [], []
+        known = await asyncio.to_thread(_known_links)
+        lone = []  # orphans and notes untouched for months, minus those already flagged by a rule or marked reviewed
+        for side, v in vaults.items():
+            h = await asyncio.to_thread(v.health, known)
+            done = {x["path"] for x in h["archivable"]}
+            for p in dict.fromkeys(h["orphans"] + [x["path"] for x in h["stale"]]):
+                if p not in done and "reviewed" not in vault_frontmatter(v.read(p))[0]:
+                    lone.append((side, p))
+        total = len(todo) + len(lone)
+        found, conflicts, archive = [], [], []
         for i, (side, a, b) in enumerate(todo):
-            yield json.dumps({"checked": i, "total": len(todo)}) + "\n"
+            yield json.dumps({"checked": i, "total": total}) + "\n"
             v = vault(side)
             try:
                 ta, tb = v.read(a), v.read(b)
@@ -1317,9 +1329,19 @@ async def combine_scan():
                 x = {"side": side, "path": small, "other": big, "reason": str(d.get("reason") or "")[:300]}
                 found.append(x)
                 yield json.dumps({"pair": x}) + "\n"
-        combined.update(scanned=int(time.time()), pairs=found, conflicts=conflicts)
+        for i, (side, p) in enumerate(lone, len(todo)):
+            yield json.dumps({"checked": i, "total": total}) + "\n"
+            try:
+                d = await chat.worth(p, vault(side).read(p), CHAT_BASE_URL, CHAT_MODEL)
+            except (httpx.HTTPError, ValueError, FileNotFoundError):
+                continue
+            if d.get("keep") is False:
+                x = {"side": side, "path": p, "reason": str(d.get("reason") or "")[:300]}
+                archive.append(x)
+                yield json.dumps({"archive": x}) + "\n"
+        combined.update(scanned=int(time.time()), pairs=found, conflicts=conflicts, archive=archive)
         _write_private(COMBINED, combined)
-        yield json.dumps({"checked": len(todo), "total": len(todo), "done": True}) + "\n"
+        yield json.dumps({"checked": total, "total": total, "done": True}) + "\n"
     return StreamingResponse(run(), media_type="application/x-ndjson")
 
 
@@ -1399,7 +1421,7 @@ STATUSES = ("idea", "active", "paused", "done")
 def _fix_options(v: Vault, kind: str, path: str, target: str) -> list[str]:
     """What a health fix may choose from: always things that exist (or a fixed set), never what the model makes up."""
     if kind == "orphan":
-        return sorted(v.rel(p) for p in v.notes() if p.name.endswith("-moc.md"))
+        return sorted(v.rel(p) for p in v.notes() if p.name.endswith("-moc.md")) + ["archive"]
     if kind == "broken":
         import difflib
         names = sorted({p.stem for p in v.notes()} - {Path(path).stem})
@@ -1408,7 +1430,7 @@ def _fix_options(v: Vault, kind: str, path: str, target: str) -> list[str]:
     if kind == "status":
         seen = {str(vault_frontmatter(p.read_text(errors="replace"))[0].get("status") or "") for p in v.notes() if v.rel(p).startswith(PROJECTS)}
         return sorted((set(STATUSES) | seen) - {""})
-    if kind in ("stale", "readstale"):
+    if kind in ("stale", "readstale", "archivable"):
         return ["keep", "archive"]
     if kind == "thin":
         return ["keep", "archive"] + [f"merge:{r['path']}" for r in v.related(path, 4)]
@@ -1418,7 +1440,7 @@ def _fix_options(v: Vault, kind: str, path: str, target: str) -> list[str]:
 
 
 class FixIn(NoteRef):
-    kind: str  # orphan | broken | status | stale | readstale | thin | duplicate | combine | verify (apply only)
+    kind: str  # orphan | broken | status | stale | readstale | thin | archivable | duplicate | combine | verify (apply only)
     target: str = ""  # broken: the missing link target; duplicate, combine: the other note
     choice: str = ""  # apply only
 
@@ -1449,6 +1471,10 @@ def health_apply(body: FixIn):
     if not v.safe_path(body.path).exists():  # e.g. a private note's name sent for the mcp vault
         raise HTTPException(404, f"{body.path} is not a note in this vault")
     stem = Path(body.path).stem
+    if body.kind == "orphan" and c == "archive":  # nothing links to it because nothing needs it any more
+        dest = v.archive_path(body.path)
+        v.move(body.path, dest, OWNER)
+        return {"done": f"archived as {dest}"}
     if body.kind == "orphan":
         moc = v.canon(c)
         if not moc.endswith("-moc.md") or not v.safe_path(moc).exists():
@@ -1474,7 +1500,7 @@ def health_apply(body: FixIn):
     if body.kind == "combine" and c == "keep":  # "could be combined", keep both: remembered for later scans; the notes stay as they are
         _set_aside(_pair_key({"side": body.side, "path": v.canon(body.path), "other": v.canon(body.target)}))
         return {"done": "kept both"}
-    if body.kind in ("stale", "readstale", "thin", "duplicate", "combine"):
+    if body.kind in ("stale", "readstale", "thin", "archivable", "duplicate", "combine"):
         if c == "keep":
             v.update_properties(body.path, {"reviewed": date.today().isoformat()}, [], OWNER)
             return {"done": "marked as reviewed"}

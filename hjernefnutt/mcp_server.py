@@ -763,6 +763,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         {total, items} (at most `limit` items each):
         broken: [[links]] to notes that don't exist (fix the link or create the note);
         orphans: notes no other note links to; journal days and digests don't count (link them from their topic's MOC); no_status: projects without `status:`;
+        archivable: notes that look finished (status done or similar, or a due: date long past): archive them with move_note to archive/, or tell the owner;
         stale: notes untouched for 180 days (check they're still true); thin: near-empty notes;
         duplicates: notes mostly repeating another (merge, then move the leftover to archive/);
         hidden: notes with invisible characters that can hide text (tell the owner; don't just strip them);

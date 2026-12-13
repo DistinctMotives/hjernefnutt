@@ -95,9 +95,12 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
   agent show its name in its colour; chips filter by who a task is for (yours, or one agent's), and Assign hands one of
   your tasks in the mcp vault to an agent by writing `@name` into it.
 - **Brain health:** hidden characters; broken links; orphans; projects without a status; stale, thin and duplicate
-  notes; notes not verified recently; notes agents read often but never update. A link from a journal day or weekly
-  digest doesn't keep a note off the orphan list. With a chat model, a scan also finds notes that could be combined and
-  notes that disagree (kept until the next scan, across restarts), and Fix it rewrites the wrong one after you choose.
+  notes; notes not verified recently; notes agents read often but never update; notes that look finished (`status: done`
+  or similar, or a `due:` date over 90 days ago). A link from a journal day or weekly digest doesn't keep a note off the
+  orphan list. Orphans and finished notes can be archived from their row; Keep stops listing a finished one.
+  With a chat model, a scan also finds notes that could be combined, notes that disagree (Fix it rewrites the wrong
+  line after you choose), and orphans or long-untouched notes that aren't worth keeping. The scan's results are kept
+  across restarts until the next scan.
 - **Weekly digest:** a note summing up the week's changes, written by itself or when you ask.
 
 ### On your phone

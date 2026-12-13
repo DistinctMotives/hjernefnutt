@@ -245,3 +245,6 @@ def test_health_page_lists_read_often_notes(app, client, monkeypatch):  # noqa: 
     assert client.get("/api/health").json()["mcp"]["read_not_updated"] == []  # "keep" silences it at once
     r = client.post("/api/health/apply", json={"side": "mcp", "path": "secret-plan.md", "kind": "orphan", "choice": "x-moc.md"})
     assert r.status_code == 404  # a note that isn't in this vault (e.g. a private one's name) is never linked from it
+    (app.shared.root / "lonely.md").write_text("# Old plan\n")  # an orphan nobody needs: archive is a choice too
+    r = client.post("/api/health/apply", json={"side": "mcp", "path": "lonely.md", "kind": "orphan", "choice": "archive"})
+    assert r.json()["done"] == "archived as archive/lonely.md" and (app.shared.root / "archive/lonely.md").exists()

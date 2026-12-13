@@ -196,6 +196,8 @@ class _NoAliases(yaml.SafeLoader):
 
 
 THIN_WORDS = 40  # fewer words than this (headings left out) = a stub worth a look
+DONE_STATUSES = {"done", "abandoned", "cancelled", "canceled", "dropped", "obsolete"}  # status: that means finished
+DUE_PAST_DAYS = 90  # a due: date further back than this = long past
 VERIFY_DAYS = int(os.environ.get("VERIFY_DAYS") or 60)  # a verified: date older than this = re-check against the live system
 MAX_NOTE = 2 * 1024 * 1024  # bytes; bigger notes are refused (memory, git and index)
 CONTROL = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]")  # line breaks of any kind: a path must stay one line
@@ -1528,7 +1530,16 @@ class Vault:
                 and "reviewed" not in _frontmatter(t)[0]}
         words = {r: re.findall(r"\w+", "\n".join(l for l in _frontmatter(t)[1].splitlines() if not l.startswith("#"))) for r, t in live.items()}
         thin = [{"path": r, "words": len(w)} for r, w in sorted(words.items()) if len(w) < THIN_WORDS]
+        archivable, long_ago = [], (date.today() - timedelta(days=DUE_PAST_DAYS)).isoformat()
+        for r, t in sorted(live.items()):  # finished or long past: likely done with ("keep" sets reviewed: to silence them)
+            fm = _frontmatter(t)[0]
+            status, due = str(fm.get("status") or "").strip().lower(), str(fm.get("due") or "")[:10]
+            if status in DONE_STATUSES:
+                archivable.append({"path": r, "why": f"status: {status}"})
+            elif re.fullmatch(r"\d{4}-\d\d-\d\d", due) and due < long_ago:
+                archivable.append({"path": r, "why": f"due {due}"})
         return {"broken": broken, "orphans": sorted(orphans), "no_status": sorted(no_status), "stale": stale, "thin": thin,
+                "archivable": archivable,
                 "hidden": self.hidden(), "verify": self.unverified(texts, skip, verify_days),
                 "duplicates": self.duplicates({r: w for r, w in words.items() if len(w) >= THIN_WORDS})}
 
