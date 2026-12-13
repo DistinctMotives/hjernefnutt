@@ -1,5 +1,6 @@
 """One Markdown vault: files on disk + its own Meilisearch index + git sync."""
 import asyncio
+import bisect
 import difflib
 import glob
 import hashlib
@@ -411,6 +412,9 @@ def _fm_match(actual, wanted) -> bool:
 def _tags(fm: dict) -> list[str]:
     t = fm.get("tags") or []
     return [str(x) for x in t] if isinstance(t, list) else [str(t)]
+
+GREP_TIMEOUT = 2.0  # seconds per regex grep call so catastrophic backtracking can't hang the server
+
 
 class Vault:
     def __init__(self, name: str, root: str | Path, meili: Client, files_dir: str | Path,
@@ -905,22 +909,75 @@ class Vault:
         out.sort(key=lambda x: x["path"])
         return {"total": len(out), "notes": out[:limit]}
 
-    def grep(self, text: str, folder: str = "", limit: int = 50) -> list[dict]:
-        """Lines containing `text` exactly (case-insensitive): for names, ids and versions semantic search blurs.
-        Plain text, not a regex: an agent's pattern can't hang the server."""
-        needle, folder = text.strip().lower(), folder.strip().strip("/")
-        if not needle or len(needle) > 200:
+    def grep(self, text: str, folder: str = "", limit: int = 50, regex: bool = False, context: int = 0,
+             files_only: bool = False, max_per_note: int = 0, case_sensitive: bool = False) -> list[dict]:
+        """Lines matching `text` (exact substring by default, or Python regex), with each hit's enclosing heading.
+        context (max 5) returns surrounding lines merged per note; files_only returns {path, matches}."""
+        folder = folder.strip().strip("/")
+        limit, context, max_per_note = max(1, limit), max(0, min(context, 5)), max(0, max_per_note)
+        raw_pat = text if regex else text.strip()
+        if not text.strip() or len(raw_pat) > 200:
             raise PathError("give 1-200 characters to look for")
+        if regex:
+            try:
+                rx = re.compile(text, 0 if case_sensitive else re.IGNORECASE)
+            except re.error as e:
+                raise PathError(f"invalid regex: {e}") from None
+            match, deadline = rx.search, time.monotonic() + GREP_TIMEOUT
+        else:
+            needle = raw_pat if case_sensitive else raw_pat.lower()
+            match = (lambda ln: needle in ln) if case_sensitive else (lambda ln: needle in ln.lower())
+            deadline = None
+
         out = []
         for p in sorted(self.notes()):
             rel = self.rel(p)
             if folder and not rel.startswith(folder + "/"):
                 continue
-            for i, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
-                if needle in line.lower():
-                    out.append({"path": rel, "line": i, "text": line.strip()[:240]})
+            raw = p.read_text(errors="replace")
+            lines, matched = raw.splitlines(), []
+            for i, line in enumerate(lines, 1):
+                hit = match(line)
+                if deadline is not None and time.monotonic() > deadline:
+                    raise PathError("regex search timed out: simplify the pattern or use regex=False")
+                if hit:
+                    matched.append(i)
+                    if not files_only and ((max_per_note and len(matched) >= max_per_note)
+                                           or (not context and len(out) + len(matched) >= limit)):
+                        break
+            if not matched:
+                continue
+            if files_only:
+                out.append({"path": rel, "matches": len(matched)})
+                if len(out) >= limit:
+                    return out
+                continue
+            headings = outline(raw)
+            h_lines = [h["line"] for h in headings]
+
+            def heading_at(ln: int) -> str:
+                idx = bisect.bisect_right(h_lines, ln) - 1
+                return headings[idx]["heading"] if idx >= 0 else ""
+
+            if not context:
+                for ln in matched:
+                    out.append({"path": rel, "line": ln, "text": lines[ln - 1].strip()[:240], "heading": heading_at(ln)})
                     if len(out) >= limit:
                         return out
+                continue
+            blocks = []
+            for ln in matched:
+                s, e = max(1, ln - context), min(len(lines), ln + context)
+                if blocks and s <= blocks[-1][1] + 1:
+                    blocks[-1][1] = e
+                else:
+                    blocks.append([s, e, ln])
+            for s, e, ln in blocks:
+                out.append({"path": rel, "line": s, "end": e,
+                            "text": "\n".join(lines[k - 1].rstrip()[:240] for k in range(s, e + 1)),
+                            "heading": heading_at(ln)})
+                if len(out) >= limit:
+                    return out
         return out
 
     def check(self, rel: str, text: str) -> list[str]:
