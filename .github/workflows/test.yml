@@ -60,6 +60,16 @@ jobs:
           build-args: BASE_IMAGE=base
           build-contexts: base=oci-layout://${{ runner.temp }}/base@${{ steps.base.outputs.digest }}
           cache-from: type=gha
+      - name: Build the -slim image (no bundled Meilisearch)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
+        with:
+          context: .
+          target: slim
+          load: true
+          tags: hjernefnutt:ci-slim
+          build-args: BASE_IMAGE=base
+          build-contexts: base=oci-layout://${{ runner.temp }}/base@${{ steps.base.outputs.digest }}
+          cache-from: type=gha
       - name: Smoke test
         run: |
           mkdir -p "$RUNNER_TEMP"/data/{shared,private,files}
@@ -71,6 +81,29 @@ jobs:
             -v "$RUNNER_TEMP/data/files:/files" hjernefnutt:ci
           curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:8765/healthz ||
             { docker logs smoke; exit 1; }
+      - name: Smoke test -slim
+        run: |
+          # without MEILI_URL it must stop and say why
+          if out=$(docker run --rm -e OWNER_PASSWORD=ci-only-password hjernefnutt:ci-slim 2>&1); then
+            echo "-slim started without MEILI_URL"; exit 1
+          fi
+          grep -q "image without -slim" <<<"$out" || { echo "$out"; exit 1; }
+          docker run --rm --entrypoint python3 hjernefnutt:ci-slim -c \
+            "import shutil, sys; sys.exit(shutil.which('meilisearch') is not None)"  # and has no binary
+          # with MEILI_URL it runs against a Meilisearch of the bundled version
+          v=$(sed -n 's/^ARG MEILI_VERSION=//p' Dockerfile)
+          docker network create slim
+          docker run -d --name meili --network slim -e MEILI_MASTER_KEY=ci-only-master-key-0123456789 \
+            -e MEILI_NO_ANALYTICS=true "getmeili/meilisearch:$v"
+          mkdir -p "$RUNNER_TEMP"/slim/{shared,private,files}
+          sudo chown -R 1000:1000 "$RUNNER_TEMP/slim"
+          docker run -d --name smoke-slim --network slim --cap-drop ALL --security-opt no-new-privileges \
+            -p 127.0.0.1:8766:8765 -e OWNER_PASSWORD=ci-only-password -e EMBED_SOURCE=off -e PRIVATE_EMBED_SOURCE=off \
+            -e MEILI_URL=http://meili:7700 -e MEILI_MASTER_KEY=ci-only-master-key-0123456789 \
+            -v "$RUNNER_TEMP/slim/shared:/vault/shared" -v "$RUNNER_TEMP/slim/private:/vault/private" \
+            -v "$RUNNER_TEMP/slim/files:/files" hjernefnutt:ci-slim
+          curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:8766/readyz ||
+            { docker logs smoke-slim; docker logs meili; exit 1; }
       - name: Scan for fixable HIGH and CRITICAL vulnerabilities
         # same digest-pinned scanner as scan.yml; bump both together
         run: |

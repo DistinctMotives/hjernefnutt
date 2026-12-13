@@ -553,8 +553,10 @@ def test_session_cookie_with_odd_characters_is_just_invalid(tmp_path):
 
 
 def test_image_ships_what_the_app_reads_at_runtime():  # 0.0.41-0.0.64 images showed version "unknown"
-    final = (Path(__file__).parent.parent / "Dockerfile").read_text().rsplit("\nFROM ", 1)[1]
-    assert re.search(r"^COPY .*\bpyproject\.toml\b", final, re.M) and re.search(r"^COPY .*\bCHANGELOG\.md\b", final, re.M)
+    stages = (Path(__file__).parent.parent / "Dockerfile").read_text().split("\nFROM ")
+    slim = next(s for s in stages if s.split("\n", 1)[0].endswith(" AS slim"))  # the -slim image, and the base of the default one
+    assert stages[-1].startswith("slim\n")
+    assert re.search(r"^COPY .*\bpyproject\.toml\b", slim, re.M) and re.search(r"^COPY .*\bCHANGELOG\.md\b", slim, re.M)
 
 
 def test_git_loop_survives_an_unexpected_error(tmp_path):  # #24
