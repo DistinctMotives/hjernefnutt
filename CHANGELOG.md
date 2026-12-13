@@ -2,6 +2,23 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.71 (2026-12-13)
+
+Archive what you're done with, straight from Brain health. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
+
+**Could be archived**
+- A new list under Upkeep: notes with `status: done` (or abandoned, cancelled, dropped, obsolete) and notes whose `due:` date is more than 90 days past. Each row has **Archive** (moves it to `archive/`, where search still finds it) and **Keep** (sets `reviewed:` so it isn't listed again).
+- With a chat model, the scan under Overlap also asks of each orphan and each note untouched for six months whether it's still worth keeping. The ones it says no to land in the same list, with its reason. It only says no to notes that are clearly finished, outdated, empty or generic knowledge with nothing of your own in it; when unsure, it keeps them. Notes you kept are skipped on later scans.
+- Agents see the rule-based list in `brain_health` as `archivable`.
+
+**Archiving from anywhere**
+- Orphans rows have an **Archive** button, and Suggest can now pick "archive" for an orphan as well as a MOC to link it from.
+- An open note has a **⋯** menu next to History, with the sidebar's note actions: pin, rename, move, archive and delete.
+
+**Smaller fixes**
+- Escape in any menu gives keyboard focus back to the button that opened it.
+- On phones, the buttons on a Brain health row wrap together, and the Suggest box no longer runs off the screen.
+
 ## 0.0.70 (2026-12-13)
 
 Brain health tidying and a key for the graph. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
