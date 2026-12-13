@@ -102,3 +102,26 @@ def test_open_line_range_and_comma_names(tmp_path):  # 2026-12-12 audit
         call("update_properties", {"path": "n.md", "set": {"generated": True}})
     big = "\n".join(f"## {i}\nx" for i in range(1000))
     assert len(mcp_server._short_outline(big)) == 401
+
+
+def test_read_notes_section_head_tail_outline(tmp_path):  # #33
+    v, res, _ = _setup(tmp_path)
+    for name, n in (("a.md", 8), ("projects/b.md", 5)):
+        v.write(name, f"# {name}\nintro\n## Log\n" + "\n".join(_days(n)) + "\n## Other\nx\n", "owner")
+    [a, b] = res("read_notes", {"paths": ["a.md", "projects/b.md"], "section": "Log", "tail": 5})
+    assert a["content"].split("\n") == _days(8)[-5:] and a["lines"] == "7-11"
+    assert b["content"].split("\n") == _days(5) and b["lines"] == "4-8"
+    assert res("read_notes", {"paths": ["a.md"], "head": 2})[0]["content"] == "# a.md\nintro"
+    [o] = res("read_notes", {"paths": ["a.md"], "outline": True})
+    assert [h["heading"] for h in o["outline"]] == ["a.md", "Log", "Other"]
+
+
+def test_auto_uses_only_line_starting_dates(tmp_path):  # #33
+    v, res, _ = _setup(tmp_path)
+    last = "- **2025-01-01:** old 📅 2027-01-15"  # a future due date inside the last entry must not flip the order
+    v.write("projects/box.md", "# Box\n## Log\n\n" + "\n".join(_days(3, newest_first=True)[:-1] + [last]) + "\n", "owner")
+    res("append_note", {"path": "projects/box.md", "heading": "Log", "text": "- **2026-01-01:** new", "position": "auto"})
+    assert v.read("projects/box.md").startswith("# Box\n## Log\n\n- **2026-01-01:** new\n- **2025-01-03:**")
+    # fewer than two dates that start a line or list item: fall back to the end
+    assert appended_under("## Log\n- 2025-01-01 a (due 2027-01-15)\n", "Log", "- c", "auto") == \
+        "## Log\n- 2025-01-01 a (due 2027-01-15)\n- c\n"

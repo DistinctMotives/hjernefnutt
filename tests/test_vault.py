@@ -1,4 +1,5 @@
 """Regression tests for the vault-core findings of the external audit. No Meilisearch needed: indexing is stubbed."""
+import asyncio
 import os
 import re
 import subprocess
@@ -129,27 +130,52 @@ def test_reindex_includes_documents(tmp_path):  # BUG-1
     assert docs[0]["source"] == "file" and docs[0]["body"] == "extracted"
 
 
-def test_rebase_conflict_is_aborted_not_committed(tmp_path):  # BUG-3
+def _clones(tmp_path, text):
+    """A bare remote seeded with a.md = text, a second clone ("seed", someone else) and a vault clone ("mine")."""
     remote = tmp_path / "remote.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
-    seed = tmp_path / "seed"
-    subprocess.run(["git", "clone", "-q", str(remote), str(seed)], check=True, capture_output=True)
-    (seed / "a.md").write_text("base\n")
-    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
-    git(seed, "add", "-A"); git(seed, *ident, "commit", "-q", "-m", "base"); git(seed, "push", "-q", "origin", "HEAD:main")
-    mine = tmp_path / "mine"
-    subprocess.run(["git", "clone", "-q", str(remote), str(mine)], check=True, capture_output=True)
-    git(mine, "config", "user.name", "t"); git(mine, "config", "user.email", "t@t")
-    (seed / "a.md").write_text("theirs\n")
-    git(seed, *ident, "commit", "-qam", "theirs"); git(seed, "push", "-q", "origin", "HEAD:main")
+    seed, mine = tmp_path / "seed", tmp_path / "mine"
+    for c in (seed, mine):
+        subprocess.run(["git", "clone", "-q", str(remote), str(c)], check=True, capture_output=True)
+        git(c, "config", "user.name", "t"); git(c, "config", "user.email", "t@t")
+    (seed / "a.md").write_text(text)
+    git(seed, "add", "-A"); git(seed, "commit", "-q", "-m", "base"); git(seed, "push", "-q", "origin", "HEAD:main")
+    git(mine, "pull", "-q")
+    return remote, seed, mine
+
+
+def test_two_appends_to_one_log_keep_both(tmp_path):  # issue #25
+    remote, seed, mine = _clones(tmp_path, "# P\n\n## Log\n- one\n")
+    (seed / "a.md").write_text("# P\n\n## Log\n- one\n- theirs\n")
+    git(seed, "commit", "-qam", "theirs"); git(seed, "push", "-q", "origin", "HEAD:main")
     v = mk(mine)
+    v.write("a.md", "# P\n\n## Log\n- one\n- mine\n", "alice")
+    v.git_sync()
+    assert not v.git_error and not v.git_conflict and not v._rebasing()
+    assert v.read("a.md") == "# P\n\n## Log\n- one\n- theirs\n- mine\n"
+    assert git(remote, "show", "main:a.md") == v.read("a.md")  # our commit reached the remote
+    assert "conflict" not in git(mine, "branch", "-a")
+
+
+def test_real_conflict_parks_local_changes_and_sync_goes_on(tmp_path):  # BUG-3, issue #25
+    remote, seed, mine = _clones(tmp_path, "base\n")
+    (seed / "a.md").write_text("theirs\n")
+    git(seed, "commit", "-qam", "theirs"); git(seed, "push", "-q", "origin", "HEAD:main")
+    sent = []
+    v = mk(mine)
+    v.notify = lambda *m: sent.append(m)
     v.write("a.md", "mine\n", "alice")
     v.git_sync()
-    assert v.git_error and not v._rebasing()
-    assert v.read("a.md") == "mine\n"  # our note, no conflict markers
-    assert git(mine, "status", "--porcelain") == ""
-    v.git_sync()  # and the next sync doesn't commit markers either
-    assert "<<<<<<<" not in git(mine, "log", "-p")
+    assert not v.git_error and not v._rebasing() and git(mine, "status", "--porcelain") == ""
+    assert v.read("a.md") == "theirs\n"  # the vault matches the remote, no conflict markers
+    branch = v.git_conflict.split(":")[0]
+    assert branch.startswith("hjernefnutt/conflict-") and "a.md" in v.git_conflict
+    assert git(mine, "show", f"{branch}:a.md") == "mine\n" == git(remote, "show", f"{branch}:a.md")  # kept, and pushed
+    assert len(sent) == 1 and branch in sent[0][1]
+    v.write("b.md", "next\n", "alice")
+    v.git_sync()  # sync goes on
+    assert not v.git_error and git(remote, "show", "main:b.md") == "next\n"
+    assert "<<<<<<<" not in git(mine, "log", "-p", "--all")
 
 
 def test_crlf_frontmatter():  # BUG-8
@@ -529,3 +555,128 @@ def test_session_cookie_with_odd_characters_is_just_invalid(tmp_path):
 def test_image_ships_what_the_app_reads_at_runtime():  # 0.0.41-0.0.64 images showed version "unknown"
     final = (Path(__file__).parent.parent / "Dockerfile").read_text().rsplit("\nFROM ", 1)[1]
     assert re.search(r"^COPY .*\bpyproject\.toml\b", final, re.M) and re.search(r"^COPY .*\bCHANGELOG\.md\b", final, re.M)
+
+
+def test_git_loop_survives_an_unexpected_error(tmp_path):  # #24
+    v = mk(tmp_path / "v")
+    v.retry_failed = lambda: None
+    real, seen = v.git_sync, []
+
+    def fail_once():
+        seen.append((v.git_error, v.git_fails))
+        if len(seen) == 1:
+            raise OSError("cannot fork")
+        real()
+    v.git_sync = fail_once
+
+    async def run():
+        loop = asyncio.create_task(v.git_loop(0, 0))
+        while len(seen) < 3 and not loop.done():
+            await asyncio.sleep(0.01)
+        loop.cancel()
+    asyncio.run(run())
+    assert seen[1:3] == [("OSError: cannot fork", 1), ("", 0)]
+
+
+def stopped_rebase(tmp_path):
+    """A vault repo left mid-rebase on a conflict in a.md, as a killed process leaves it."""
+    v = mk(tmp_path / "v")
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    v.write("a.md", "base\n", "alice"); v.write("b.md", "base\n", "alice"); v.git_sync()
+    git(v.root, "switch", "-qc", "other")
+    (v.root / "a.md").write_text("theirs\n"); git(v.root, *ident, "commit", "-qam", "theirs")
+    git(v.root, "switch", "-q", "main")
+    v.write("a.md", "mine\n", "alice"); v.git_sync()
+    with pytest.raises(subprocess.CalledProcessError):
+        git(v.root, *ident, "rebase", "other")
+    assert v._rebasing()
+    return v
+
+
+def test_startup_aborts_a_leftover_rebase(tmp_path):  # #24
+    v = stopped_rebase(tmp_path)
+    (v.root / "b.md").write_text("written while blocked\n")
+    (v.root / "new.md").write_text("new while blocked\n")
+    v = mk(v.root)
+    v.git_sync()
+    assert v.git_error == "" and not v._rebasing()
+    assert v.read("a.md") == "mine\n" and v.read("new.md") == "new while blocked\n"
+    # --abort resets hard: what was written meanwhile stays reachable
+    assert git(v.root, "show", "refs/hjernefnutt/aborted-rebase:b.md") == "written while blocked\n"
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_startup_removes_a_stale_index_lock(tmp_path, monkeypatch, running):  # #24
+    monkeypatch.setattr("hjernefnutt.vault._git_running", lambda: running)
+    v = mk(tmp_path / "v")
+    lock = v.root / ".git" / "index.lock"
+    lock.touch()
+    v = mk(v.root)
+    assert lock.exists() == running
+
+
+def _clone(tmp_path):  # a bare remote with one commit and a clone of it, for the #24 tests
+    remote, seed, mine = tmp_path / "remote.git", tmp_path / "seed", tmp_path / "mine"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    subprocess.run(["git", "clone", "-q", str(remote), str(seed)], check=True, capture_output=True)
+    (seed / "a.md").write_text("base\n")
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    git(seed, "add", "-A"); git(seed, *ident, "commit", "-q", "-m", "base"); git(seed, "push", "-q", "origin", "HEAD:main")
+    subprocess.run(["git", "clone", "-q", str(remote), str(mine)], check=True, capture_output=True)
+    git(mine, "config", "user.name", "t"); git(mine, "config", "user.email", "t@t")
+    return seed, mine, ident
+
+
+def test_any_sync_error_counts_as_a_failed_round(tmp_path, monkeypatch):  # #24
+    _, mine, _ = _clone(tmp_path)
+    v = mk(mine)
+    real = v._git
+    def broken(*a, **k):
+        if a and a[0] == "fetch":
+            raise OSError(12, "Cannot allocate memory")
+        return real(*a, **k)
+    monkeypatch.setattr(v, "_git", broken)
+    v.git_sync()
+    assert v.git_error.startswith("OSError") and v.git_fails == 1
+    monkeypatch.setattr(v, "_git", real)
+    v.git_sync()
+    assert v.git_error == "" and v.git_fails == 0
+
+
+def test_list_recent_after_fresh_clone_and_uncommitted_first(tmp_path):
+    import asyncio
+    from hjernefnutt import mcp_server
+
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    seed = tmp_path / "seed"
+    subprocess.run(["git", "clone", "-q", str(remote), str(seed)], check=True, capture_output=True)
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    for name, when in [("oldest.md", "2024-01-01T12:00:00Z"), ("middle.md", "2025-06-01T12:00:00Z"), ("newest.md", "2026-01-01T12:00:00Z")]:
+        (seed / name).write_text(f"# {name}\n")
+        git(seed, "add", "-A")
+        git(seed, *ident, "commit", "-q", "-m", name, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)
+    git(seed, "push", "-q", "origin", "HEAD:main")
+
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", str(remote), str(clone)], check=True, capture_output=True)
+    # Give every cloned file the same checkout mtime, or reverse them: commit dates must still win
+    os.utime(clone / "newest.md", (1_700_000_000, 1_700_000_000))
+    os.utime(clone / "middle.md", (1_700_000_100, 1_700_000_100))
+    os.utime(clone / "oldest.md", (1_700_000_200, 1_700_000_200))
+
+    v = mk(clone)
+    got = v.recent(10)
+    assert [x["path"] for x in got] == ["newest.md", "middle.md", "oldest.md"]
+    assert got[0]["mtime"] > got[1]["mtime"] > got[2]["mtime"]
+    m = mcp_server.build(v)
+    mcp_res = asyncio.run(m.call_tool("list_recent", {"n": 10})).structured_content["result"]
+    assert [x["path"] for x in mcp_res] == ["newest.md", "middle.md", "oldest.md"]
+
+    # Uncommitted changes (modified tracked file and new untracked nested file) come first
+    (clone / "oldest.md").write_text("edited\n")
+    (clone / "sub").mkdir()
+    (clone / "sub" / "draft.md").write_text("draft\n")
+    os.utime(clone / "sub" / "draft.md", (1_700_000_000, 1_700_000_000))
+    os.utime(clone / "oldest.md", (1_700_000_050, 1_700_000_050))
+    assert [x["path"] for x in v.recent(10)] == ["oldest.md", "sub/draft.md", "newest.md", "middle.md"]

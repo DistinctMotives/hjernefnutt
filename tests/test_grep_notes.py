@@ -113,6 +113,13 @@ def test_grep_bad_regex_length_limit_and_timeout(tmp_path, monkeypatch):
     assert time.monotonic() - t0 < 3.0
 
 
+def test_grep_timeout_counts_matching_not_worker_startup(tmp_path, monkeypatch):
+    v, _ = _setup(tmp_path)
+    v.write("r.md", "# R\nDeployed v0.0.66 today\n", "owner")
+    monkeypatch.setattr(vault, "GREP_TIMEOUT", 0.05)  # shorter than starting a fresh interpreter takes
+    assert [h["line"] for h in v.grep(r"v0\.0\.\d+", regex=True)] == [2]
+
+
 def test_grep_line_separator_matches_outline_numbering(tmp_path):
     v, res = _setup(tmp_path)
     v.write("sep.md", "before\u2028same line\n# Section\nhit line\n", "owner")

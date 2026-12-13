@@ -148,6 +148,9 @@ def folders(*ds: str) -> tuple[str, ...]:
 ARCHIVE = _folder("ARCHIVE_DIR", "archive")  # retired notes: left out of health checks, suggestions and the digest
 CHANNELS = _folder("CHANNELS_DIR", "channels")  # append-only conversation notes
 TEMPLATES = _folder("TEMPLATES_DIR", "templates")  # not indexed
+# The journal button's template, by name inside TEMPLATES (e.g. JOURNAL_TEMPLATE=journal.md); "" = none, the button makes a bare note
+_jt = os.environ.get("JOURNAL_TEMPLATE", "").strip()
+JOURNAL_TEMPLATE = _plain("JOURNAL_TEMPLATE", _jt) if _jt else ""
 ATTACHMENTS = _folder("ATTACHMENTS_DIR", "attachments")  # pasted and clipped images
 PROJECTS = _folder("PROJECTS_DIR", "projects")  # notes that should carry status:
 GUIDE = os.environ.get("AGENT_GUIDE", "").strip() or "AGENT.md"  # the vault's instructions for agents
@@ -218,16 +221,25 @@ def _frontmatter(text: str) -> tuple[dict, str]:
     return {}, text
 
 
-LOG_HEADINGS = {"log", "changelog", "history"}  # dated entries, often quoting what they're about: ranked lower
+# dated entries, often quoting what they're about: ranked lower
+LOG_HEADINGS = {"log", "changelog", "history", "logg", "endringslogg", "historikk"} | {
+    h.strip().lower() for h in os.environ.get("LOG_HEADINGS", "").split(",") if h.strip()}
+PROPERTIES = ("status", "type", "generated")  # frontmatter keys where= filters inside Meilisearch
+
+
+def _values(v) -> list[str]:
+    """A frontmatter or filter value as the texts it is compared by."""
+    return [str(x).strip().lower() for x in (v if isinstance(v, list) else [v])]
 
 
 def chunk(path: str, text: str, source: str = "note") -> list[dict]:
     """Split Markdown into one search document per #/## section (ignoring code fences).
-    kind: "log" for Log/Changelog/History sections, else "body"."""
+    kind: "log" for sections headed by one of LOG_HEADINGS, else "body"."""
     fm, body = _frontmatter(text)
     title = str(fm.get("title") or Path(path).stem)
     tags = fm.get("tags") or []
     tags = [str(t) for t in tags] if isinstance(tags, list) else [str(tags)]
+    props = {k: _values(fm[k]) for k in PROPERTIES if fm.get(k) is not None}
     sections, heading, buf, fence = [], "", [], False
     for line in body.splitlines():
         if line.lstrip().startswith("```"):
@@ -250,6 +262,7 @@ def chunk(path: str, text: str, source: str = "note") -> list[dict]:
                 "path": path, "title": title, "heading": heading,
                 "body": text_[i : i + MAX_CHUNK], "tags": tags, "source": source,
                 "kind": "log" if heading.lower() in LOG_HEADINGS else "body",
+                "aliases": _aliases(fm), "props": True, **props,  # props: this chunk carries the filterable fields
             })
     return docs
 
@@ -349,13 +362,14 @@ def edited(text: str, old: str, new: str) -> str:
     return text.replace(old, new, 1)
 
 
-ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+ENTRY_DATE = re.compile(r"^\s*(?:[-*+]|\d+[.)])?\s*\**\s*(\d{4}-\d{2}-\d{2})")  # a date starting a line or list item
 
 
 def appended_under(text: str, heading: str, add: str, position: str = "end") -> str:
     """text with `add` in the section under `heading` (the heading is added at the end if missing); without a heading,
     in the whole note below its frontmatter and H1. position: "end", "start" (right below the heading) or "auto"
-    (the newer side: start when the section's first ISO date is later than its last, as in a newest-first log)."""
+    (the newer side: start when the section's first ISO date that starts a line or list item is later than its last,
+    as in a newest-first log; fewer than two such dates: end)."""
     add = add.strip("\n")
     lines = text.split("\n")
     if heading:
@@ -372,7 +386,7 @@ def appended_under(text: str, heading: str, add: str, position: str = "end") -> 
         if first < end and (m := HEADING.match(lines[first].rstrip("\r"))) and len(m.group(1)) == 1:
             top = first + 1
     if position == "auto":
-        dates = ISO_DATE.findall("\n".join(lines[top:end]))
+        dates = [m.group(1) for line in lines[top:end] if (m := ENTRY_DATE.match(line))]  # dates inside an entry's text don't count
         position = "start" if len(dates) > 1 and dates[0] > dates[-1] else "end"
     at = top
     while at < end and not lines[at].strip():  # below the blank line that follows the heading
@@ -399,22 +413,31 @@ def _without_new_note_header(text: str) -> str:
     return "\n".join(rest[first + 1:]).strip("\n") + "\n"
 
 
+PLACEHOLDER = re.compile(r"\{\{(date|time|title)\}\}")
+
+
+def fill_template(text: str, title: str, now: datetime | None = None) -> str:
+    """Fill a template's {{date}}, {{time}} and {{title}} (local time). Templater's <% … %> and any other text stay
+    as they are — the vault is shared with Obsidian, where Templater fills those in."""
+    now = now or datetime.now().astimezone()
+    return PLACEHOLDER.sub(lambda m: {"date": now.strftime("%Y-%m-%d"), "time": now.strftime("%H:%M"), "title": title}[m.group(1)], text)
+
+
 def _fm_match(actual, wanted) -> bool:
     """A frontmatter value matches a filter value: equal as text (case-insensitive), or contained in a list.
     None as the filter value means the key is missing."""
     if wanted is None:
         return actual is None
-    norm = lambda x: str(x).strip().lower()  # noqa: E731
-    want = [norm(w) for w in wanted] if isinstance(wanted, list) else [norm(wanted)]
-    have = [norm(a) for a in actual] if isinstance(actual, list) else [] if actual is None else [norm(actual)]
-    return any(w in have for w in want)
+    have = [] if actual is None else _values(actual)
+    return any(w in have for w in _values(wanted))
 
 
 def _tags(fm: dict) -> list[str]:
     t = fm.get("tags") or []
     return [str(x) for x in t] if isinstance(t, list) else [str(t)]
 
-GREP_TIMEOUT = 2.0  # seconds per regex grep call so catastrophic backtracking can't hang the server
+GREP_TIMEOUT = 2.0  # seconds of matching per regex grep call, so catastrophic backtracking can't hang the server
+GREP_STARTUP = 30.0  # seconds for the worker to start (a fresh interpreter: slow on a small NAS under load); not matching time
 
 
 def _grep_files(files: list[tuple[str, str]], match, context: int, files_only: bool,
@@ -470,12 +493,33 @@ def _grep_regex_worker(files: list[tuple[str, str]], pattern: str, flags: int,
                        context: int, files_only: bool, max_per_note: int, limit: int, conn):
     try:
         rx = re.compile(pattern, flags)
+        conn.send(("ready", None))  # the parent's GREP_TIMEOUT starts now: interpreter start-up doesn't count
         conn.send(("ok", _grep_files(files, rx.search, context, files_only, max_per_note, limit)))
     except Exception as e:
         conn.send(("err", str(e)))
     finally:
         conn.close()
 
+
+def _aliases(fm: dict) -> list[str]:
+    a = fm.get("aliases") or []
+    return [str(x) for x in a] if isinstance(a, list) else [str(a)]
+
+
+def _git_running() -> bool:
+    # shortcut: sees only this PID namespace; a git process in another container sharing the vault goes unnoticed
+    if not os.path.isdir("/proc"):
+        return True  # can't tell: leave the lock
+    for comm in glob.glob("/proc/[0-9]*/comm"):
+        try:
+            if Path(comm).read_text().strip() == "git":
+                return True
+        except OSError:  # the process ended meanwhile
+            pass
+    return False
+
+# a conflict with diff3 markers: the remote's lines, the common base, ours (see Vault._keep_both)
+CONFLICT = re.compile(r"^<{7}[^\n]*\n(.*?)^\|{7}[^\n]*\n(.*?)^={7}\n(.*?)^>{7}[^\n]*(?:\n|\Z)", re.M | re.S)
 
 class Vault:
     def __init__(self, name: str, root: str | Path, meili: Client, files_dir: str | Path,
@@ -493,10 +537,12 @@ class Vault:
         self.hashes: dict[str, str] = {}
         self.authors: dict[str, set[str]] = {}  # path -> actors since last commit
         self.git_error = ""
+        self.git_conflict = ""  # the last conflict parked on a side branch: "<branch>: <files>" (see _park)
         self.git_fails = 0  # sync rounds failed in a row
         self.last_sync = ""  # UTC ISO time of the last successful sync
         self.synced_at = float("-inf")  # monotonic time of the same (monotonic counts from boot: 0.0 could be recent): sync_round pushes again once push_interval has passed
         self.notify = None  # (title, text) -> None: the owner's NOTIFY_URL, set by the app
+        self.on_commit = None  # (commit, {path: actors}) -> None: queues the agent-write notification, set by the app
         self.stopping = threading.Event()  # set on shutdown
         self.embedder = embedder  # None: keyword search only
         self.semantic = embedder is not None
@@ -507,6 +553,30 @@ class Vault:
         if not (self.root / ".git").exists():  # a plain folder becomes a local-only repo: history, Changes and undo work
             self._init_git()
         subprocess.run(["git", "-C", str(self.root), "config", "core.symlinks", "false"], capture_output=True)  # no links out
+        self._recover()
+
+    def _recover(self):
+        """At startup, clear what a killed process left behind and would block every sync."""
+        git = self.root / ".git"
+        snapshot = git / "hjernefnutt-index"
+        try:
+            if (git / "index.lock").exists() and not _git_running():
+                (git / "index.lock").unlink()
+                log.warning("%s: removed a stale .git/index.lock", self.name)
+            if self._rebasing():
+                # --abort resets hard: first keep what was written since the rebase stopped reachable in a ref
+                env = {**os.environ, "GIT_INDEX_FILE": str(snapshot)}
+                self._git("add", "-A", env=env)
+                tree = self._git("write-tree", env=env).strip()
+                commit = self._git("commit-tree", tree, "-p", "HEAD", "-m", "before aborting a leftover rebase").strip()
+                self._git("update-ref", "--create-reflog", "refs/hjernefnutt/aborted-rebase", commit)
+                self._git("rebase", "--abort")
+                log.warning("%s: aborted a leftover rebase; the files as they were are in refs/hjernefnutt/aborted-rebase",
+                            self.name)
+        except (OSError, subprocess.SubprocessError) as e:  # git_sync reports what is still blocked
+            log.warning("%s: startup recovery failed: %s", self.name, getattr(e, "stderr", None) or e)
+        finally:
+            snapshot.unlink(missing_ok=True)
 
     def _init_git(self):
         self.root.mkdir(parents=True, exist_ok=True)
@@ -551,6 +621,25 @@ class Vault:
             if not any(x.startswith(".") for x in parts) and not self.skipped("/".join(parts)) and self.inside(p):
                 yield p
 
+    def templates(self) -> list[dict]:
+        """The notes in the templates folder (path and title), for the New note dialog and the share target.
+        Empty when the vault has no templates folder."""
+        out = []
+        for p in sorted((self.root / TEMPLATES).rglob("*.md")) if (self.root / TEMPLATES).is_dir() else []:
+            parts = p.relative_to(self.root).parts
+            if not any(x.startswith(".") for x in parts) and self.inside(p):
+                out.append({"path": self.rel(p), "title": p.stem})
+        return out
+
+    def template(self, rel: str) -> str:
+        """A client-given template path, validated to a note inside the templates folder: no traversal out of it."""
+        r = self.canon(rel)  # resolves ../, absolute paths, non-.md and dotted parts away
+        if not r.startswith(TEMPLATES):
+            raise PathError(f"{rel!r} is not in the templates folder ({TEMPLATES})")
+        if not self.inside(self.safe_path(r)) or not self.safe_path(r).is_file():
+            raise FileNotFoundError(rel)
+        return r
+
     # ---------- index ----------
     def setup(self):
         """Enqueue index settings. Doesn't wait: an embedder change re-embeds everything (minutes)."""
@@ -571,8 +660,8 @@ class Vault:
                 old = None
         # Send only what differs: every settings update makes Meilisearch reload the embedder and run the indexer,
         # which on each start can exhaust a small node's memory
-        want = {"filterableAttributes": ["path", "source", "tags", "id", "kind"],  # id: _replace keeps a note's current chunks
-                "searchableAttributes": ["title", "heading", "body", "tags", "path"]}
+        want = {"filterableAttributes": ["path", "source", "tags", "id", "kind", "props", *PROPERTIES],  # id: _replace keeps a note's current chunks
+                "searchableAttributes": ["title", "aliases", "heading", "body", "tags", "path"]}
         changed = {k: v for k, v in want.items() if current.get(k) != v}
         if not _same_embedder(old, self.embedder):
             changed["embedders"] = {"default": self.embedder}  # None removes it
@@ -665,10 +754,11 @@ class Vault:
                 f += " AND id NOT IN [" + ", ".join(f'"{x}"' for x in ids) + "]"
             self.last_task = self.index.delete_documents(filter=f).task_uid
 
-    CHUNK_FORMAT = "2\n"  # change when chunk() adds or changes fields: every note is indexed again once
+    CHUNK_FORMAT = "3\n"  # change when chunk() adds or changes fields: every note is indexed again once
 
     def _chunks(self, path: str, text: str, source: str) -> list[dict] | None:
-        h = hashlib.sha1((self.CHUNK_FORMAT + text).encode()).hexdigest()
+        key = self.CHUNK_FORMAT + ",".join(sorted(LOG_HEADINGS)) + "\n"  # a changed LOG_HEADINGS changes kind
+        h = hashlib.sha1((key + text).encode()).hexdigest()
         if self.hashes.get(path) == h:
             return None
         self.hashes[path] = h
@@ -820,10 +910,17 @@ class Vault:
                     log.exception("%s: reindex after watcher restart failed", self.name)
 
     def _query(self, q: str, semantic_ratio: float, body: bool = False, per_note: bool = False, folder: str = "",
-               tag: str = "") -> dict:
+               tag: str = "", where: dict | None = None, every_word: bool = False) -> dict:
         filters = ([f'path STARTS WITH "{_q(folder.strip("/") + "/")}"'] if folder.strip("/") else []) + (
             [f'tags = "{_q(tag.strip().lstrip("#"))}"'] if tag.strip() else [])
+        if where:  # narrows the candidates; the caller still checks each note with _fm_match
+            filters.append('source = "note"')
+            for k, v in where.items():
+                if k in PROPERTIES and (v is None or all(_values(v))):  # Meilisearch can't match ""
+                    f = f"{k} NOT EXISTS" if v is None else f"{k} IN [" + ", ".join(f'"{_q(x)}"' for x in _values(v)) + "]"
+                    filters.append(f"({f} OR props NOT EXISTS)")  # not reindexed since the upgrade: left to _fm_match
         params = {**({"distinct": "path"} if per_note else {}),
+            **({"matchingStrategy": "all"} if every_word else {}),
             **({"filter": " AND ".join(filters)} if filters else {}),
             "indexUid": self.name, "q": q, "showRankingScore": True,
             "attributesToRetrieve": ["path", "title", "heading", "source", "tags", "kind"] + (["body"] if body else []),
@@ -951,9 +1048,10 @@ class Vault:
             self.write(rel, new, author)
             return self.revision(new)
 
-    def list_notes(self, folder: str = "", where: dict | None = None, tag: str = "", limit: int = 200) -> dict:
+    def list_notes(self, folder: str = "", where: dict | None = None, tag: str = "", limit: int = 200,
+                   offset: int = 0) -> dict:
         """Notes by folder, tag and frontmatter values (e.g. where={"status": "active"}), read from the files."""
-        folder, tag = folder.strip().strip("/"), tag.strip().lstrip("#").lower()
+        folder, tag, offset = folder.strip().strip("/"), tag.strip().lstrip("#").lower(), max(0, offset)
         out = []
         for p in self.notes():
             rel = self.rel(p)
@@ -968,7 +1066,11 @@ class Vault:
                         **{k: str(fm[k]) for k in ("type", "status", "area", "created", "updated") if fm.get(k) is not None},
                         "mtime": int(p.stat().st_mtime)})
         out.sort(key=lambda x: x["path"])
-        return {"total": len(out), "notes": out[:limit]}
+        page = out[offset:offset + max(0, limit)]
+        res = {"total": len(out), "notes": page}
+        if offset + len(page) < len(out):
+            res["next_offset"] = offset + len(page)
+        return res
 
     def grep(self, text: str, folder: str = "", limit: int = 50, regex: bool = False, context: int = 0,
              files_only: bool = False, max_per_note: int = 0, case_sensitive: bool = False) -> list[dict]:
@@ -1000,10 +1102,15 @@ class Vault:
         proc.start()
         child_conn.close()
         try:
-            if not parent_conn.poll(GREP_TIMEOUT):
+            if not parent_conn.poll(GREP_STARTUP):
                 proc.kill()
-                raise PathError("regex search timed out: simplify the pattern or use regex=False")
+                raise PathError("regex search could not start; try again or use regex=False")
             status, payload = parent_conn.recv()
+            if status == "ready":
+                if not parent_conn.poll(GREP_TIMEOUT):
+                    proc.kill()
+                    raise PathError("regex search timed out: simplify the pattern or use regex=False")
+                status, payload = parent_conn.recv()
             if status == "err":
                 raise PathError(payload)
             return payload
@@ -1176,9 +1283,31 @@ class Vault:
             d.rmdir()
             d = d.parent
 
+    def _uncommitted(self) -> set[str]:
+        if not (self.root / ".git").exists():
+            return set()
+        try:
+            parts = self._git("status", "--porcelain", "-z", "-uall").split("\x00")
+        except subprocess.CalledProcessError:
+            return set()
+        dirty, i = set(), 0
+        while i < len(parts) and parts[i]:
+            dirty.add(parts[i][3:])
+            i += 2 if parts[i][0] in "RC" else 1
+        return dirty
+
     def recent(self, n: int = 20) -> list[dict]:
-        ps = sorted(self.notes(), key=lambda p: p.stat().st_mtime, reverse=True)[:n]
-        return [{"side": self.side, "path": self.rel(p), "mtime": int(p.stat().st_mtime)} for p in ps]
+        dates, dirty = self.last_commit_dates(), self._uncommitted()
+        rank = {path: -i for i, path in enumerate(dates)}
+        items = []
+        for p in self.notes():
+            rel = self.rel(p)
+            uncommitted = rel in dirty
+            ts = p.stat().st_mtime if uncommitted or rel not in dates else datetime.fromisoformat(dates[rel]).timestamp()
+            items.append(((uncommitted, ts, 0 if uncommitted else rank.get(rel, -len(dates))),
+                          {"side": self.side, "path": rel, "mtime": int(ts)}))
+        items.sort(key=lambda x: x[0], reverse=True)
+        return [item for _, item in items[:max(0, n)]]
 
     # ---------- links, tags, related ----------
     # ponytail: links and tags are computed by scanning every note per request (fine for a few thousand notes)
@@ -1376,9 +1505,8 @@ class Vault:
         """What a note is called in prose: its name with spaces, frontmatter title/aliases, and its # heading."""
         fm, body = _frontmatter(text)
         terms = [Path(rel).stem.replace("-", " ").replace("_", " ")]
-        al = fm.get("aliases") or []
         terms += [str(fm["title"])] if fm.get("title") else []
-        terms += [str(a) for a in (al if isinstance(al, list) else [al])]
+        terms += _aliases(fm)
         if h := re.search(r"^# (.+)$", body, re.M):
             terms.append(h.group(1).strip())
         return sorted({t for t in terms if len(t) >= 4}, key=len, reverse=True)
@@ -1506,10 +1634,10 @@ class Vault:
         self.unindex(f"files/{p.name}")
 
     # ---------- git: sync, history, changes, undo ----------
-    def _git(self, *a: str) -> str:
+    def _git(self, *a: str, env: dict | None = None) -> str:
         # quotePath off: git prints "bøker.md" as is, not quoted with octal escapes
         return subprocess.run(["git", "-C", str(self.root), "-c", "core.quotePath=false", *a], check=True,
-                              capture_output=True, text=True, timeout=120).stdout
+                              capture_output=True, text=True, timeout=120, env=env).stdout
 
     def _log(self, *a: str) -> list[dict]:
         """Commits as {commit, date, author, subject, actors{path: [actor, ...]}, files[(status, path)]}."""
@@ -1678,8 +1806,12 @@ class Vault:
             trailers = "\n".join(f"Changed-by: {path}\t{a}"
                                   for path, actors in sorted(self.authors.items()) for a in sorted(actors))
             self._git("commit", "-q", "-m", f"hjernefnutt: {time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n\n{trailers}")
+            authors = dict(self.authors)
             self.authors.clear()
-            return self._git("rev-parse", "HEAD").strip()
+            commit = self._git("rev-parse", "HEAD").strip()
+            if self.on_commit:
+                self.on_commit(commit, authors)
+            return commit
         return ""
 
     def commit_now(self) -> str:
@@ -1699,6 +1831,14 @@ class Vault:
     def _rebasing(self) -> bool:
         return any((self.root / ".git" / d).exists() for d in ("rebase-merge", "rebase-apply"))
 
+    def has_remote(self) -> bool:
+        if not (self.root / ".git").exists():
+            return False
+        try:
+            return bool(self._git("remote").strip())
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            return False
+
     def git_sync(self):
         if not (self.root / ".git").exists():
             return
@@ -1713,13 +1853,12 @@ class Vault:
                     self._git("fetch", "-q")
                     with self.lock:  # rewrites the working tree: no note writes meanwhile
                         self._commit_all()  # what was written during the fetch: the rebase starts from a clean tree
+                        parked = self._rebase()  # files the rebase changes reach the index through the watcher
+                    if parked:
                         try:
-                            self._git("rebase", "-q", "--autostash")  # onto the branch's upstream, like pull --rebase
-                        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                            # a conflict: go back to exactly what was there (our commits and files) and say so in the UI
-                            if self._rebasing():
-                                subprocess.run(["git", "-C", str(self.root), "rebase", "--abort"], capture_output=True, timeout=120)
-                            raise
+                            self._git("push", "-q", *parked)
+                        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:  # the local branch keeps them
+                            log.warning("%s: pushing %s failed: %s", self.name, parked[1], e)
                     self._git("push", "-q")
                 self.git_error = ""
                 self.last_sync = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -1729,7 +1868,75 @@ class Vault:
                 log.error("%s: git sync failed: %s", self.name, self.git_error)
             except subprocess.TimeoutExpired:
                 self.git_error = "git timed out"
+            except Exception as e:  # e.g. OSError when fork fails: still a failed round, so whoami and the notification see it
+                self.git_error = f"{type(e).__name__}: {e}"[-500:]
+                log.exception("%s: git sync failed", self.name)
             self._count_sync()
+
+    def _rebase(self) -> tuple[str, str] | None:
+        """Rebase onto the upstream, like pull --rebase. Where both sides only added lines at the same spot (two agents
+        appending to one log), keep both, the remote's first. Any other conflict parks our commits on a side branch and
+        takes the remote's version (_park), so sync never stops and nothing is lost. Returns (remote, branch) to push
+        when it parked. The caller holds self.lock."""
+        try:
+            self._git("rebase", "-q", "--autostash")
+            return None
+        except subprocess.TimeoutExpired:
+            self._abort_rebase()
+            raise
+        except subprocess.CalledProcessError:
+            if not self._rebasing():  # not a conflict (no upstream, …): report it as before
+                raise
+        while True:  # one round per commit that conflicts
+            files = [f for f in self._git("diff", "--name-only", "--diff-filter=U").split("\n") if f]
+            if not files or not all(self._keep_both(f) for f in files):
+                return self._park(files)
+            self._git("add", "--", *files)
+            try:
+                self._git("-c", "core.editor=true", "rebase", "--continue")
+                return None
+            except subprocess.CalledProcessError:
+                if not self._rebasing():
+                    raise
+
+    def _keep_both(self, rel: str) -> bool:
+        """Resolve a conflicted note if every conflict is two additions at the same spot (an empty common base); False
+        (file untouched) otherwise."""
+        if not rel.endswith(".md"):
+            return False
+        try:
+            self._git("checkout", "--conflict=diff3", "--", rel)  # the markers again, now with the common base
+        except subprocess.CalledProcessError:  # deleted on one side
+            return False
+        p = self.root / rel
+        hunks = CONFLICT.findall(text := p.read_text())
+        if not hunks or any(base for _, base, _ in hunks):
+            return False
+        # in a rebase the first side is the remote (what we replay onto), the second our commit
+        merged = CONFLICT.sub(lambda m: m.group(1) + m.group(3), text)
+        if re.search(r"^(<{7}|\|{7}|>{7})( |$)", merged, re.M):  # a marker the pattern didn't pair up
+            return False
+        p.write_text(merged)
+        return True
+
+    def _park(self, files: list[str]) -> tuple[str, str]:
+        """Give up on the rebase: keep our commits on hjernefnutt/conflict-<UTC time>, match the remote, tell the owner."""
+        self._abort_rebase()
+        remote = self._git("config", f"branch.{self._git('rev-parse', '--abbrev-ref', 'HEAD').strip()}.remote").strip()
+        branch = "hjernefnutt/conflict-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        self._git("branch", branch)
+        self._git("reset", "-q", "--hard", "@{u}")
+        self.git_conflict = f"{branch}: {', '.join(files) or 'unknown files'}"
+        log.warning("%s: sync conflict; local commits kept on %s", self.name, self.git_conflict)
+        if self.notify:
+            self.notify(f"hjernefnutt: {self.side} vault sync conflict",
+                        f"These notes changed both here and on the remote: {', '.join(files)}. The vault now matches "
+                        f"the remote; the local changes are on branch {branch}. Merge them back by hand.")
+        return remote, branch
+
+    def _abort_rebase(self):
+        if self._rebasing():
+            subprocess.run(["git", "-C", str(self.root), "rebase", "--abort"], capture_output=True, timeout=120)
 
     def _count_sync(self):
         """Tell the owner once when sync has failed 3 rounds in a row (one failure is often a network blip), and once
@@ -1755,7 +1962,12 @@ class Vault:
 
     async def git_loop(self, interval: int = 60, push_interval: int = 0):
         while True:
-            await asyncio.to_thread(self.sync_round, push_interval)
+            try:
+                await asyncio.to_thread(self.sync_round, push_interval)
+            except Exception as e:  # what git_sync doesn't catch (e.g. OSError from fork) must not end the loop
+                log.exception("%s: git sync round failed", self.name)
+                self.git_error = f"{type(e).__name__}: {e}"[-500:]
+                self._count_sync()
             try:
                 await asyncio.to_thread(self.retry_failed)
             except Exception:  # Meilisearch unreachable: try again next round
@@ -1768,17 +1980,23 @@ RRF_K = 10  # blend: on 22 real questions, reranker alone 18/22 top-1 but 3 regr
 
 
 def search_all(vaults: list["Vault"], q: str, limit: int = 10, semantic_ratio: float = 0.5, rerank=None,
-               per_note: bool = False, folder: str = "", tag: str = "") -> list[dict]:
+               per_note: bool = False, folder: str = "", tag: str = "", where: dict | None = None,
+               every_word: bool = False) -> list[dict]:
     """Federated search: hits from several vaults ranked together by Meilisearch. With `rerank(q, texts) -> scores | None`
     a larger pool is fetched and the reranker's order is blended with Meilisearch's (reciprocal rank fusion).
     per_note: only the best chunk of each note, so one long note can't fill every slot (chat, 22 test questions:
-    8 different notes per answer instead of 4.8, same hit rate). folder: only notes under that folder."""
+    8 different notes per answer instead of 4.8, same hit rate). folder: only notes under that folder.
+    where: notes only, narrowed on PROPERTIES (the other keys are the caller's to check). every_word: no partial matches."""
     by_name = {v.name: v for v in vaults}
     n = max(limit, RERANK_POOL) if rerank else limit
-    try:
-        res = vaults[0].meili.multi_search([v._query(q, semantic_ratio, bool(rerank), per_note, folder, tag) for v in vaults], federation={"limit": n})
-    except MeilisearchApiError:  # e.g. embedder still being configured: keyword-only
-        res = vaults[0].meili.multi_search([v._query(q, 0, bool(rerank), per_note, folder, tag) for v in vaults], federation={"limit": n})
+    for ratio, w in ((semantic_ratio, where), (0, where), (0, None)):
+        try:
+            res = vaults[0].meili.multi_search([v._query(q, ratio, bool(rerank), per_note, folder, tag, w, every_word)
+                                                for v in vaults], federation={"limit": n})
+            break
+        except MeilisearchApiError:  # embedder or filterable attributes still being set up: keyword-only, then unfiltered
+            if not ratio and not w:
+                raise
     hits = res["hits"]
     for h in hits:
         if h.get("kind") == "log":
