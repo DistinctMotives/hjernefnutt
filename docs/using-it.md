@@ -59,7 +59,9 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
 - Search covers notes and documents in both vaults and combines keyword and semantic matches, so a search can find a
   note in other words than the ones you typed.
 - "Ask your brain" on the start page, and the Chat page, answer from your notes on a local model.
-- Graph view of how notes link, and Table view of a folder, with its notes' properties as columns.
+- Graph view of how notes link, and Table view of a folder, with its notes' properties as columns. Each top folder has
+  its own colour, named in the key under the counts; right-click a note to zoom in on it, and the background to zoom out. "Whole vault" leaves out journal
+  notes and weekly digests, which link to whatever was touched that day; "This note" still shows them.
 - Tags from the notes' frontmatter are listed in the sidebar; click one to find its notes.
 - A folder's page has "Ask about this folder", which asks the chat about just that folder.
 
@@ -93,8 +95,9 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
   agent show its name in its colour; chips filter by who a task is for (yours, or one agent's), and Assign hands one of
   your tasks in the mcp vault to an agent by writing `@name` into it.
 - **Brain health:** hidden characters; broken links; orphans; projects without a status; stale, thin and duplicate
-  notes; notes not verified recently; notes agents read often but never update. With a local model, a scan also finds
-  notes that could be combined and notes that disagree, and Fix it rewrites the wrong one after you choose.
+  notes; notes not verified recently; notes agents read often but never update. A link from a journal day or weekly
+  digest doesn't keep a note off the orphan list. With a chat model, a scan also finds notes that could be combined and
+  notes that disagree (kept until the next scan, across restarts), and Fix it rewrites the wrong one after you choose.
 - **Weekly digest:** a note summing up the week's changes, written by itself or when you ask.
 
 ### On your phone

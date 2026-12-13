@@ -173,6 +173,10 @@ the access log is on by default.
 
 ## Updating and backups
 
+**Images:** `:latest` bundles Meilisearch. `:latest-slim` (about 200 MB instead of 560) leaves it out, for when
+`MEILI_URL` points at a Meilisearch you run. Both are built for amd64 and arm64. `/healthz` (the app answers) and
+`/readyz` (search and git sync are running) need no login, for health checks and probes.
+
 **Updating:** `docker compose pull && docker compose up -d`. On Unraid and similar, use the normal container update. The
 search index is kept across updates (and upgraded in place when Meilisearch changes), so a restart takes seconds.
 Releases and their notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
