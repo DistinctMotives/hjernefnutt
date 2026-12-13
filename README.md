@@ -204,6 +204,11 @@ Back up the vault folders (especially a local-only private vault) and `FILES_DIR
 
 ## Development
 
+The image is [Wolfi](https://wolfi.dev), built with [apko](https://github.com/chainguard-dev/apko) from
+[`apko.yaml`](apko.yaml) (Python, git, ssh; no package manager), with the app and Meilisearch added by the
+`Dockerfile`. CI publishes that base as `ghcr.io/distinctmotives/hjernefnutt-base`; the comment at the top of the
+`Dockerfile` shows how to build it yourself.
+
 ```sh
 uv run python dev/seed.py             # a made-up brain (both vaults) in ~/.local/share/hjernefnutt-dev
 uv run playwright install chromium-headless-shell   # once: tests/test_pages.py opens every view in a browser

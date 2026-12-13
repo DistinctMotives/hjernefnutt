@@ -1,14 +1,21 @@
+# The runtime base is Wolfi, built with apko from apko.yaml; CI passes the one it just published. To build it yourself:
+#   apko build apko.yaml hjernefnutt-base base.tar --arch host && docker load < base.tar
+#   docker build --build-arg BASE_IMAGE=hjernefnutt-base:latest-amd64 .        (or -arm64)
+ARG BASE_IMAGE=ghcr.io/distinctmotives/hjernefnutt-base:latest
+
 # Build stage: uv installs the dependencies into /app/.venv. Only that venv is copied into the final image, so uv itself
-# (44 MB) isn't shipped. Both stages use the same Python image, so the venv runs on the Python it was built with.
-FROM python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 AS build
+# (44 MB) isn't shipped. Both stages use the same base image, so the venv runs on the Python it was built with.
+FROM ${BASE_IMAGE} AS build
 COPY --from=ghcr.io/astral-sh/uv:python3.14-trixie-slim@sha256:5a81133c178ad30d16e45cf046d3ae4f28ca050d2858cdee8dd2a7b4cc83024e /usr/local/bin/uv /usr/local/bin/uv
+USER 0
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN UV_PYTHON_DOWNLOADS=never uv sync --frozen --no-dev --no-install-project --python /usr/local/bin/python3
+RUN UV_PYTHON_DOWNLOADS=never uv sync --frozen --no-dev --no-install-project --python /usr/bin/python3.14
 
 # Bundled Meilisearch (used when MEILI_URL is unset): the official glibc build, pinned and checksum-verified.
-# Its own stage: CI rebuilds the runtime stage every time, but this one stays cached. Copied to / (not into an existing
-# directory, whose mtime would change), its layer keeps the same digest, so users don't pull 359 MB again each update.
+# Its own stage on a pinned image: the runtime stage rebuilds whenever a Wolfi package changes, but this one stays
+# cached. Copied to / (not into an existing directory, whose mtime would change), its layer keeps the same digest, so
+# users don't pull 359 MB again on each update.
 FROM python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 AS meili
 ARG TARGETARCH
 ARG MEILI_VERSION=v1.60.1
@@ -20,17 +27,10 @@ RUN set -e; case "$TARGETARCH" in \
       "https://github.com/meilisearch/meilisearch/releases/download/$MEILI_VERSION/meilisearch-linux-$a"; \
     echo "$sum  /meilisearch" | sha256sum -c -; chmod 755 /meilisearch
 
-FROM python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 AS runtime
-# CI never takes this stage from cache (no-cache-filters: runtime), so each CI build installs the current Debian
-# security fixes, even before the pinned base image is rebuilt. The system pip is
-# unused (uv installs the app into /app/.venv) and only carries its own outdated copies of urllib3 and msgpack.
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git openssh-client tzdata \
- && rm -rf /var/lib/apt/lists/* \
- && rm -rf /usr/local/bin/pip* /usr/local/lib/python3*/site-packages/pip /usr/local/lib/python3*/site-packages/pip-*.dist-info \
- && ln -s /meilisearch /usr/local/bin/meilisearch \
- && useradd -u 1000 -U -M -d /tmp -s /usr/sbin/nologin hjernefnutt  # ssh (git push) needs a passwd entry for its uid
-# The app runs as uid 1000 and needs none of the setuid/setgid binaries the Debian base ships (su, mount, ...)
-RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} +
+FROM ${BASE_IMAGE}
+USER 0
+# no coreutils in the base, so Python makes the link that puts it on PATH
+RUN ["python3.14", "-c", "import os; os.makedirs('/usr/local/bin', exist_ok=True); os.symlink('/meilisearch', '/usr/local/bin/meilisearch')"]
 COPY --from=meili /meilisearch /meilisearch
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv

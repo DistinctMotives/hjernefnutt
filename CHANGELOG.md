@@ -2,6 +2,23 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.68 (2026-12-13)
+
+A safer image and build pipeline (issues #48–#53), most of it contributed as pull requests. No reindex this time: Meilisearch 1.60.1 opens the existing index as it is.
+
+**The image**
+- **Meilisearch 1.60.1** (#51), which includes security fixes in its dependencies. A weekly check opens an issue when a newer release is out, since Dependabot can't see the pinned version.
+- **Security fixes actually land** (#48). Every build installs the current Debian security updates; before, that step was reused from the build cache, so rebuilds shipped the same packages. The Meilisearch binary has its own layer, which stays the same across builds, so an update doesn't download it again.
+- **Hardening** (#53): no setuid or setgid files, and a `HEALTHCHECK` on `/healthz`, so Docker shows the container as healthy or unhealthy.
+
+**Publishing**
+- **Nothing broken gets published** (#49). Before an image is pushed, CI runs the tests, builds the image, starts it with no privileges, checks `/healthz`, and scans it with Trivy. A high or critical vulnerability that has a fix stops the release. Pull requests get the same image check.
+- **Verifiable images** (#50): each image has an SBOM and a signed build attestation. The README shows how to check one with `gh attestation verify`.
+- **Dependency updates run third-party code without a write token** (#52). The front-end libraries are built in a job that can only read, and a separate job commits the result.
+
+**Smaller**
+- The PARA layout example moved into `.env.example`; `.env.para.example` is gone.
+
 ## 0.0.67 (2026-12-13)
 
 Fixes and features from GitHub issues #24–#35, most of them contributed as pull requests.
