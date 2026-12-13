@@ -66,6 +66,34 @@ def _capped(out: dict, content: str, note: str) -> dict:
                     "(edit_note and append_note don't need the full text)"}
 
 
+def _read_bounded(v: Vault, path: str, section: str = "", lines: str = "", outline: bool = False,
+                  head: int = 0, tail: int = 0) -> dict:
+    """One note's read, narrowed by section/lines/head/tail or outlined: read_note's logic, reused by read_notes."""
+    text = v.read(path)
+    all_lines = text.splitlines()
+    out = {"path": path, "revision": v.revision(text), "total_lines": len(all_lines)}
+    if outline:
+        return {**out, "size": len(text), "outline": _short_outline(text)}
+    a, b = 1, len(all_lines)
+    if section:
+        if (h := find_section(text, section)) is None:
+            raise FileNotFoundError(f"no heading {section!r} in {path}; use outline=True to see them")
+        a, b = h["line"], h["end"]
+    elif lines:
+        try:
+            x, dash, y = lines.partition("-")
+            a, b = max(int(x), 1), min(int(y) if y else len(all_lines) if dash else int(x), len(all_lines))  # "120-": to the end
+        except ValueError:
+            raise PathError("lines looks like '120-180'") from None
+    if head > 0:
+        b = min(b, a + head - 1)
+    if tail > 0:
+        a = max(a, b - tail + 1)
+    if (a, b) == (1, len(all_lines)):
+        return _capped(out, text, text)
+    return _capped({**out, "lines": f"{a}-{b}"}, "\n".join(all_lines[a - 1:b]), text)
+
+
 def _no_channel(path: str):
     if path.lstrip("/").startswith(CHANNELS):
         raise ValueError(f"{path} is a channel: append-only. Use append_note to post a message.")
@@ -506,39 +534,18 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         just that section; lines='120-180' returns those lines; head=N / tail=N keep the first / last N lines of the
         note, section or lines (tail=20: the newest entries of an oldest-first log). The revision is always the whole note's.
         Over 40,000 characters you get truncated: true with the outline instead of content: narrow the read."""
-        text = shared.read(path)
-        all_lines = text.splitlines()
-        out = {"path": path, "revision": shared.revision(text), "total_lines": len(all_lines)}
-        if outline:
-            return {**out, "size": len(text), "outline": _short_outline(text)}
-        a, b = 1, len(all_lines)
-        if section:
-            if (h := find_section(text, section)) is None:
-                raise FileNotFoundError(f"no heading {section!r} in {path}; use outline=True to see them")
-            a, b = h["line"], h["end"]
-        elif lines:
-            try:
-                x, dash, y = lines.partition("-")
-                a, b = max(int(x), 1), min(int(y) if y else len(all_lines) if dash else int(x), len(all_lines))  # "120-": to the end
-            except ValueError:
-                raise PathError("lines looks like '120-180'") from None
-        if head > 0:
-            b = min(b, a + head - 1)
-        if tail > 0:
-            a = max(a, b - tail + 1)
-        if (a, b) == (1, len(all_lines)):
-            return _capped(out, text, text)
-        return _capped({**out, "lines": f"{a}-{b}"}, "\n".join(all_lines[a - 1:b]), text)
+        return _read_bounded(shared, path, section, lines, outline, head, tail)
 
     @tool(annotations=ro)
-    def read_notes(paths: list[str]) -> list[dict]:
-        """Read up to 20 notes at once. Each result is {path, revision, content} or {path, error}; a note over
-        40,000 characters comes back as truncated: true with its outline (read it with read_note's section/tail)."""
+    def read_notes(paths: list[str], section: str = "", outline: bool = False, head: int = 0, tail: int = 0) -> list[dict]:
+        """Read up to 20 notes at once, each narrowed like read_note: section='Log' returns just that section of
+        every note, head=N / tail=N its first / last N lines (tail=5: the newest entries of a log), outline=True its
+        headings. Each result is {path, revision, content} or {path, error}; a note over 40,000 characters comes
+        back as truncated: true with its outline (narrow it further with section=/tail=)."""
         out = []
         for p in paths[:20]:
             try:
-                text = shared.read(p)
-                out.append(_capped({"path": p, "revision": shared.revision(text)}, text, text))
+                out.append(_read_bounded(shared, p, section, outline=outline, head=head, tail=tail))
             except (FileNotFoundError, ValueError) as e:
                 out.append({"path": p, "error": f"not found: {e}" if isinstance(e, FileNotFoundError) else str(e)})
         return out
@@ -593,8 +600,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         + " and inbox capture (folders: see the instructions).",
         "heading='## Log' appends at the end of that section instead (the heading is added if the note lacks it).",
         "position: 'end' (default), 'start' (right below the heading; without a heading, below the note's frontmatter"
-        " and # title) or 'auto' (the newer side: start if the section's first YYYY-MM-DD date is later than its last,"
-        " as in a newest-first log; otherwise end). Ignored in channels.",
+        " and # title) or 'auto' (the newer side: start if the section's first YYYY-MM-DD that starts a line or list"
+        " item is later than its last, as in a newest-first log; fewer than two such dates: end). Ignored in channels.",
         *(["For a new journal file, start the text with the frontmatter (created, tags: [journal]) and '# YYYY-MM-DD'."] if JOURNAL else []),
         "In a channel note each append becomes a message headed with your name and the time."]))
     def append_note(path: str, text: str, ctx: Context, heading: str = "",

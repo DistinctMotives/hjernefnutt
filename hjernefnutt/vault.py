@@ -347,13 +347,14 @@ def edited(text: str, old: str, new: str) -> str:
     return text.replace(old, new, 1)
 
 
-ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+ENTRY_DATE = re.compile(r"^\s*(?:[-*+]|\d+[.)])?\s*\**\s*(\d{4}-\d{2}-\d{2})")  # a date starting a line or list item
 
 
 def appended_under(text: str, heading: str, add: str, position: str = "end") -> str:
     """text with `add` in the section under `heading` (the heading is added at the end if missing); without a heading,
     in the whole note below its frontmatter and H1. position: "end", "start" (right below the heading) or "auto"
-    (the newer side: start when the section's first ISO date is later than its last, as in a newest-first log)."""
+    (the newer side: start when the section's first ISO date that starts a line or list item is later than its last,
+    as in a newest-first log; fewer than two such dates: end)."""
     add = add.strip("\n")
     lines = text.split("\n")
     if heading:
@@ -370,7 +371,7 @@ def appended_under(text: str, heading: str, add: str, position: str = "end") -> 
         if first < end and (m := HEADING.match(lines[first].rstrip("\r"))) and len(m.group(1)) == 1:
             top = first + 1
     if position == "auto":
-        dates = ISO_DATE.findall("\n".join(lines[top:end]))
+        dates = [m.group(1) for line in lines[top:end] if (m := ENTRY_DATE.match(line))]  # dates inside an entry's text don't count
         position = "start" if len(dates) > 1 and dates[0] > dates[-1] else "end"
     at = top
     while at < end and not lines[at].strip():  # below the blank line that follows the heading
