@@ -141,6 +141,7 @@ async def auth(request: Request, call_next):
     if path.startswith("/mcp"):
         who = keys.lookup(h.removeprefix("Bearer ")) if h.startswith("Bearer ") else None
         if not who:
+            log.warning("rejected MCP auth from %s", _client(request) or "?")  # the key is never logged, not even part of it
             return JSONResponse({"error": "unauthorized"}, 401)
         request.state.key, request.state.readonly, request.state.review = who  # always set here: the MCP tools refuse writes without them
         return await call_next(request)
