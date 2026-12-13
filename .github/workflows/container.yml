@@ -31,6 +31,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"  # image names are lowercase
+      - name: Build and push the Wolfi base image  # from apko.yaml; the Dockerfile adds the app on top
+        id: base
+        run: |
+          .github/apko-bin.sh "$RUNNER_TEMP"
+          image=$("$RUNNER_TEMP/apko" publish apko.yaml "$IMAGE-base:$GITHUB_SHA" "$IMAGE-base:latest")
+          echo "image=$image" >> "$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6
         with:
@@ -43,13 +49,13 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
         with:
           context: .
+          build-args: BASE_IMAGE=${{ steps.base.outputs.image }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-          no-cache-filters: runtime  # its apt-get upgrade must run on every build
           sbom: true
           provenance: mode=max
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
