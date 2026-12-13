@@ -129,5 +129,8 @@ HTTPServer((host, int(port)), H).serve_forever()"""
     (tmp_path / "data.ms").mkdir(exist_ok=True)
     (tmp_path / "data.ms" / "new").write_text("x")
     assert run("1.1.0")[0] == "1.1.0" and (tmp_path / "data.ms" / "keep").exists()  # image downgrade: restored
+    monkeypatch.setattr(meili, "UPGRADE_WAIT", 0.5)
+    assert run("1.4.0", status="processing") == ("1.1.0", ["data.ms.pre-1.1.0"])  # still upgrading: starts anyway
+    assert run("1.4.0") == ("1.4.0", [])  # a later start sees the upgrade finished and drops the copy
     monkeypatch.setattr(meili.shutil, "disk_usage", lambda _: type("U", (), {"free": 0}))
-    assert run("1.3.0", status="failed") == ("1.1.0", [])  # no room: starts without a copy
+    assert run("1.3.0", status="failed") == ("1.4.0", [])  # no room: starts without a copy

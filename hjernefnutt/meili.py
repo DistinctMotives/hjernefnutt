@@ -113,9 +113,16 @@ def _copy_index(db: Path, copy: Path):
         log.warning("could not copy the index before the Meilisearch upgrade, continuing without a copy: %s", e)
 
 
-def _upgraded(proc: subprocess.Popen, addr: str, key: str) -> bool:
-    """/health answers before the index upgrade (a task) is done: False if that task failed."""
+UPGRADE_WAIT = 300  # seconds start() waits for an index upgrade; the app starts before it ends, it can't hang startup
+
+
+def _upgraded(proc: subprocess.Popen, addr: str, key: str) -> bool | None:
+    """/health answers before the index upgrade (a task) is done: False if that task failed, None if it still
+    runs after UPGRADE_WAIT (searches then queue behind it in Meilisearch)."""
+    end = time.monotonic() + UPGRADE_WAIT
     while proc.poll() is None:
+        if time.monotonic() > end:
+            return None
         try:
             r = httpx.get(f"http://{addr}/tasks?types=upgradeDatabase&limit=1", timeout=10,
                           headers={"Authorization": f"Bearer {key}"}).raise_for_status()
@@ -214,7 +221,11 @@ def start(data_dir: Path, binary: str = "meilisearch", timeout: float = 120, add
             old.rename(db)
             raise SystemExit("bundled Meilisearch did not start, with or without its index; see its output above")
 
-    if upgrading and not _upgraded(proc, addr, key):
+    upgraded = _upgraded(proc, addr, key) if upgrading else None
+    if upgrading and upgraded is None:  # VERSION stays the old one: the next start checks again and drops the copy
+        log.warning("Meilisearch %s is still upgrading the index from %s after %ds; starting anyway, and keeping "
+                    "data.ms.pre-%s until a later start sees the upgrade finished", version, last, UPGRADE_WAIT, last)
+    elif upgrading and not upgraded:
         log.error("Meilisearch %s could not upgrade the index from %s; go back to the previous hjernefnutt "
                   "version to use it as it was (data.ms.pre-%s)", version, last, last)
     elif version:
