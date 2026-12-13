@@ -2,6 +2,36 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.69 (2026-12-13)
+
+A new base for the image, and a smaller variant for setups with their own Meilisearch. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
+
+**A Wolfi base instead of Debian** (#54)
+- The image is now built on [Wolfi](https://wolfi.dev) with apko, from `apko.yaml`: Python, git, openssh-client, tzdata and a minimal `/bin/sh`. It has no package manager, no Perl and no setuid files.
+- **Fewer known vulnerabilities:** a scan finds none, against 27 high or critical ones (none of them fixable yet) in the Debian image.
+- **Smaller:** 559 MB instead of 701 MB.
+- **Up to date:** every build takes Wolfi's current packages, so security fixes arrive with the next build.
+- **The base is published as `ghcr.io/distinctmotives/hjernefnutt-base`.** The Dockerfile uses it by default, so `docker compose build` works without apko. The README says how to build the base yourself.
+- **Both architectures are tested:** CI builds, starts and scans the image natively on amd64 and arm64 for every pull request.
+
+**`-slim` images without Meilisearch** (#57)
+- **Every tag now has a `-slim` twin** (`latest-slim`, `0.0-slim`, `0.0.69-slim`) without the bundled Meilisearch: 203 MB. Use it when `MEILI_URL` and `MEILI_MASTER_KEY` point at a Meilisearch you run yourself.
+- Started without `MEILI_URL`, it stops and says to use the image without `-slim`.
+
+**Safer Meilisearch upgrades** (#59)
+- **The index is copied before a new Meilisearch version opens it** (when there's disk space for a copy). If the upgrade fails, going back to the previous image restores it, so an upgrade problem no longer means rebuilding the index.
+- **The app waits up to 5 minutes for Meilisearch's upgrade, then starts anyway.** It keeps the copy until a later start sees the upgrade finished.
+- **Embeddings are cached in `FILES_DIR`.** When the index has to be rebuilt, unchanged notes aren't embedded again; with the bundled model that turns hours into minutes.
+- **CI checks every Meilisearch version bump:** an index built by the old version must open under the new one.
+
+**Graph**
+- **"Whole vault" leaves out journal notes and weekly digests,** which linked to whatever was touched that day and made unrelated notes look connected. "This note" still shows them.
+- **Right-click a note to zoom in on it,** and right-click the background to zoom back out.
+- **Each top-level folder has its own colour,** and links take the colour of the note they start from.
+
+**Smaller updates**
+- The Python packages layer no longer changes on every build, only when dependencies change. Together with the Meilisearch layer, which already stayed the same, an update now downloads much less.
+
 ## 0.0.68 (2026-12-13)
 
 A safer image and build pipeline (issues #48–#53), most of it contributed as pull requests. No reindex this time: Meilisearch 1.60.1 opens the existing index as it is.
