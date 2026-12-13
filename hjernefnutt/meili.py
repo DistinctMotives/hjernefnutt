@@ -129,8 +129,8 @@ def start(data_dir: Path, binary: str = "meilisearch", timeout: float = 120, add
     its index. Returns (url, master key, Child)."""
     binary = shutil.which(binary) or binary
     if not Path(binary).is_file():
-        raise SystemExit("MEILI_URL is not set and no meilisearch binary was found: set MEILI_URL "
-                         "to an external Meilisearch, or use the container image, which bundles one")
+        raise SystemExit("MEILI_URL is not set and no meilisearch binary was found: set MEILI_URL (and "
+                         "MEILI_MASTER_KEY) to a Meilisearch you run, or use the image without -slim, which bundles one")
     data_dir.mkdir(parents=True, exist_ok=True)
     key = _key(data_dir)
     proc = _launch(binary, data_dir, key, addr)

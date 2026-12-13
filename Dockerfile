@@ -3,14 +3,18 @@
 #   docker build --build-arg BASE_IMAGE=hjernefnutt-base:latest-amd64 .        (or -arm64)
 ARG BASE_IMAGE=ghcr.io/distinctmotives/hjernefnutt-base:latest
 
-# Build stage: uv installs the dependencies into /app/.venv. Only that venv is copied into the final image, so uv itself
+# Two images: the default target bundles Meilisearch; `--target slim` (tags with -slim) leaves it out for setups that
+# set MEILI_URL to a Meilisearch they already run.
+
+# Build stage: uv installs the dependencies into /venv. Only that venv is copied into the final image, so uv itself
 # (44 MB) isn't shipped. Both stages use the same base image, so the venv runs on the Python it was built with.
+# /venv, not under /app: copied into a new top-level directory, its layer only changes when the dependencies do.
 FROM ${BASE_IMAGE} AS build
 COPY --from=ghcr.io/astral-sh/uv:python3.14-trixie-slim@sha256:5a81133c178ad30d16e45cf046d3ae4f28ca050d2858cdee8dd2a7b4cc83024e /usr/local/bin/uv /usr/local/bin/uv
 USER 0
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN UV_PYTHON_DOWNLOADS=never uv sync --frozen --no-dev --no-install-project --python /usr/bin/python3.14
+RUN UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/venv uv sync --frozen --no-dev --no-install-project --python /usr/bin/python3.14
 
 # Bundled Meilisearch (used when MEILI_URL is unset): the official glibc build, pinned and checksum-verified.
 # Its own stage on a pinned image: the runtime stage rebuilds whenever a Wolfi package changes, but this one stays
@@ -27,17 +31,15 @@ RUN set -e; case "$TARGETARCH" in \
       "https://github.com/meilisearch/meilisearch/releases/download/$MEILI_VERSION/meilisearch-linux-$a"; \
     echo "$sum  /meilisearch" | sha256sum -c -; chmod 755 /meilisearch
 
-FROM ${BASE_IMAGE}
+# The app without Meilisearch: published with -slim
+FROM ${BASE_IMAGE} AS slim
 USER 0
-# no coreutils in the base, so Python makes the link that puts it on PATH
-RUN ["python3.14", "-c", "import os; os.makedirs('/usr/local/bin', exist_ok=True); os.symlink('/meilisearch', '/usr/local/bin/meilisearch')"]
-COPY --from=meili /meilisearch /meilisearch
+COPY --from=build /venv /venv
 WORKDIR /app
-COPY --from=build /app/.venv /app/.venv
 # pyproject.toml: the app reads its version from it (without it, Settings says "unknown")
 COPY pyproject.toml CHANGELOG.md ./
 COPY hjernefnutt ./hjernefnutt
-ENV PATH=/app/.venv/bin:$PATH HOME=/tmp \
+ENV PATH=/venv/bin:$PATH HOME=/tmp \
     GIT_AUTHOR_NAME=hjernefnutt GIT_AUTHOR_EMAIL=hjernefnutt@localhost \
     GIT_COMMITTER_NAME=hjernefnutt GIT_COMMITTER_EMAIL=hjernefnutt@localhost \
     GIT_SSH_COMMAND="ssh -i /ssh/id_ed25519 -o UserKnownHostsFile=/ssh/known_hosts -o IdentitiesOnly=yes" \
@@ -49,3 +51,11 @@ EXPOSE 8765
 HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=3 \
   CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz')" || exit 1
 CMD ["uvicorn", "hjernefnutt.app:app", "--host", "0.0.0.0", "--port", "8765", "--proxy-headers", "--no-access-log"]
+
+# The default image: the same plus the bundled Meilisearch, used when MEILI_URL is unset
+FROM slim
+USER 0
+# no coreutils in the base, so Python makes the link that puts it on PATH
+RUN ["python3.14", "-c", "import os; os.makedirs('/usr/local/bin', exist_ok=True); os.symlink('/meilisearch', '/usr/local/bin/meilisearch')"]
+COPY --from=meili /meilisearch /meilisearch
+USER 1000:1000

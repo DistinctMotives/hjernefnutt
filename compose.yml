@@ -6,7 +6,8 @@
 # an SSH deploy key (write access) plus known_hosts in ./data/ssh.
 # Chat needs llama.cpp started with --jinja (tool calling).
 # Search: the image bundles Meilisearch; its index, key and embedding model (bge-m3, ~2 GB, downloaded on first
-# start) live in ./data/files/meili. Set MEILI_URL (+ MEILI_MASTER_KEY) in .env to use an external one instead.
+# start) live in ./data/files/meili. Set MEILI_URL (+ MEILI_MASTER_KEY) in .env to use an external one instead; then
+# the :latest-slim image, without the bundled Meilisearch, is enough.
 services:
   hjernefnutt:
     image: ghcr.io/distinctmotives/hjernefnutt:latest   # published image; `docker compose build` builds from source instead
