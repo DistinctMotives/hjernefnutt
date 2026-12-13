@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       meili:
-        image: getmeili/meilisearch:v1.60.0
+        image: getmeili/meilisearch:v1.60.1
         env:
           MEILI_MASTER_KEY: ci-only-master-key-0123456789
           MEILI_NO_ANALYTICS: "true"
@@ -32,3 +32,5 @@ jobs:
       - run: uv sync --frozen
       - run: uv run playwright install --with-deps chromium-headless-shell  # tests/test_pages.py opens every view
       - run: uv run pytest -q
+      - name: Audit uv.lock for known vulnerabilities
+        run: uv export --frozen --no-dev --format requirements-txt | uvx pip-audit --strict -r /dev/stdin

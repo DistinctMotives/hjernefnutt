@@ -1,0 +1,39 @@
+# Dependabot can't see MEILI_VERSION (an ARG in the Dockerfile), so this weekly check compares it with the latest
+# Meilisearch release and keeps a single open issue when they differ.
+name: Meilisearch version check
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - name: Compare the bundled Meilisearch with the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pinned=$(sed -n 's/^ARG MEILI_VERSION=\(.*\)$/\1/p' Dockerfile)
+          latest=$(gh api repos/meilisearch/meilisearch/releases/latest --jq .tag_name)
+          echo "bundled=$pinned latest=$latest"
+          if [ "$pinned" = "$latest" ]; then
+            echo "Bundled Meilisearch is up to date."
+            exit 0
+          fi
+          title="Meilisearch update available: $latest (bundled: $pinned)"
+          body="The Dockerfile pins \`MEILI_VERSION=$pinned\`, but the latest Meilisearch release is [$latest](https://github.com/meilisearch/meilisearch/releases/tag/$latest).
+
+          Bump \`MEILI_VERSION\` in the Dockerfile and the Meilisearch service image in .github/workflows/test.yml, and update both SHA-256 checksums from the release assets."
+          existing=$(gh issue list --state open --search "Meilisearch update available in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --title "$title" --body "$body"
+            echo "Updated issue #$existing"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
