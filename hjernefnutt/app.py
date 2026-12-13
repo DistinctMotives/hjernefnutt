@@ -490,7 +490,7 @@ def activity(days: int = 14):
         "no_results_total": sum(empty.values()), "reads": top(read_paths), "writes": top(write_paths),
         "errors": errors[::-1][:30],  # newest first
         "proposals": len(chat.list_proposals(private, shared)),
-        "git": {s: {"error": v.git_error, "last_commit": (v._log("-n1") or [{}])[0].get("date"),
+        "git": {s: {"error": v.git_error, "conflict": v.git_conflict, "last_commit": (v._log("-n1") or [{}])[0].get("date"),
                     "pushed": None if v.synced_at == float("-inf") else
                     datetime.fromtimestamp(time.time() - (time.monotonic() - v.synced_at)).astimezone().isoformat(timespec="seconds")}
                 for s, v in vaults.items()},

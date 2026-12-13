@@ -751,12 +751,12 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     def whoami(ctx: Context) -> dict:
         """Your API key's name (what your changes are recorded as), what it may do (write, review: writes become
         proposals for the owner, or read-only), the vault's folder layout and agent guide, how many notes there are, and
-        whether search is current: git_ok (+ git_error), last_sync (UTC), semantic (ready, setting up, failing or off)
+        whether search is current: git_ok (+ git_error; git_conflict names a branch holding local changes that clashed), last_sync (UTC), semantic (ready, setting up, failing or off)
         and index_pending (queued index changes)."""
         state = getattr(_request(ctx), "state", None)
         access = "read-only" if getattr(state, "readonly", False) else "review" if getattr(state, "review", False) else "write"
         health = {"git_ok": not shared.git_error, **({"git_error": shared.git_error[-200:]} if shared.git_error else {}),
-                  "last_sync": shared.last_sync}
+                  **({"git_conflict": shared.git_conflict} if shared.git_conflict else {}), "last_sync": shared.last_sync}
         try:
             status = shared.index_status()
             health |= {"semantic": status["embedder"], "index_pending": status["pending"]}

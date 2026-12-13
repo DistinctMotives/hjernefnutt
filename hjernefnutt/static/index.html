@@ -2915,7 +2915,7 @@ async function loadActivity() {
   }
   const erow = x => `<div class="erow"><div class="e1"><b>${esc(x.tool)}</b>${x.target ? ` <span class="et" title="${esc(x.target)}">${esc(x.target)}</span>` : ''}${x.times > 1 ? ` <span class="cnt bad">×${x.times}</span>` : ''}<span class="ew">${esc(x.key)} · ${ago(x.time)}</span></div>
     <div class="e2"><span class="ek">${esc(x.error)}</span>${x.message ? ' ' + esc(x.message) : ''}</div></div>`;
-  const git = Object.entries(r.git).map(([s, g]) => `${s === 'mcp' ? 'Shared' : 'Private'} vault: ${g.error ? `<span class="cnt bad">git error</span> ${esc(g.error)}` : `last commit ${g.last_commit ? ago(g.last_commit) : 'none'}, last push ${g.pushed ? ago(g.pushed) : 'not yet since start'}`}`).join('<br>');
+  const git = Object.entries(r.git).map(([s, g]) => `${s === 'mcp' ? 'Shared' : 'Private'} vault: ${g.error ? `<span class="cnt bad">git error</span> ${esc(g.error)}` : `last commit ${g.last_commit ? ago(g.last_commit) : 'none'}, last push ${g.pushed ? ago(g.pushed) : 'not yet since start'}`}${g.conflict ? ` · <span class="cnt bad">sync conflict</span> local changes kept on ${esc(g.conflict)}` : ''}`).join('<br>');
   el.innerHTML = `<div class="page">${agentTabs('activity')}<div class="sub">${sub}${r.since ? '' : ' No agent calls logged in the last 14 days.'}</div>
     <div class="glabel">Last 7 days</div>
     <div class="tiles">${tile(n(w.search), 'searches', today(d.search))}${tile(n(w.read), 'reads', today(d.read))}${tile(n(w.write), 'writes', today(d.write))}
