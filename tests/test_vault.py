@@ -130,27 +130,52 @@ def test_reindex_includes_documents(tmp_path):  # BUG-1
     assert docs[0]["source"] == "file" and docs[0]["body"] == "extracted"
 
 
-def test_rebase_conflict_is_aborted_not_committed(tmp_path):  # BUG-3
+def _clones(tmp_path, text):
+    """A bare remote seeded with a.md = text, a second clone ("seed", someone else) and a vault clone ("mine")."""
     remote = tmp_path / "remote.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
-    seed = tmp_path / "seed"
-    subprocess.run(["git", "clone", "-q", str(remote), str(seed)], check=True, capture_output=True)
-    (seed / "a.md").write_text("base\n")
-    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
-    git(seed, "add", "-A"); git(seed, *ident, "commit", "-q", "-m", "base"); git(seed, "push", "-q", "origin", "HEAD:main")
-    mine = tmp_path / "mine"
-    subprocess.run(["git", "clone", "-q", str(remote), str(mine)], check=True, capture_output=True)
-    git(mine, "config", "user.name", "t"); git(mine, "config", "user.email", "t@t")
-    (seed / "a.md").write_text("theirs\n")
-    git(seed, *ident, "commit", "-qam", "theirs"); git(seed, "push", "-q", "origin", "HEAD:main")
+    seed, mine = tmp_path / "seed", tmp_path / "mine"
+    for c in (seed, mine):
+        subprocess.run(["git", "clone", "-q", str(remote), str(c)], check=True, capture_output=True)
+        git(c, "config", "user.name", "t"); git(c, "config", "user.email", "t@t")
+    (seed / "a.md").write_text(text)
+    git(seed, "add", "-A"); git(seed, "commit", "-q", "-m", "base"); git(seed, "push", "-q", "origin", "HEAD:main")
+    git(mine, "pull", "-q")
+    return remote, seed, mine
+
+
+def test_two_appends_to_one_log_keep_both(tmp_path):  # issue #25
+    remote, seed, mine = _clones(tmp_path, "# P\n\n## Log\n- one\n")
+    (seed / "a.md").write_text("# P\n\n## Log\n- one\n- theirs\n")
+    git(seed, "commit", "-qam", "theirs"); git(seed, "push", "-q", "origin", "HEAD:main")
     v = mk(mine)
+    v.write("a.md", "# P\n\n## Log\n- one\n- mine\n", "alice")
+    v.git_sync()
+    assert not v.git_error and not v.git_conflict and not v._rebasing()
+    assert v.read("a.md") == "# P\n\n## Log\n- one\n- theirs\n- mine\n"
+    assert git(remote, "show", "main:a.md") == v.read("a.md")  # our commit reached the remote
+    assert "conflict" not in git(mine, "branch", "-a")
+
+
+def test_real_conflict_parks_local_changes_and_sync_goes_on(tmp_path):  # BUG-3, issue #25
+    remote, seed, mine = _clones(tmp_path, "base\n")
+    (seed / "a.md").write_text("theirs\n")
+    git(seed, "commit", "-qam", "theirs"); git(seed, "push", "-q", "origin", "HEAD:main")
+    sent = []
+    v = mk(mine)
+    v.notify = lambda *m: sent.append(m)
     v.write("a.md", "mine\n", "alice")
     v.git_sync()
-    assert v.git_error and not v._rebasing()
-    assert v.read("a.md") == "mine\n"  # our note, no conflict markers
-    assert git(mine, "status", "--porcelain") == ""
-    v.git_sync()  # and the next sync doesn't commit markers either
-    assert "<<<<<<<" not in git(mine, "log", "-p")
+    assert not v.git_error and not v._rebasing() and git(mine, "status", "--porcelain") == ""
+    assert v.read("a.md") == "theirs\n"  # the vault matches the remote, no conflict markers
+    branch = v.git_conflict.split(":")[0]
+    assert branch.startswith("hjernefnutt/conflict-") and "a.md" in v.git_conflict
+    assert git(mine, "show", f"{branch}:a.md") == "mine\n" == git(remote, "show", f"{branch}:a.md")  # kept, and pushed
+    assert len(sent) == 1 and branch in sent[0][1]
+    v.write("b.md", "next\n", "alice")
+    v.git_sync()  # sync goes on
+    assert not v.git_error and git(remote, "show", "main:b.md") == "next\n"
+    assert "<<<<<<<" not in git(mine, "log", "-p", "--all")
 
 
 def test_crlf_frontmatter():  # BUG-8
@@ -588,3 +613,31 @@ def test_startup_removes_a_stale_index_lock(tmp_path, monkeypatch, running):  # 
     lock.touch()
     v = mk(v.root)
     assert lock.exists() == running
+
+
+def _clone(tmp_path):  # a bare remote with one commit and a clone of it, for the #24 tests
+    remote, seed, mine = tmp_path / "remote.git", tmp_path / "seed", tmp_path / "mine"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    subprocess.run(["git", "clone", "-q", str(remote), str(seed)], check=True, capture_output=True)
+    (seed / "a.md").write_text("base\n")
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    git(seed, "add", "-A"); git(seed, *ident, "commit", "-q", "-m", "base"); git(seed, "push", "-q", "origin", "HEAD:main")
+    subprocess.run(["git", "clone", "-q", str(remote), str(mine)], check=True, capture_output=True)
+    git(mine, "config", "user.name", "t"); git(mine, "config", "user.email", "t@t")
+    return seed, mine, ident
+
+
+def test_any_sync_error_counts_as_a_failed_round(tmp_path, monkeypatch):  # #24
+    _, mine, _ = _clone(tmp_path)
+    v = mk(mine)
+    real = v._git
+    def broken(*a, **k):
+        if a and a[0] == "fetch":
+            raise OSError(12, "Cannot allocate memory")
+        return real(*a, **k)
+    monkeypatch.setattr(v, "_git", broken)
+    v.git_sync()
+    assert v.git_error.startswith("OSError") and v.git_fails == 1
+    monkeypatch.setattr(v, "_git", real)
+    v.git_sync()
+    assert v.git_error == "" and v.git_fails == 0
