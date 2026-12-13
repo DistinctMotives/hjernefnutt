@@ -1,9 +1,11 @@
 """One Markdown vault: files on disk + its own Meilisearch index + git sync."""
 import asyncio
+import bisect
 import difflib
 import glob
 import hashlib
 import logging
+import multiprocessing
 import os
 import re
 import subprocess
@@ -433,6 +435,70 @@ def _fm_match(actual, wanted) -> bool:
 def _tags(fm: dict) -> list[str]:
     t = fm.get("tags") or []
     return [str(x) for x in t] if isinstance(t, list) else [str(t)]
+
+GREP_TIMEOUT = 2.0  # seconds of matching per regex grep call, so catastrophic backtracking can't hang the server
+GREP_STARTUP = 30.0  # seconds for the worker to start (a fresh interpreter: slow on a small NAS under load); not matching time
+
+
+def _grep_files(files: list[tuple[str, str]], match, context: int, files_only: bool,
+                max_per_note: int, limit: int) -> list[dict]:
+    out = []
+    for rel, path in files:
+        raw = Path(path).read_text(errors="replace")
+        lines = [ln.rstrip("\r") for ln in raw.removesuffix("\n").split("\n")] if raw else []
+        matched = []
+        for i, line in enumerate(lines, 1):
+            if match(line):
+                matched.append(i)
+                if not files_only and ((max_per_note and len(matched) >= max_per_note)
+                                       or (not context and len(out) + len(matched) >= limit)):
+                    break
+        if not matched:
+            continue
+        if files_only:
+            out.append({"path": rel, "matches": len(matched)})
+            if len(out) >= limit:
+                return out
+            continue
+        headings = outline(raw)
+        h_lines = [h["line"] for h in headings]
+
+        def heading_at(ln: int) -> str:
+            idx = bisect.bisect_right(h_lines, ln) - 1
+            return headings[idx]["heading"] if idx >= 0 else ""
+
+        if not context:
+            for ln in matched:
+                out.append({"path": rel, "line": ln, "text": lines[ln - 1].strip()[:240], "heading": heading_at(ln)})
+                if len(out) >= limit:
+                    return out
+            continue
+        blocks = []
+        for ln in matched:
+            s, e = max(1, ln - context), min(len(lines), ln + context)
+            if blocks and s <= blocks[-1][1] + 1:
+                blocks[-1][1] = e
+            else:
+                blocks.append([s, e, ln])
+        for s, e, ln in blocks:
+            out.append({"path": rel, "line": s, "end": e,
+                        "text": "\n".join(lines[k - 1].rstrip()[:240] for k in range(s, e + 1)),
+                        "heading": heading_at(ln)})
+            if len(out) >= limit:
+                return out
+    return out
+
+
+def _grep_regex_worker(files: list[tuple[str, str]], pattern: str, flags: int,
+                       context: int, files_only: bool, max_per_note: int, limit: int, conn):
+    try:
+        rx = re.compile(pattern, flags)
+        conn.send(("ready", None))  # the parent's GREP_TIMEOUT starts now: interpreter start-up doesn't count
+        conn.send(("ok", _grep_files(files, rx.search, context, files_only, max_per_note, limit)))
+    except Exception as e:
+        conn.send(("err", str(e)))
+    finally:
+        conn.close()
 
 
 def _aliases(fm: dict) -> list[str]:
@@ -1006,23 +1072,55 @@ class Vault:
             res["next_offset"] = offset + len(page)
         return res
 
-    def grep(self, text: str, folder: str = "", limit: int = 50) -> list[dict]:
-        """Lines containing `text` exactly (case-insensitive): for names, ids and versions semantic search blurs.
-        Plain text, not a regex: an agent's pattern can't hang the server."""
-        needle, folder = text.strip().lower(), folder.strip().strip("/")
-        if not needle or len(needle) > 200:
+    def grep(self, text: str, folder: str = "", limit: int = 50, regex: bool = False, context: int = 0,
+             files_only: bool = False, max_per_note: int = 0, case_sensitive: bool = False) -> list[dict]:
+        """Lines matching `text` (exact substring by default, or Python regex), with each hit's enclosing heading.
+        context (max 5) returns surrounding lines merged per note; files_only returns {path, matches}."""
+        folder = folder.strip().strip("/")
+        limit, context, max_per_note = max(1, limit), max(0, min(context, 5)), max(0, max_per_note)
+        raw_pat = text if regex else text.strip()
+        if not text.strip() or len(raw_pat) > 200:
             raise PathError("give 1-200 characters to look for")
-        out = []
-        for p in sorted(self.notes()):
-            rel = self.rel(p)
-            if folder and not rel.startswith(folder + "/"):
-                continue
-            for i, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
-                if needle in line.lower():
-                    out.append({"path": rel, "line": i, "text": line.strip()[:240]})
-                    if len(out) >= limit:
-                        return out
-        return out
+        files = [(r, str(p)) for p in sorted(self.notes()) for r in (self.rel(p),)
+                 if not folder or r.startswith(folder + "/")]
+        if not regex:
+            needle = raw_pat if case_sensitive else raw_pat.lower()
+            match = (lambda ln: needle in ln) if case_sensitive else (lambda ln: needle in ln.lower())
+            return _grep_files(files, match, context, files_only, max_per_note, limit)
+        flags = 0 if case_sensitive else re.IGNORECASE
+        try:
+            re.compile(text, flags)
+        except re.error as e:
+            raise PathError(f"invalid regex: {e}") from None
+        if not files:
+            return []
+        ctx = multiprocessing.get_context("spawn")
+        parent_conn, child_conn = ctx.Pipe(duplex=False)
+        proc = ctx.Process(target=_grep_regex_worker,
+                           args=(files, text, flags, context, files_only, max_per_note, limit, child_conn),
+                           daemon=True)
+        proc.start()
+        child_conn.close()
+        try:
+            if not parent_conn.poll(GREP_STARTUP):
+                proc.kill()
+                raise PathError("regex search could not start; try again or use regex=False")
+            status, payload = parent_conn.recv()
+            if status == "ready":
+                if not parent_conn.poll(GREP_TIMEOUT):
+                    proc.kill()
+                    raise PathError("regex search timed out: simplify the pattern or use regex=False")
+                status, payload = parent_conn.recv()
+            if status == "err":
+                raise PathError(payload)
+            return payload
+        except EOFError:
+            raise PathError("regex search failed") from None
+        finally:
+            parent_conn.close()
+            if proc.is_alive():
+                proc.kill()
+            proc.join()
 
     def check(self, rel: str, text: str) -> list[str]:
         """Things worth fixing in a note just written: shown to the agent, never blocking."""

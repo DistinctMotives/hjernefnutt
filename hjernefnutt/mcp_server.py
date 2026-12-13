@@ -572,14 +572,18 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         return shared.list_notes(_folder(folder), where, tag, max(1, min(limit, 500)), max(0, offset))
 
     @tool(annotations=ro)
-    def grep_notes(text: str, folder: str = "", limit: int = 50) -> list[dict]:
-        """Every line containing this exact text (case-insensitive, not a regex): for names, hostnames, ids, versions
-        and other things semantic search blurs. Returns path, line and the line's text."""
+    def grep_notes(text: str, folder: str = "", limit: int = 50, regex: bool = False, context: int = 0,
+                   files_only: bool = False, max_per_note: int = 0, case_sensitive: bool = False) -> list[dict]:
+        """Lines containing `text` (case-insensitive substring by default; set regex=True for a Python regex)
+        with their enclosing heading. context (max 5) adds surrounding lines merged per note; files_only returns
+        {path, matches}; max_per_note caps hits per note so one long note can't fill limit."""
         limit = max(1, min(limit, 200))
         resolved = _folder(folder)
-        hits = shared.grep(text, resolved, limit)
-        if not hits and (plain := re.sub(r"\\(\W)", r"\1", text)) != text:  # an agent escaped it as a regex: v0\.9\.0
-            hits = shared.grep(plain, resolved, limit)
+        hits = shared.grep(text, resolved, limit, regex=regex, context=context, files_only=files_only,
+                           max_per_note=max_per_note, case_sensitive=case_sensitive)
+        if not regex and not hits and (plain := re.sub(r"\\(\W)", r"\1", text)) != text:  # an agent escaped it as a regex: v0\.9\.0
+            hits = shared.grep(plain, resolved, limit, regex=False, context=context, files_only=files_only,
+                               max_per_note=max_per_note, case_sensitive=case_sensitive)
         return hits
 
     @tool(annotations=ro)
