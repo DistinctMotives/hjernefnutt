@@ -4,13 +4,16 @@ import bisect
 import difflib
 import glob
 import hashlib
+import json
 import logging
 import multiprocessing
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
+from array import array
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -104,6 +107,13 @@ def _same_embedder(current: dict | None, want: dict | None) -> bool:
     if current is None or want is None:
         return current is want
     return all(current.get(k) == v for k, v in want.items() if k != "apiKey")
+
+
+def _vector_key(embedder: dict, doc: dict) -> str:
+    """Names a chunk's cached vector: the embedder settings (apiKey aside) and the text Meilisearch embeds."""
+    settings = json.dumps({k: v for k, v in embedder.items() if k != "apiKey"}, sort_keys=True)
+    text = re.sub(r"\{\{doc\.(\w+)\}\}", lambda m: doc.get(m[1], ""), embedder["documentTemplate"])
+    return hashlib.sha256(f"{settings}\0{text}".encode()).hexdigest()
 
 
 class PathError(ValueError):
@@ -550,6 +560,11 @@ class Vault:
         self.failed_seen = 0  # newest failed indexing task already retried
         self.last_task: int | None = None
         self.settings_task: int | None = None
+        # vectors kept outside Meilisearch, so a lost index rebuilds without embedding everything again
+        self.vectors = self.files_dir / ".vectors"  # one float32 file per chunk, named by _vector_key
+        self.vector_keys: dict[str, set[str]] = {}  # path -> its chunks' keys; complete once reindex has run
+        self.uncached: set[str] = set()  # paths with a vector still to read back
+        self.vector_keys_complete = self.vectors_changed = False
         if not (self.root / ".git").exists():  # a plain folder becomes a local-only repo: history, Changes and undo work
             self._init_git()
         subprocess.run(["git", "-C", str(self.root), "config", "core.symlinks", "false"], capture_output=True)  # no links out
@@ -699,6 +714,8 @@ class Vault:
         failed = self.meili.get_tasks(q | {"statuses": ["failed"]}).results
         if failed and failed[0].uid > self.failed_seen:
             self.failed_seen = failed[0].uid
+            if (failed[0].error or {}).get("code") == "invalid_vector_dimensions":  # the model behind the name changed
+                shutil.rmtree(self.vectors, ignore_errors=True)
             log.warning("%s: indexing task %d failed; syncing the index again", self.name, failed[0].uid)
             self.reindex()
 
@@ -742,8 +759,10 @@ class Vault:
         # Meili applies tasks in order, so nobody waits for embedding; writes return immediately.
         # New chunks first, then the note's other chunks go: if adding fails (embedder down), the note keeps its
         # previous version in the index (same chunk ids) instead of vanishing from search, and retry_failed redoes it.
-        for i in range(0, len(docs), 1000):
-            self.last_task = self.index.add_documents(docs[i:i + 1000]).task_uid
+        self.vector_keys.update({p: set() for p in paths})
+        self.vectors_changed = True
+        for i in range(0, len(docs), 500):  # 500: with vectors, well inside Meilisearch's payload limit
+            self.last_task = self.index.add_documents(self._with_vectors(docs[i:i + 500])).task_uid
         keep: dict[str, list[str]] = {}
         for d in docs:
             keep.setdefault(d["path"], []).append(d["id"])
@@ -753,6 +772,68 @@ class Vault:
             if ids := [x for p in batch for x in keep.get(p, [])]:
                 f += " AND id NOT IN [" + ", ".join(f'"{x}"' for x in ids) + "]"
             self.last_task = self.index.delete_documents(filter=f).task_uid
+
+    def _caches_vectors(self) -> bool:
+        return bool(self.embedder and "documentTemplate" in self.embedder)  # userProvided has nothing to cache
+
+    def _with_vectors(self, docs: list[dict]) -> list[dict]:
+        """docs, with the cached vector on each chunk that has one: Meilisearch then doesn't embed it. It stays
+        regenerate: true, so a later change of text or model embeds it again (false would keep the old vector)."""
+        if not self._caches_vectors():
+            return docs
+        out = []
+        for d in docs:
+            key = _vector_key(self.embedder, d)
+            self.vector_keys[d["path"]].add(key)
+            try:
+                vector = array("f", (self.vectors / key).read_bytes()).tolist()
+            except FileNotFoundError:
+                self.uncached.add(d["path"])
+                out.append(d)
+            else:
+                out.append(d | {"_vectors": {"default": {"embeddings": [vector], "regenerate": True}}})
+        return out
+
+    def save_vectors(self):
+        """Once Meilisearch is idle: keep the vectors it computed, drop those of chunks that are gone."""
+        if not (self.semantic and self._caches_vectors() and self.vectors_changed):
+            return
+        with self.lock:  # before asking for pending tasks: every path taken here has its task queued
+            paths, self.uncached, self.vectors_changed = sorted(self.uncached), set(), False
+        try:
+            busy = self.meili.get_tasks({"indexUids": [self.name], "statuses": ["enqueued", "processing"], "limit": 1}).total
+            current = (self.meili.http.get(f"indexes/{self.name}/settings").get("embedders") or {}).get("default")
+            if busy or not _same_embedder(current, self.embedder):  # or vectors of the model before this one
+                self.uncached.update(paths)
+                self.vectors_changed = True
+                return
+            self.vectors.mkdir(parents=True, exist_ok=True)
+            for i in range(0, len(paths), 100):
+                f = "path IN [" + ", ".join(f'"{_q(p)}"' for p in paths[i:i + 100]) + "]"
+                offset = 0
+                while True:
+                    page = self.index.get_documents({"filter": f, "fields": ["title", "heading", "body"],
+                                                     "retrieveVectors": True, "limit": 200, "offset": offset})
+                    for d in map(dict, page.results):
+                        v = ((d.get("_vectors") or {}).get("default") or {}).get("embeddings")
+                        if v:
+                            key = _vector_key(self.embedder, d)
+                            tmp = self.vectors / f"{key}.tmp"  # then rename: never half a vector
+                            tmp.write_bytes(array("f", v[0] if isinstance(v[0], list) else v).tobytes())
+                            os.replace(tmp, self.vectors / key)
+                    if len(page.results) < 200:
+                        break
+                    offset += 200
+        except Exception:
+            self.uncached.update(paths)
+            self.vectors_changed = True
+            raise
+        with self.lock:
+            if self.vector_keys_complete:
+                wanted = set().union(*self.vector_keys.values())
+                for f in self.vectors.iterdir():
+                    if f.name not in wanted:
+                        f.unlink(missing_ok=True)
 
     CHUNK_FORMAT = "3\n"  # change when chunk() adds or changes fields: every note is indexed again once
 
@@ -839,13 +920,19 @@ class Vault:
         return text
 
     def _reindex(self):
-        self.hashes = {}
+        self.hashes, self.vector_keys, self.vector_keys_complete = {}, {}, False  # partial: nothing may be dropped
+        fields = ["path", "hash"] + (["title", "heading", "body"] if self._caches_vectors() else [])
         offset = 0
         while True:
-            page = self.index.get_documents({"fields": ["path", "hash"], "limit": 1000, "offset": offset})
+            page = self.index.get_documents({"fields": fields, "limit": 1000, "offset": offset})
             for d in page.results:
                 d = dict(d)
                 self.hashes[d["path"]] = d.get("hash", "")
+                if self._caches_vectors():
+                    key = _vector_key(self.embedder, d)
+                    self.vector_keys.setdefault(d["path"], set()).add(key)
+                    if not (self.vectors / key).exists():  # e.g. an index from before the cache
+                        self.uncached.add(d["path"])
             if len(page.results) < 1000:
                 break
             offset += 1000
@@ -874,7 +961,9 @@ class Vault:
         gone = [p for p in self.hashes if p not in on_disk]
         for p in gone:
             self.hashes.pop(p)
+            self.vector_keys.pop(p, None)
         self._replace(changed + gone, docs)
+        self.vector_keys_complete = self.vectors_changed = True
         log.info("%s: reindex queued %d changed, %d removed notes", self.name, len(changed), len(gone))
 
     async def watch(self):
@@ -1970,6 +2059,7 @@ class Vault:
                 self._count_sync()
             try:
                 await asyncio.to_thread(self.retry_failed)
+                await asyncio.to_thread(self.save_vectors)
             except Exception:  # Meilisearch unreachable: try again next round
                 log.exception("%s: index check failed", self.name)
             await asyncio.sleep(interval)

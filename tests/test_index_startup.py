@@ -51,9 +51,10 @@ def _addr():  # a free port, so parallel test runs don't collide
         return f"127.0.0.1:{s.getsockname()[1]}"
 
 
-def _fake(tmp_path, body: str):
+def _fake(tmp_path, body: str, version: str = "1.0.0"):
     p = tmp_path / "fake-meili"
-    p.write_text(f"#!{sys.executable}\nimport sys, time\n{body}\n")
+    head = f'import sys, time\nif "--version" in sys.argv: print("meilisearch {version}"); sys.exit()'
+    p.write_text(f"#!{sys.executable}\n{head}\n{body}\n")
     p.chmod(0o755)
     return str(p)
 
@@ -94,3 +95,42 @@ HTTPServer((host, int(port)), H).serve_forever()"""
     url, _, stop = meili.start(tmp_path, _fake(tmp_path, serve), timeout=0.3, addr=_addr())
     stop()
     assert (tmp_path / "data.ms").exists() and not (tmp_path / "data.ms.old").exists()
+
+
+def test_index_copy_across_a_version_change(tmp_path, monkeypatch):
+    def serve(status: str, fail_on: str = "") -> str:  # fail_on: exits while the index holds this file
+        return f"""
+import json, pathlib
+data = pathlib.Path({str(tmp_path)!r})
+if (data / "data.ms" / {fail_on or "nothing"!r}).exists(): sys.exit(1)
+(data / "copies").write_text(" ".join(p.name for p in data.glob("data.ms.pre-*")))
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers()
+        self.wfile.write(json.dumps({{"results": [{{"status": {status!r}}}]}}).encode())
+host, port = sys.argv[sys.argv.index("--http-addr") + 1].split(":")
+HTTPServer((host, int(port)), H).serve_forever()"""
+
+    def run(version, status="succeeded", fail_on=""):
+        meili.start(tmp_path, _fake(tmp_path, serve(status, fail_on), version), timeout=5, addr=_addr())[2]()
+        return (tmp_path / "VERSION").read_text(), sorted(p.name for p in tmp_path.glob("data.ms.pre-*"))
+
+    (tmp_path / "data.ms").mkdir()
+    (tmp_path / "data.ms" / "VERSION").write_text("1.0.0")  # an index from before the record existed
+    (tmp_path / "data.ms" / "keep").write_text("x")
+    assert run("1.1.0") == ("1.1.0", [])  # healthy: copy made before the start, gone after it
+    assert (tmp_path / "copies").read_text() == "data.ms.pre-1.0.0"
+    assert run("1.2.0", status="failed") == ("1.1.0", ["data.ms.pre-1.1.0"])
+    assert run("1.1.0") == ("1.1.0", []) and (tmp_path / "data.ms" / "keep").exists()  # rolled back to the copy
+    (tmp_path / "data.ms" / "broken").write_text("x")  # the new version can't open it: starts empty, copy stays
+    assert run("1.2.0", fail_on="broken") == ("1.2.0", ["data.ms.pre-1.1.0"])
+    assert (tmp_path / "data.ms.pre-1.1.0" / "keep").exists()
+    (tmp_path / "data.ms").mkdir(exist_ok=True)
+    (tmp_path / "data.ms" / "new").write_text("x")
+    assert run("1.1.0")[0] == "1.1.0" and (tmp_path / "data.ms" / "keep").exists()  # image downgrade: restored
+    monkeypatch.setattr(meili, "UPGRADE_WAIT", 0.5)
+    assert run("1.4.0", status="processing") == ("1.1.0", ["data.ms.pre-1.1.0"])  # still upgrading: starts anyway
+    assert run("1.4.0") == ("1.4.0", [])  # a later start sees the upgrade finished and drops the copy
+    monkeypatch.setattr(meili.shutil, "disk_usage", lambda _: type("U", (), {"free": 0}))
+    assert run("1.3.0", status="failed") == ("1.4.0", [])  # no room: starts without a copy
