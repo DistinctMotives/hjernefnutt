@@ -560,3 +560,118 @@ HTTPServer((host, int(port)), H).serve_forever()"""
     assert child.proc.poll() is not None  # shutdown stopped it, and nothing restarted it
     for v in app.vaults.values():
         v.stopping.clear()
+
+
+def _sig(secret: str, body: bytes) -> str:
+    import hashlib, hmac
+    return hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+def test_git_webhook_disabled_without_secret(app, monkeypatch):
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(app, "GIT_WEBHOOK_SECRET", "")
+    c = TestClient(app.app)  # public: no session cookie or X-Hjernefnutt header
+    assert c.post("/api/webhook/git", content=b"{}").status_code == 404
+
+
+def test_git_webhook_verifies_signatures_and_caps_body(app, monkeypatch):
+    from fastapi.testclient import TestClient
+    secret = "webhook-secret"
+    monkeypatch.setattr(app, "GIT_WEBHOOK_SECRET", secret)
+    calls = []
+    monkeypatch.setattr(app, "trigger_webhook_sync", lambda: calls.append(1))
+    c = TestClient(app.app)
+    body = b'{"ref":"refs/heads/main"}'
+    sig = _sig(secret, body)
+
+    for hdrs in (
+        {},
+        {"X-Forgejo-Signature": ""},
+        {"X-Forgejo-Signature": "deadbeef"},
+        {"X-Gitea-Signature": "deadbeef"},
+        {"X-Hub-Signature-256": sig},  # missing sha256= prefix
+        {"X-Hub-Signature-256": "sha256=deadbeef"},
+        [(b"x-forgejo-signature", b"\xe9" * 10)],  # non-ASCII must not 500 in compare_digest
+        {"X-Gitlab-Token": secret},
+    ):
+        assert c.post("/api/webhook/git", content=body, headers=hdrs).status_code == 401
+    assert calls == []
+
+    big = b"x" * (1024 * 1024 + 1)
+    assert c.post("/api/webhook/git", content=big, headers={"X-Forgejo-Signature": _sig(secret, big)}).status_code == 413
+    assert calls == []
+
+    for hdrs in (
+        {"X-Forgejo-Signature": sig},
+        {"X-Gitea-Signature": sig.upper()},
+        {"X-Hub-Signature-256": f"sha256={sig}"},
+    ):
+        r = c.post("/api/webhook/git", content=body, headers=hdrs)
+        assert r.status_code == 202 and r.json() == {"ok": True}
+    assert len(calls) == 3
+
+
+def test_git_webhook_syncs_vaults_with_remote_and_coalesces(app, monkeypatch, tmp_path):
+    import time
+    from fastapi.testclient import TestClient
+    from meilisearch import Client
+    from hjernefnutt.vault import Vault
+
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    seed = tmp_path / "seed"
+    subprocess.run(["git", "clone", "-q", str(remote), str(seed)], check=True, capture_output=True)
+    (seed / "first.md").write_text("# First\n")
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    subprocess.run(["git", "-C", str(seed), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(seed), *ident, "commit", "-q", "-m", "first"], check=True)
+    subprocess.run(["git", "-C", str(seed), "push", "-q", "origin", "HEAD:main"], check=True)
+
+    cloned = tmp_path / "shared"
+    subprocess.run(["git", "clone", "-q", str(remote), str(cloned)], check=True, capture_output=True)
+    sv = Vault("t-s", cloned, Client("http://unused"), tmp_path / "sf")
+    pv = Vault("t-p", tmp_path / "private", Client("http://unused"), tmp_path / "pf")  # no remote
+    sv.index_text = sv.unindex = pv.index_text = pv.unindex = lambda *a, **k: None
+    monkeypatch.setattr(app, "vaults", {"mcp": sv, "private": pv})
+    secret = "webhook-secret"
+    monkeypatch.setattr(app, "GIT_WEBHOOK_SECRET", secret)
+
+    # First verify burst coalescing and non-blocking 202
+    started, release, done = threading.Event(), threading.Event(), threading.Event()
+    calls = []
+    real_sync = sv.git_sync
+
+    def tracked_sync():
+        calls.append(1)
+        if len(calls) == 1:
+            started.set()
+            assert release.wait(timeout=5)
+        real_sync()
+        if len(calls) == 2:
+            done.set()
+
+    monkeypatch.setattr(sv, "git_sync", tracked_sync)
+    monkeypatch.setattr(pv, "git_sync", lambda: pytest.fail("local-only vault should not sync on webhook"))
+
+    # Push a new note to remote before triggering
+    (seed / "pushed.md").write_text("# Pushed\n")
+    subprocess.run(["git", "-C", str(seed), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(seed), *ident, "commit", "-q", "-m", "pushed"], check=True)
+    subprocess.run(["git", "-C", str(seed), "push", "-q", "origin", "HEAD:main"], check=True)
+
+    c = TestClient(app.app)
+    body = b"{}"
+    hdr = {"X-Forgejo-Signature": _sig(secret, body)}
+    assert c.post("/api/webhook/git", content=body, headers=hdr).status_code == 202
+    assert started.wait(timeout=2)
+    # 4 pushes during an active sync coalesce into at most 1 follow-up sync
+    for _ in range(4):
+        assert c.post("/api/webhook/git", content=body, headers=hdr).status_code == 202
+    release.set()
+    assert done.wait(timeout=5)
+    # Give the worker loop a moment to clear _webhook_running
+    deadline = time.monotonic() + 2
+    while app._webhook_running and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert len(calls) == 2
+    assert sv.read("pushed.md") == "# Pushed\n"

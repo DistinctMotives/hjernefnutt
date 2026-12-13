@@ -1163,9 +1163,31 @@ class Vault:
             d.rmdir()
             d = d.parent
 
+    def _uncommitted(self) -> set[str]:
+        if not (self.root / ".git").exists():
+            return set()
+        try:
+            parts = self._git("status", "--porcelain", "-z", "-uall").split("\x00")
+        except subprocess.CalledProcessError:
+            return set()
+        dirty, i = set(), 0
+        while i < len(parts) and parts[i]:
+            dirty.add(parts[i][3:])
+            i += 2 if parts[i][0] in "RC" else 1
+        return dirty
+
     def recent(self, n: int = 20) -> list[dict]:
-        ps = sorted(self.notes(), key=lambda p: p.stat().st_mtime, reverse=True)[:n]
-        return [{"side": self.side, "path": self.rel(p), "mtime": int(p.stat().st_mtime)} for p in ps]
+        dates, dirty = self.last_commit_dates(), self._uncommitted()
+        rank = {path: -i for i, path in enumerate(dates)}
+        items = []
+        for p in self.notes():
+            rel = self.rel(p)
+            uncommitted = rel in dirty
+            ts = p.stat().st_mtime if uncommitted or rel not in dates else datetime.fromisoformat(dates[rel]).timestamp()
+            items.append(((uncommitted, ts, 0 if uncommitted else rank.get(rel, -len(dates))),
+                          {"side": self.side, "path": rel, "mtime": int(ts)}))
+        items.sort(key=lambda x: x[0], reverse=True)
+        return [item for _, item in items[:max(0, n)]]
 
     # ---------- links, tags, related ----------
     # ponytail: links and tags are computed by scanning every note per request (fine for a few thousand notes)
@@ -1689,6 +1711,14 @@ class Vault:
 
     def _rebasing(self) -> bool:
         return any((self.root / ".git" / d).exists() for d in ("rebase-merge", "rebase-apply"))
+
+    def has_remote(self) -> bool:
+        if not (self.root / ".git").exists():
+            return False
+        try:
+            return bool(self._git("remote").strip())
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            return False
 
     def git_sync(self):
         if not (self.root / ".git").exists():

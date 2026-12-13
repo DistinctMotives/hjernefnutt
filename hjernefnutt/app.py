@@ -50,6 +50,7 @@ if len(OWNER_PASSWORD) < 12 and not PASSWORD_FILE.exists():  # a password change
 GIT_INTERVAL = max(10, int(env.get("GIT_INTERVAL", 60)))  # 0 would run git back to back
 # pull/push with the remote only this often (commits stay every GIT_INTERVAL); start and stop always sync
 PUSH_INTERVAL = max(GIT_INTERVAL, int(env.get("PUSH_INTERVAL") or 3600))
+GIT_WEBHOOK_SECRET = env.get("GIT_WEBHOOK_SECRET", "")
 meili_child = None  # the bundled Meilisearch process, if we run one
 if env.get("MEILI_URL"):  # an external Meilisearch
     meili = Client(env["MEILI_URL"], env.get("MEILI_MASTER_KEY"))
@@ -70,7 +71,7 @@ sessions = Sessions(OWNER_USERNAME, OWNER_PASSWORD, PASSWORD_FILE, files / "sess
 chats_store = Chats(files / "chats")  # saved conversations; never in the mcp vault
 keys = ApiKeys(Path(env.get("KEYS_FILE", files / "api-keys.json")), MCP_TOKEN)
 COOKIE = "hf_session"
-PUBLIC = {"/login", "/favicon.ico", "/share", "/sw.js", "/healthz", "/readyz"}
+PUBLIC = {"/login", "/favicon.ico", "/share", "/sw.js", "/healthz", "/readyz", "/api/webhook/git"}
 
 rerank = (functools.partial(chat.rerank, RERANK_URL, RERANK_MODEL, api_key=env.get("RERANK_API_KEY", ""))
           if RERANK_URL and RERANK_MODEL else None)
@@ -951,6 +952,59 @@ def tree():
 def recent(n: int = 30):
     n = _clamp(n, 1, 200)
     return sorted(shared.recent(n) + private.recent(n), key=lambda r: r["mtime"], reverse=True)[:n]
+
+
+_webhook_lock = threading.Lock()
+_webhook_running = False
+_webhook_again = False
+
+
+def _run_webhook_sync():
+    global _webhook_running, _webhook_again
+    while True:
+        for v in vaults.values():
+            try:
+                if v.has_remote():
+                    v.git_sync()
+            except Exception:
+                log.exception("%s: webhook git sync failed", v.name)
+        with _webhook_lock:
+            if not _webhook_again:
+                _webhook_running = False
+                return
+            _webhook_again = False
+
+
+def trigger_webhook_sync():
+    global _webhook_running, _webhook_again
+    with _webhook_lock:
+        if _webhook_running:
+            _webhook_again = True
+            return
+        _webhook_running = True
+    threading.Thread(target=_run_webhook_sync, daemon=True, name="webhook-git-sync").start()
+
+
+@app.post("/api/webhook/git", status_code=202)
+async def git_webhook(request: Request):
+    """Trigger git sync on push from Forgejo/Gitea or GitHub when GIT_WEBHOOK_SECRET is set."""
+    if not GIT_WEBHOOK_SECRET:
+        raise HTTPException(404)
+    sigs = [v for h in ("x-forgejo-signature", "x-gitea-signature") if (v := request.headers.get(h)) is not None]
+    if (hub := request.headers.get("x-hub-signature-256")) is not None:
+        sigs.append(hub.removeprefix("sha256=") if hub.startswith("sha256=") else "")
+    if not sigs or not all(sigs):
+        raise HTTPException(401, "invalid signature")
+    buf = bytearray()
+    async for chunk in request.stream():
+        if len(buf) + len(chunk) > 1024 * 1024:
+            raise HTTPException(413, "payload too large")
+        buf.extend(chunk)
+    expected = hmac.new(GIT_WEBHOOK_SECRET.encode(), buf, "sha256").hexdigest().encode()
+    if not all(hmac.compare_digest(expected, s.lower().encode()) for s in sigs):
+        raise HTTPException(401, "invalid signature")
+    trigger_webhook_sync()
+    return {"ok": True}
 
 
 MAX_UPLOAD = 100 * 1024 * 1024
