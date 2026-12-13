@@ -2210,6 +2210,9 @@ async function loadGraph() {
     for (const t of targets) { const r = resolve(t, side); if (!r || r.path.startsWith('files/') || (r.side === side && r.path === path)) continue;
       const a = id(side, path), b = id(r.side, r.path); edges.set([a, b].sort().join('|'), {source: a, target: b}); }
   }
+  // the whole vault without the journal: daily notes and digests link to whatever was touched that day, so they'd be
+  // hubs tying unrelated notes together. "This note" keeps them: there they show when a note was worked on.
+  if (scope === 'all') for (const [k, n] of nodes) if ([DIR.journal, DIR.weekly].some(d => d && n.path.startsWith(d))) nodes.delete(k);
   let links = [...edges.values()].filter(l => nodes.has(l.source) && nodes.has(l.target));
   for (const l of links) { nodes.get(l.source).deg++; nodes.get(l.target).deg++; }
   let keep = [...nodes.values()];
@@ -2220,15 +2223,20 @@ async function loadGraph() {
     const near = new Set([cur]); for (let d = 0; d < 1; d++) for (const n of [...near]) (adj.get(n) || []).forEach(x => near.add(x));
     keep = keep.filter(n => near.has(n.id)); links = links.filter(l => near.has(l.source) && near.has(l.target));
   }
-  $('#graphinfo').textContent = `${keep.length} notes · ${links.length} links`;
+  $('#graphinfo').textContent = `${keep.length} notes · ${links.length} links · right-click to zoom`;
   const css = getComputedStyle(document.documentElement), c = v => css.getPropertyValue(v).trim();
+  const top = n => n.side + '/' + (n.path.includes('/') ? n.path.split('/')[0] : ''), tops = [...new Set(keep.map(top))].sort();
+  const color = n => c(`--a${tops.indexOf(top(n)) % 8}`);  // one colour per top folder (per vault), different up to 8
   graph?._destructor?.(); $('#graph').innerHTML = '';
   const el = $('#graph');
   graph = new ForceGraph(el).width(el.clientWidth).height(el.clientHeight).backgroundColor('rgba(0,0,0,0)')
     .graphData({nodes: keep.map(n => ({...n})), links: links.map(l => ({...l}))})
-    .nodeVal(n => 1 + n.deg).nodeRelSize(3).linkColor(() => c('--line2')).linkWidth(1)
-    .nodeColor(n => n.id === cur ? c('--acc') : n.side === 'private' ? c('--warn') : c('--mut'))
+    .nodeVal(n => 1 + n.deg).nodeRelSize(3).linkWidth(1)
+    .linkColor(l => typeof l.source === 'object' ? color(l.source) + '66' : c('--line2'))  // the source's colour, faint
+    .nodeColor(n => n.id === cur ? c('--acc') : color(n))
     .nodeLabel(n => esc(`${n.side}/${n.path}`)).onNodeClick(n => openNote(n.side, n.path))
+    .onNodeRightClick(n => { graph.centerAt(n.x, n.y, 500); graph.zoom(Math.max(graph.zoom(), 4), 500); })  // close enough for labels
+    .onBackgroundRightClick(() => graph.zoomToFit(400, 60))
     .nodeCanvasObjectMode(() => 'after').nodeCanvasObject((n, ctx, scale) => {
       if (scale < 1.4 && n.id !== cur && n.deg < 6) return;  // labels appear as you zoom in
       ctx.font = `${12 / scale}px ${c('--sans')}`; ctx.textAlign = 'center'; ctx.fillStyle = n.id === cur ? c('--fg') : c('--mut');
