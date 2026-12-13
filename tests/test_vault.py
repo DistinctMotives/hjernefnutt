@@ -514,6 +514,13 @@ def test_move_by_agent_cannot_write_into_protected_notes(tmp_path):
     assert r["links_updated_in"] == ["projects/ok.md"]  # not the guide, a channel, the archive or a generated note
     assert v.read("AGENT.md") == "see [[x]]\n" and "[[y]]" in v.read("projects/ok.md")
     assert v.move("inbox/y.md", "inbox/z.md", "owner (web UI)")  # the owner's own moves still update everything
+    # a note the owner already archived: the error says where it went instead of a bare "not found"
+    v.move("projects/ok.md", "archive/projects/ok.md", "owner (web UI)")
+    for tool, args in (("move_note", {"path": "projects/ok.md", "new_path": "archive/projects/ok.md"}), ("read_note", {"path": "projects/ok.md"})):
+        with pytest.raises(Exception, match=r"projects/ok\.md \(it was archived: it is now archive/projects/ok\.md\)"):
+            asyncio.run(m.call_tool(tool, args))
+    with pytest.raises(FileNotFoundError, match=r"^never\.md$"):  # nothing archived under that path: unchanged
+        v.read("never.md")
 
 
 def test_append_keeps_text_between_rules_but_drops_a_new_note_header(tmp_path):

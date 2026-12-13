@@ -1040,7 +1040,7 @@ class Vault:
         p = self.safe_path(rel)
         with self.lock:  # git_sync's rebase holds it: mid-rebase, notes made since the last push don't exist yet
             if not p.exists():
-                raise FileNotFoundError(rel)
+                raise self.missing(rel)
             return p.read_text()
 
     @staticmethod
@@ -1110,13 +1110,19 @@ class Vault:
                 return {"changed": rev != revision, "revision": rev, "content": content or "", "exists": content is not None}
             await asyncio.sleep(0.5)
 
+    def missing(self, rel: str) -> FileNotFoundError:
+        """Not found. If the same path is in the archive, say so: the note was retired, not lost (agents otherwise guess)."""
+        if not rel.startswith(ARCHIVE) and (self.root / ARCHIVE / rel).is_file():
+            return FileNotFoundError(f"{rel} (it was archived: it is now {ARCHIVE}{rel})")
+        return FileNotFoundError(rel)
+
     def update_properties(self, rel: str, set_: dict, unset: list[str], author: str, base_revision: str | None = None):
         p = self.safe_path(rel)
         rel = self.rel(p)
         with self.lock:
             text = p.read_text() if p.exists() else None
             if text is None:
-                raise FileNotFoundError(rel)
+                raise self.missing(rel)
             self.write(rel, with_properties(text, set_, unset), author, base_revision)
 
     def edit(self, rel: str, old: str, new: str, author: str, base_revision: str | None = None) -> str:
@@ -1125,7 +1131,7 @@ class Vault:
         rel = self.rel(p)
         with self.lock:
             if not p.exists():
-                raise FileNotFoundError(rel)
+                raise self.missing(rel)
             text = edited(p.read_text(), old, new)
             self.write(rel, text, author, base_revision)
             return self.revision(text)
@@ -1244,7 +1250,7 @@ class Vault:
             return []
         with self.lock:
             if not src.exists():
-                raise FileNotFoundError(rel)
+                raise self.missing(rel)
             if dst.exists():
                 raise ConflictError(new_rel, self.revision(dst.read_text()), f"{new_rel} already exists")
             if LINK_BREAKING.search(new_rel):
