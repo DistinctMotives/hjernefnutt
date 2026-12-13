@@ -2,6 +2,12 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.73 (2026-12-13)
+
+A status bar fix. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
+
+- "git sync failing" in the status bar now goes away once sync works again. Before, one failed round (a short DNS or network outage) left the message up until you opened another note or reloaded the page. Other status messages, such as "Saved", are left alone.
+
 ## 0.0.72 (2026-12-13)
 
 A clearer error when a note was archived. No reindex: the search index and Meilisearch 1.60.1 stay as they are.

@@ -2708,6 +2708,7 @@ async function status() {
   $('#hcount').textContent = SIDES.reduce((n, k) => n + (s[k]?.hidden || 0), 0) || '';  // shown in the bell
   const errs = SIDES.filter(k => s[k]?.git_error).map(k => `${k}: git sync failing`);
   if (errs.length) setSaved(errs.join(' · '), 'bad');
+  else if ($('#saved').textContent.endsWith('git sync failing')) setSaved('');  // sync works again: don't leave a stale error
   if (s.version && DIR.version && s.version !== DIR.version)  // the server was updated under this page: reload to get the matching UI
     connBar(`hjernefnutt was updated to ${s.version}. Reload to use the new version.`, true);
 }
