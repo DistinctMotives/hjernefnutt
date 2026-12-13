@@ -389,8 +389,12 @@ def test_health_unlinked_mentions_and_attachments(tmp_path):
     v.write("resources/net/net-moc.md", "# Net\n\n- [[fleet-overview]]\n", "t")
     v.write("resources/net/lonely.md", "# Lonely\n\nThe fleet overview says hi. `fleet overview` in code is ignored.\n", "t")
     v.write("projects/p.md", "# P\n", "t")
+    v.write("resources/net/dated.md", "# Only in the journal\n", "t")  # a digest lists every new note: not a real link
+    v.write("journal/2026-01-05.md", "# 2026-01-05\n\nWorked on [[dated]].\n", "t")
+    v.write("journal/weekly/2026-W02.md", "# W02\n\n## New notes\n- [[resources/net/dated]]\n", "t")
     known = {k for p in v.notes() for k in (link_key(v.rel(p)), v.rel(p).removesuffix(".md").lower())}
     h = v.health(known)
+    assert "resources/net/dated.md" in h["orphans"]
     assert h["broken"] == [{"path": "resources/net/fleet-overview.md", "target": "missing-note"}]
     assert "resources/net/lonely.md" in h["orphans"] and "resources/net/fleet-overview.md" not in h["orphans"]
     assert h["no_status"] == ["projects/p.md"]

@@ -1493,7 +1493,9 @@ class Vault:
         return dates
 
     def health(self, known: set[str], stale_days: int = 180, verify_days: int = VERIFY_DAYS) -> dict:
-        """Broken [[links]] (digests and archive left out: they name old paths), notes nothing links to, projects without status, notes untouched for stale_days,
+        """Broken [[links]] (digests and archive left out: they name old paths), notes no other note links to (links from
+        journal days, digests, archive, channels and templates don't count: a digest lists every new note), projects
+        without status, notes untouched for stale_days,
         notes whose verified: date is older than verify_days.
         known = every link key (name and path) that resolves in any vault."""
         skip = folders(ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, WEEKLY) + (("chats/",) if self.side == "private" else ())  # chat transcripts are a log
@@ -1506,7 +1508,8 @@ class Vault:
                 if not t or re.search(r"\.(png|jpe?g|gif|webp|pdf)$", t, re.I):
                     continue
                 k = link_key(t)
-                linked.add(k)
+                if not rel.startswith(skip):
+                    linked.add(k)
                 if k not in known and t.lower().removesuffix(".md") not in known and not rel.startswith((ARCHIVE, WEEKLY)):
                     broken.append({"path": rel, "target": t})
         orphans = [r for r in texts if not r.startswith(skip + (INBOX,)) and "/" in r
