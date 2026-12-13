@@ -44,6 +44,10 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
 
 - Editor with a live preview: side by side, or either one alone. Wikilinks, callouts, Mermaid diagrams, maths in
   diagrams, embeds and tables. Paste an image and it's saved to `attachments/`.
+- New note and the phone's share menu can start from a note in the vault's `templates/` folder ("Blank" stays the
+  default): `{{date}}`, `{{time}}` and `{{title}}` are filled in, while Templater's `<% … %>` and everything else are
+  left for Obsidian to fill. With no templates folder the dialogs look as they always did. The journal button starts
+  today's note from `JOURNAL_TEMPLATE` (e.g. `journal.md` in `templates/`) when that file exists.
 - Backlinks under each note, plus *unlinked mentions*: notes that name this one without linking to it.
 - History of every note: view an old version, restore it, or copy it beside the original.
 - Invisible characters (zero-width, text direction, Unicode tags) show as red labels, because they can hide

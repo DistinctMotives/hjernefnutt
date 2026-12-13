@@ -146,6 +146,9 @@ def folders(*ds: str) -> tuple[str, ...]:
 ARCHIVE = _folder("ARCHIVE_DIR", "archive")  # retired notes: left out of health checks, suggestions and the digest
 CHANNELS = _folder("CHANNELS_DIR", "channels")  # append-only conversation notes
 TEMPLATES = _folder("TEMPLATES_DIR", "templates")  # not indexed
+# The journal button's template, by name inside TEMPLATES (e.g. JOURNAL_TEMPLATE=journal.md); "" = none, the button makes a bare note
+_jt = os.environ.get("JOURNAL_TEMPLATE", "").strip()
+JOURNAL_TEMPLATE = _plain("JOURNAL_TEMPLATE", _jt) if _jt else ""
 ATTACHMENTS = _folder("ATTACHMENTS_DIR", "attachments")  # pasted and clipped images
 PROJECTS = _folder("PROJECTS_DIR", "projects")  # notes that should carry status:
 GUIDE = os.environ.get("AGENT_GUIDE", "").strip() or "AGENT.md"  # the vault's instructions for agents
@@ -397,6 +400,16 @@ def _without_new_note_header(text: str) -> str:
     return "\n".join(rest[first + 1:]).strip("\n") + "\n"
 
 
+PLACEHOLDER = re.compile(r"\{\{(date|time|title)\}\}")
+
+
+def fill_template(text: str, title: str, now: datetime | None = None) -> str:
+    """Fill a template's {{date}}, {{time}} and {{title}} (local time). Templater's <% … %> and any other text stay
+    as they are — the vault is shared with Obsidian, where Templater fills those in."""
+    now = now or datetime.now().astimezone()
+    return PLACEHOLDER.sub(lambda m: {"date": now.strftime("%Y-%m-%d"), "time": now.strftime("%H:%M"), "title": title}[m.group(1)], text)
+
+
 def _fm_match(actual, wanted) -> bool:
     """A frontmatter value matches a filter value: equal as text (case-insensitive), or contained in a list.
     None as the filter value means the key is missing."""
@@ -485,6 +498,25 @@ class Vault:
             parts = p.relative_to(self.root).parts
             if not any(x.startswith(".") for x in parts) and not self.skipped("/".join(parts)) and self.inside(p):
                 yield p
+
+    def templates(self) -> list[dict]:
+        """The notes in the templates folder (path and title), for the New note dialog and the share target.
+        Empty when the vault has no templates folder."""
+        out = []
+        for p in sorted((self.root / TEMPLATES).rglob("*.md")) if (self.root / TEMPLATES).is_dir() else []:
+            parts = p.relative_to(self.root).parts
+            if not any(x.startswith(".") for x in parts) and self.inside(p):
+                out.append({"path": self.rel(p), "title": p.stem})
+        return out
+
+    def template(self, rel: str) -> str:
+        """A client-given template path, validated to a note inside the templates folder: no traversal out of it."""
+        r = self.canon(rel)  # resolves ../, absolute paths, non-.md and dotted parts away
+        if not r.startswith(TEMPLATES):
+            raise PathError(f"{rel!r} is not in the templates folder ({TEMPLATES})")
+        if not self.inside(self.safe_path(r)) or not self.safe_path(r).is_file():
+            raise FileNotFoundError(rel)
+        return r
 
     # ---------- index ----------
     def setup(self):
