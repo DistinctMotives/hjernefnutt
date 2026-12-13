@@ -20,3 +20,15 @@ All settings are environment variables; [`.env.example`](../.env.example) lists 
 | `PRIVATE_EMBED_*` | The same for the private vault, set separately: it never uses the `EMBED_*` settings. Use only a server you run and trust. With your own Meilisearch, allow internal addresses there with `MEILI_EXPERIMENTAL_ALLOWED_IP_NETWORKS=any`; the bundled one does. |
 | `DIGEST` | Weekly digest note: `auto` (default; last week's is written by itself), `manual` (only the button on the Changes page) or `off`. Settings in the web UI overrides it. |
 | `MCP_TOKEN` | Legacy shared bearer token; its changes are recorded as `mcp-token`. Prefer one API key per agent. |
+
+## Health checks
+
+Both need no login and return only a status code.
+
+| Endpoint | For | Status |
+|---|---|---|
+| `GET /healthz` | liveness probe | 200 while the app serves requests. |
+| `GET /readyz` | readiness probe | 200 when Meilisearch answers and each vault's git loop is running, else 503. A git remote that is down does not fail it. |
+
+Neither answers until startup is done (opening a large index takes minutes), so give a liveness probe a startup delay.
+The bundled Meilisearch is restarted if it exits.
