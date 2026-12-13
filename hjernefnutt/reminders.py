@@ -1,11 +1,16 @@
-"""Due dates in notes: what's overdue or due today, and one morning summary through NOTIFY_URL.
+"""What goes out through NOTIFY_URL on a schedule: one morning summary of due dates, and batched agent writes.
 
 Dates live in the notes themselves (a task's `📅 YYYY-MM-DD`, a note's `due:` or `review:`), so there is nothing to
-store here except the day the last summary went out."""
+store here except the day the last summary went out and the agent writes not yet reported."""
 import asyncio
+import functools
+import json
 import logging
+import subprocess
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 log = logging.getLogger("hjernefnutt.reminders")
 MAX_LINES = 12  # one message, however many dates agents write
@@ -86,14 +91,93 @@ def tick(vaults: dict, notify, state: Path, hour: int, now: datetime | None = No
     if not hour <= now.hour < hour + WINDOW or (state.exists() and state.read_text().strip() == today):
         return False
     msg = summary(dated(vaults), now.date())
-    if msg:
-        send = getattr(notify, "now", None)  # the blocking form when there is one: a failed send is retried next round
-        if send and not send(*msg):
-            return False
-        if not send:
-            notify(*msg)
+    if msg and not _deliver(notify, msg):
+        return False
     state.write_text(today)  # also on a quiet day: a restart later today doesn't send it after all
     return bool(msg)
+
+
+def _deliver(notify, msg: tuple[str, str]) -> bool:
+    send = getattr(notify, "now", None)  # the blocking form when there is one: a failed send is retried next round
+    if send:
+        return send(*msg)
+    notify(*msg)
+    return True
+
+
+def watch_writes(vaults: dict, state: Path, every):
+    """Queue agent writes to the mcp vault, and only that one: private note names never reach the notification.
+    `every()` is the owner's current interval in minutes (None = off)."""
+    v = vaults["mcp"]
+    v.on_commit = functools.partial(record, v, state, every)
+
+
+def _queued(state: Path) -> list[dict]:
+    try:
+        return json.loads(state.read_text())
+    except (OSError, ValueError):
+        return []
+
+
+def record(v, state: Path, every, commit: str, authors: dict):
+    """Queue a commit's agent writes (called under v.lock). Nothing is kept while the setting is off."""
+    if not every():
+        return
+    try:
+        stat = v._git("show", "--numstat", "--format=", "--no-renames", commit)
+        lines = {p: (a, d) for a, d, p in (l.split("\t", 2) for l in stat.splitlines() if l)}
+        new = [{"agent": who, "path": path, "add": int(a), "del": int(d), "at": time.time()}
+               for path, (a, d) in lines.items() if path.endswith(".md") and not v.skipped(path) and a.isdigit()
+               for who in sorted(authors.get(path, ()))
+               if not who.startswith(("owner", "hjernefnutt")) and not who.endswith("(approved by owner)")]
+        if new:
+            state.write_text(json.dumps(_queued(state) + new))
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        log.exception("agent write not queued for notification")  # the commit itself went fine
+
+
+def writes_message(queued: list[dict], url: str) -> tuple[str, str]:
+    """(title, text): one line per agent and note, its writes added up."""
+    total = {}
+    for x in queued:
+        n = total.setdefault((x["agent"], x["path"]), [0, 0])
+        n[0] += x["add"]
+        n[1] += x["del"]
+    notes = len({path for _, path in total})
+    lines = [f"{who}: {path.removesuffix('.md')} +{a} \u2212{d}" for (who, path), (a, d) in total.items()]
+    if len(lines) > MAX_LINES:
+        lines[MAX_LINES:] = [f"and {len(lines) - MAX_LINES} more"]
+    if url:
+        agents = {who for who, _ in total}
+        lines.append(f"{url}/#/changes" + (f"/{quote(agents.pop())}" if len(agents) == 1 else ""))
+    return f"hjernefnutt: agent writes to {notes} note{'s' * (notes != 1)}", "\n".join(lines)
+
+
+def send_writes(v, notify, state: Path, every: int | None, url: str, now: float | None = None) -> bool:
+    """Send the queued writes once the oldest has waited `every` minutes, so there's at most one message per interval.
+    True if a message went out."""
+    with v.lock:
+        if not every:  # turned off: what was queued is dropped, not sent when it's turned on again
+            state.unlink(missing_ok=True)
+            return False
+        queued = _queued(state)
+    if not queued or (now or time.time()) - queued[0]["at"] < every * 60:
+        return False
+    if not _deliver(notify, writes_message(queued, url)):
+        return False
+    with v.lock:  # keep what was written while sending
+        state.write_text(json.dumps(_queued(state)[len(queued):]))
+    return True
+
+
+async def writes_loop(v, notify, state: Path, every, url: str):
+    """Every 30 seconds: send the queued agent writes if their interval is up."""
+    while True:
+        try:
+            await asyncio.to_thread(send_writes, v, notify, state, every(), url)
+        except Exception:
+            log.exception("agent write notification failed")
+        await asyncio.sleep(30)
 
 
 async def loop(vaults: dict, notify, state: Path, hour):

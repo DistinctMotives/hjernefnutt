@@ -119,6 +119,20 @@ def test_mcp_needs_a_key(app, client):
     assert r.status_code == 401 and not app.shared.safe_path("x.md").exists()
 
 
+def test_rejected_mcp_auth_logs_client_address_not_the_key(app, client, caplog):
+    import logging
+    key = "revoked-key-0123456789abcdef"
+    with caplog.at_level(logging.WARNING, logger="hjernefnutt"):
+        r = client.post("/mcp", headers={"Authorization": f"Bearer {key}"},
+                        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                              "params": {"name": "search", "arguments": {"query": "x"}}})
+    assert r.status_code == 401
+    recs = [x for x in caplog.records if "rejected MCP auth" in x.getMessage()]
+    assert len(recs) == 1  # one line per rejected call
+    assert "testclient" in recs[0].getMessage()  # TestClient's client address
+    assert key not in caplog.text  # the key is never logged, not even part of it
+
+
 def test_share_target_survives_login(app):
     from fastapi.testclient import TestClient
     c = TestClient(app.app)
@@ -438,6 +452,17 @@ def test_morning_summary_hour_follows_settings(app, client):
     assert app.remind_hour() == 8
 
 
+def test_agent_write_notifications_follow_settings(app, client):
+    set_ = lambda m: client.patch("/api/prefs", json={"settings": json.dumps({"notifyWrites": m})})  # noqa: E731
+    assert app.notify_writes() is None  # off unless chosen
+    set_("15")
+    assert app.notify_writes() == 15
+    for bad in ("off", "0", "-5", "soon"):
+        set_(bad)
+        assert app.notify_writes() is None
+    client.patch("/api/prefs", json={"settings": "{}"})
+
+
 def test_templates_are_listed_filled_and_confined_to_the_folder(app, client):
     from datetime import datetime
     # no templates folder yet: the endpoint lists nothing, and the dialogs look as they always did
@@ -469,3 +494,69 @@ def test_front_end_loads_nothing_from_other_servers(app):
     remote = re.compile(r"""(\bsrc\s*=\s*|url\(\s*|@import\s+|<link\b[^>]*\bhref\s*=\s*)["']?(https?:)?//""", re.I)
     for f in [*static.glob("*.html"), *static.glob("*.js"), *static.glob("pwa/*.webmanifest")]:
         assert not remote.search(f.read_text()), f"{f.name} loads something from another server"
+
+
+def test_healthz_and_readyz_need_no_session(app):
+    from fastapi.testclient import TestClient
+    c = TestClient(app.app)
+    r = c.get("/healthz", follow_redirects=False)
+    assert r.status_code == 200 and r.content == b""
+    r = c.get("/readyz", follow_redirects=False)  # nothing listens on MEILI_URL, no git loops yet
+    assert r.status_code == 503 and r.content == b""
+
+
+def test_readyz_follows_meili_through_a_restart_and_git_loops(app, tmp_path, monkeypatch):
+    import asyncio
+    import time
+    from fastapi.testclient import TestClient
+    from hjernefnutt import meili
+    from test_index_startup import _addr, _fake
+    serve = """
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers()
+host, port = sys.argv[sys.argv.index("--http-addr") + 1].split(":")
+HTTPServer((host, int(port)), H).serve_forever()"""
+    url, _, child = meili.start(tmp_path, _fake(tmp_path, serve), timeout=5, addr=_addr())
+    monkeypatch.setattr(app, "meili_child", child)
+    monkeypatch.setattr(app.meili.config, "url", url)
+    calls, die = [], threading.Event()
+
+    async def forever(*_):
+        await asyncio.Event().wait()
+
+    async def git_loop(*_):
+        while not die.is_set():
+            await asyncio.sleep(0.05)
+    monkeypatch.setattr(app.digest, "loop", forever)
+    for v in app.vaults.values():
+        for name in ("git_sync", "setup", "check_embedder"):
+            monkeypatch.setattr(v, name, lambda v=v, name=name: calls.append((v.side, name)))
+        monkeypatch.setattr(v, "reindex", lambda v=v: calls.append((v.side, "reindex")))
+        monkeypatch.setattr(v, "watch", forever)
+        monkeypatch.setattr(v, "git_loop", git_loop)
+
+    def wait_for(status):
+        end = time.monotonic() + 10
+        while (got := c.get("/readyz").status_code) != status and time.monotonic() < end:
+            time.sleep(0.05)
+        assert got == status
+
+    with TestClient(app.app) as c:
+        wait_for(200)
+        first = child.proc
+        calls.clear()
+        first.kill()
+        first.wait()
+        assert c.get("/readyz").status_code == 503 and c.get("/healthz").status_code == 200
+        wait_for(200)
+        assert child.proc is not first
+        time.sleep(0.5)
+        assert {(s, n) for s, n in calls if n != "git_sync"} == {
+            (s, n) for s in ("mcp", "private") for n in ("setup", "reindex", "check_embedder")}
+        die.set()  # a git loop that ended: not ready
+        wait_for(503)
+    assert child.proc.poll() is not None  # shutdown stopped it, and nothing restarted it
+    for v in app.vaults.values():
+        v.stopping.clear()
