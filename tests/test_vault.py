@@ -529,3 +529,42 @@ def test_session_cookie_with_odd_characters_is_just_invalid(tmp_path):
 def test_image_ships_what_the_app_reads_at_runtime():  # 0.0.41-0.0.64 images showed version "unknown"
     final = (Path(__file__).parent.parent / "Dockerfile").read_text().rsplit("\nFROM ", 1)[1]
     assert re.search(r"^COPY .*\bpyproject\.toml\b", final, re.M) and re.search(r"^COPY .*\bCHANGELOG\.md\b", final, re.M)
+
+
+def test_list_recent_after_fresh_clone_and_uncommitted_first(tmp_path):
+    import asyncio
+    from hjernefnutt import mcp_server
+
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    seed = tmp_path / "seed"
+    subprocess.run(["git", "clone", "-q", str(remote), str(seed)], check=True, capture_output=True)
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    for name, when in [("oldest.md", "2024-01-01T12:00:00Z"), ("middle.md", "2025-06-01T12:00:00Z"), ("newest.md", "2026-01-01T12:00:00Z")]:
+        (seed / name).write_text(f"# {name}\n")
+        git(seed, "add", "-A")
+        git(seed, *ident, "commit", "-q", "-m", name, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)
+    git(seed, "push", "-q", "origin", "HEAD:main")
+
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", str(remote), str(clone)], check=True, capture_output=True)
+    # Give every cloned file the same checkout mtime, or reverse them: commit dates must still win
+    os.utime(clone / "newest.md", (1_700_000_000, 1_700_000_000))
+    os.utime(clone / "middle.md", (1_700_000_100, 1_700_000_100))
+    os.utime(clone / "oldest.md", (1_700_000_200, 1_700_000_200))
+
+    v = mk(clone)
+    got = v.recent(10)
+    assert [x["path"] for x in got] == ["newest.md", "middle.md", "oldest.md"]
+    assert got[0]["mtime"] > got[1]["mtime"] > got[2]["mtime"]
+    m = mcp_server.build(v)
+    mcp_res = asyncio.run(m.call_tool("list_recent", {"n": 10})).structured_content["result"]
+    assert [x["path"] for x in mcp_res] == ["newest.md", "middle.md", "oldest.md"]
+
+    # Uncommitted changes (modified tracked file and new untracked nested file) come first
+    (clone / "oldest.md").write_text("edited\n")
+    (clone / "sub").mkdir()
+    (clone / "sub" / "draft.md").write_text("draft\n")
+    os.utime(clone / "sub" / "draft.md", (1_700_000_000, 1_700_000_000))
+    os.utime(clone / "oldest.md", (1_700_000_050, 1_700_000_050))
+    assert [x["path"] for x in v.recent(10)] == ["oldest.md", "sub/draft.md", "newest.md", "middle.md"]
