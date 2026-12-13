@@ -6,8 +6,9 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN UV_PYTHON_DOWNLOADS=never uv sync --frozen --no-dev --no-install-project --python /usr/local/bin/python3
 
-FROM python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
-# Debian security fixes land on every build, even before the pinned base image is rebuilt. The system pip is
+FROM python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 AS runtime
+# CI never takes this stage from cache (no-cache-filters: runtime), so each CI build installs the current Debian
+# security fixes, even before the pinned base image is rebuilt. The system pip is
 # unused (uv installs the app into /app/.venv) and only carries its own outdated copies of urllib3 and msgpack.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git openssh-client tzdata \
  && rm -rf /var/lib/apt/lists/* \
