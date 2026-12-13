@@ -412,6 +412,19 @@ def _tags(fm: dict) -> list[str]:
     t = fm.get("tags") or []
     return [str(x) for x in t] if isinstance(t, list) else [str(t)]
 
+def _git_running() -> bool:
+    # shortcut: sees only this PID namespace; a git process in another container sharing the vault goes unnoticed
+    if not os.path.isdir("/proc"):
+        return True  # can't tell: leave the lock
+    for comm in glob.glob("/proc/[0-9]*/comm"):
+        try:
+            if Path(comm).read_text().strip() == "git":
+                return True
+        except OSError:  # the process ended meanwhile
+            pass
+    return False
+
+
 class Vault:
     def __init__(self, name: str, root: str | Path, meili: Client, files_dir: str | Path,
                  skip_dirs: tuple[str, ...] = (), side: str = "", embedder: dict | None = EMBEDDER):
@@ -442,6 +455,30 @@ class Vault:
         if not (self.root / ".git").exists():  # a plain folder becomes a local-only repo: history, Changes and undo work
             self._init_git()
         subprocess.run(["git", "-C", str(self.root), "config", "core.symlinks", "false"], capture_output=True)  # no links out
+        self._recover()
+
+    def _recover(self):
+        """At startup, clear what a killed process left behind and would block every sync."""
+        git = self.root / ".git"
+        snapshot = git / "hjernefnutt-index"
+        try:
+            if (git / "index.lock").exists() and not _git_running():
+                (git / "index.lock").unlink()
+                log.warning("%s: removed a stale .git/index.lock", self.name)
+            if self._rebasing():
+                # --abort resets hard: first keep what was written since the rebase stopped reachable in a ref
+                env = {**os.environ, "GIT_INDEX_FILE": str(snapshot)}
+                self._git("add", "-A", env=env)
+                tree = self._git("write-tree", env=env).strip()
+                commit = self._git("commit-tree", tree, "-p", "HEAD", "-m", "before aborting a leftover rebase").strip()
+                self._git("update-ref", "--create-reflog", "refs/hjernefnutt/aborted-rebase", commit)
+                self._git("rebase", "--abort")
+                log.warning("%s: aborted a leftover rebase; the files as they were are in refs/hjernefnutt/aborted-rebase",
+                            self.name)
+        except (OSError, subprocess.SubprocessError) as e:  # git_sync reports what is still blocked
+            log.warning("%s: startup recovery failed: %s", self.name, getattr(e, "stderr", None) or e)
+        finally:
+            snapshot.unlink(missing_ok=True)
 
     def _init_git(self):
         self.root.mkdir(parents=True, exist_ok=True)
@@ -1414,10 +1451,10 @@ class Vault:
         self.unindex(f"files/{p.name}")
 
     # ---------- git: sync, history, changes, undo ----------
-    def _git(self, *a: str) -> str:
+    def _git(self, *a: str, env: dict | None = None) -> str:
         # quotePath off: git prints "bøker.md" as is, not quoted with octal escapes
         return subprocess.run(["git", "-C", str(self.root), "-c", "core.quotePath=false", *a], check=True,
-                              capture_output=True, text=True, timeout=120).stdout
+                              capture_output=True, text=True, timeout=120, env=env).stdout
 
     def _log(self, *a: str) -> list[dict]:
         """Commits as {commit, date, author, subject, actors{path: [actor, ...]}, files[(status, path)]}."""
@@ -1663,7 +1700,12 @@ class Vault:
 
     async def git_loop(self, interval: int = 60, push_interval: int = 0):
         while True:
-            await asyncio.to_thread(self.sync_round, push_interval)
+            try:
+                await asyncio.to_thread(self.sync_round, push_interval)
+            except Exception as e:  # what git_sync doesn't catch (e.g. OSError from fork) must not end the loop
+                log.exception("%s: git sync round failed", self.name)
+                self.git_error = f"{type(e).__name__}: {e}"[-500:]
+                self._count_sync()
             try:
                 await asyncio.to_thread(self.retry_failed)
             except Exception:  # Meilisearch unreachable: try again next round

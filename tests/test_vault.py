@@ -1,4 +1,5 @@
 """Regression tests for the vault-core findings of the external audit. No Meilisearch needed: indexing is stubbed."""
+import asyncio
 import os
 import re
 import subprocess
@@ -529,3 +530,61 @@ def test_session_cookie_with_odd_characters_is_just_invalid(tmp_path):
 def test_image_ships_what_the_app_reads_at_runtime():  # 0.0.41-0.0.64 images showed version "unknown"
     final = (Path(__file__).parent.parent / "Dockerfile").read_text().rsplit("\nFROM ", 1)[1]
     assert re.search(r"^COPY .*\bpyproject\.toml\b", final, re.M) and re.search(r"^COPY .*\bCHANGELOG\.md\b", final, re.M)
+
+
+def test_git_loop_survives_an_unexpected_error(tmp_path):  # #24
+    v = mk(tmp_path / "v")
+    v.retry_failed = lambda: None
+    real, seen = v.git_sync, []
+
+    def fail_once():
+        seen.append((v.git_error, v.git_fails))
+        if len(seen) == 1:
+            raise OSError("cannot fork")
+        real()
+    v.git_sync = fail_once
+
+    async def run():
+        loop = asyncio.create_task(v.git_loop(0, 0))
+        while len(seen) < 3 and not loop.done():
+            await asyncio.sleep(0.01)
+        loop.cancel()
+    asyncio.run(run())
+    assert seen[1:3] == [("OSError: cannot fork", 1), ("", 0)]
+
+
+def stopped_rebase(tmp_path):
+    """A vault repo left mid-rebase on a conflict in a.md, as a killed process leaves it."""
+    v = mk(tmp_path / "v")
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    v.write("a.md", "base\n", "alice"); v.write("b.md", "base\n", "alice"); v.git_sync()
+    git(v.root, "switch", "-qc", "other")
+    (v.root / "a.md").write_text("theirs\n"); git(v.root, *ident, "commit", "-qam", "theirs")
+    git(v.root, "switch", "-q", "main")
+    v.write("a.md", "mine\n", "alice"); v.git_sync()
+    with pytest.raises(subprocess.CalledProcessError):
+        git(v.root, *ident, "rebase", "other")
+    assert v._rebasing()
+    return v
+
+
+def test_startup_aborts_a_leftover_rebase(tmp_path):  # #24
+    v = stopped_rebase(tmp_path)
+    (v.root / "b.md").write_text("written while blocked\n")
+    (v.root / "new.md").write_text("new while blocked\n")
+    v = mk(v.root)
+    v.git_sync()
+    assert v.git_error == "" and not v._rebasing()
+    assert v.read("a.md") == "mine\n" and v.read("new.md") == "new while blocked\n"
+    # --abort resets hard: what was written meanwhile stays reachable
+    assert git(v.root, "show", "refs/hjernefnutt/aborted-rebase:b.md") == "written while blocked\n"
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_startup_removes_a_stale_index_lock(tmp_path, monkeypatch, running):  # #24
+    monkeypatch.setattr("hjernefnutt.vault._git_running", lambda: running)
+    v = mk(tmp_path / "v")
+    lock = v.root / ".git" / "index.lock"
+    lock.touch()
+    v = mk(v.root)
+    assert lock.exists() == running
