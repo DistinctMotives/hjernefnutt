@@ -347,7 +347,6 @@ def edited(text: str, old: str, new: str) -> str:
     return text.replace(old, new, 1)
 
 
-ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 ENTRY_DATE = re.compile(r"^\s*(?:[-*+]|\d+[.)])?\s*\**\s*(\d{4}-\d{2}-\d{2})")  # a date starting a line or list item
 
 
