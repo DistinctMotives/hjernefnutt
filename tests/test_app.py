@@ -357,6 +357,8 @@ def test_combine_scan_keeps_only_conflicts_quoted_from_the_notes(app, client, mo
     monkeypatch.setattr(app.chat, "combine", model)
     lines = [json.loads(x) for x in client.post("/api/health/combine-scan").text.splitlines()]
     assert len([x for x in lines if "conflict" in x]) == 2 and lines[-1]["done"]
+    # kept across restarts, owner-only: it quotes lines from private notes
+    assert app.COMBINED.stat().st_mode & 0o777 == 0o600 and app._load_scan() == app.combined
     c = client.get("/api/health").json()["combine"]["conflicts"]
     assert [(x["side"], x["path"], x["says"], x["other"], x["other_says"]) for x in c] == [
         ("mcp", "hosts/db.md", "runs on host beta now", "hosts/web.md", "the web server runs on host alpha"),

@@ -1212,7 +1212,17 @@ def _known_links() -> set[str]:
     return known
 
 
-combined: dict = {"scanned": None, "pairs": [], "conflicts": []}  # last "could be combined" scan; kept in memory (it costs a model call per pair)
+COMBINED = files / "health-scan.json"  # the last "could be combined" scan, kept across restarts (it quotes note lines: 0600)
+
+
+def _load_scan() -> dict:
+    try:
+        return {"scanned": None, "pairs": [], "conflicts": []} | json.loads(COMBINED.read_text())
+    except (OSError, ValueError, TypeError):
+        return {"scanned": None, "pairs": [], "conflicts": []}
+
+
+combined: dict = _load_scan()  # rows whose notes or quoted lines are gone are dropped when shown (alive, holds)
 ASIDE = files / "health-aside.json"  # pairs and conflicts the owner set aside: later scans leave them out (it names notes: 0600)
 aside_lock = threading.Lock()
 
@@ -1308,6 +1318,7 @@ async def combine_scan():
                 found.append(x)
                 yield json.dumps({"pair": x}) + "\n"
         combined.update(scanned=int(time.time()), pairs=found, conflicts=conflicts)
+        _write_private(COMBINED, combined)
         yield json.dumps({"checked": len(todo), "total": len(todo), "done": True}) + "\n"
     return StreamingResponse(run(), media_type="application/x-ndjson")
 

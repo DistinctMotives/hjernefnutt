@@ -445,8 +445,10 @@
   select.txt { background:var(--panel); border:1px solid var(--line2); border-radius:9px; padding:9px 10px; color:var(--fg); font:inherit; }
   .tree .drop-target { background:var(--sel) !important; outline:1px dashed var(--acc); } #ask-up .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
   .lockc { color:var(--warn); }
-  #graphbar { position:absolute; z-index:2; top:14px; left:16px; display:flex; align-items:center; gap:12px; }
-  #graphbar .seg { background:var(--bg); } #graph { position:absolute; inset:0; }
+  #graphbar { position:absolute; z-index:2; top:14px; left:16px; right:16px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; pointer-events:none; }
+  #graphbar .seg { background:var(--bg); pointer-events:auto; } #graphbar .seg button { white-space:nowrap; }
+  #graphkey { flex-basis:100%; display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--mut); text-shadow:0 0 3px var(--bg), 0 0 3px var(--bg); }  /* halo: stays readable over nodes */
+  #graphkey span { display:inline-flex; align-items:center; gap:6px; } #graphkey i { width:8px; height:8px; border-radius:50%; background:var(--k); } #graph { position:absolute; inset:0; }
   textarea.txt { font:inherit; line-height:1.5; }
   .thread { max-width:860px; margin:0 auto; padding:26px 40px 30px; }
   .cmsg { padding:12px 0; border-bottom:1px solid var(--line); } .cmsg:last-child { border:0; }
@@ -646,7 +648,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
     </section>
     <section id="v-graph" class="view" hidden style="position:relative;overflow:hidden">
       <div id="graphbar"><div class="seg" role="group" aria-label="Graph scope"><button data-scope="local">This note</button><button data-scope="all">Whole vault</button></div>
-        <span class="mut" id="graphinfo"></span></div>
+        <span class="mut" id="graphinfo"></span><div id="graphkey" aria-label="Folder colours"></div></div>
       <div id="graph"></div>
     </section>
     <section id="v-tasks" class="view" hidden></section>
@@ -2223,10 +2225,11 @@ async function loadGraph() {
     const near = new Set([cur]); for (let d = 0; d < 1; d++) for (const n of [...near]) (adj.get(n) || []).forEach(x => near.add(x));
     keep = keep.filter(n => near.has(n.id)); links = links.filter(l => near.has(l.source) && near.has(l.target));
   }
-  $('#graphinfo').textContent = `${keep.length} notes · ${links.length} links · right-click to zoom`;
+  $('#graphinfo').textContent = `${keep.length} notes · ${links.length} links` + (matchMedia('(hover: hover)').matches ? ' · right-click to zoom' : '');
   const css = getComputedStyle(document.documentElement), c = v => css.getPropertyValue(v).trim();
   const top = n => n.side + '/' + (n.path.includes('/') ? n.path.split('/')[0] : ''), tops = [...new Set(keep.map(top))].sort();
   const color = n => c(`--a${tops.indexOf(top(n)) % 8}`);  // one colour per top folder (per vault), different up to 8
+  $('#graphkey').innerHTML = tops.map((t, i) => `<span><i style="--k:var(--a${i % 8})"></i>${esc(t.endsWith('/') ? t.slice(0, -1) + ', top level' : t)}</span>`).join('');
   graph?._destructor?.(); $('#graph').innerHTML = '';
   const el = $('#graph');
   graph = new ForceGraph(el).width(el.clientWidth).height(el.clientHeight).backgroundColor('rgba(0,0,0,0)')
@@ -2981,28 +2984,28 @@ async function loadHealth() {
       + (clear.length ? `<div class="hclear">${n ? 'Also checked, nothing to fix:' : 'Nothing to fix:'} ${clear.map(t => `<span><span class="ok">✓</span> ${t}</span>`).join('')}</div>` : '') + '</section>'; };
   const body = group('Safety', sec('Hidden characters', 'Invisible characters (zero-width, text-direction or Unicode tag characters) that hide text from you but not from an AI. Open the note: Preview shows each one as a red U+… mark and the editor as a red dot (hover it for its code). Delete any you did not put there.', all('hidden').map(([s, x]) => row(s, x.path, `${x.count} hidden`)), 'bad'))
     + group('Links', sec('Broken links', "[[Links]] to notes that don't exist in either vault (archive left out).", all('broken').map(([s, x]) => row(s, x.path, '→ [[' + esc(x.target) + ']]', 'broken', x.target)))
-    , sec('Orphans', 'Notes no other note links to; a mention in a journal day or weekly digest doesn\'t count. Link them from their topic MOC so search and agents find them (inbox, journal, archive and MOCs left out).', all('orphans').map(([s, p]) => row(s, p, '', 'orphan'))))
+    , sec('Orphans', 'Notes no other note links to. Link them from their topic MOC so search and agents find them. Journal days and weekly digests don\'t count as links; inbox, archive and MOCs aren\'t listed.', all('orphans').map(([s, p]) => row(s, p, '', 'orphan'))))
     + group('Upkeep', sec('Projects without status', esc(DIR.projects) + ' notes with no <code>status:</code> in their frontmatter.', all('no_status').map(([s, p]) => row(s, p, '', 'status')))
     , sec('Untouched for 6+ months', 'Last changed more than 180 days ago. Still true? Refresh or archive.', all('stale').map(([s, x]) => row(s, x.path, 'changed ' + ago(x.date), 'stale')))
     , sec('Read often, not updated', 'Agents read these 5+ times in the last 30 days, but they haven\'t changed in 30+ days. Agents rely on them: check them against reality and update them, or keep them if they\'re still true.', all('read_not_updated').map(([s, x]) => row(s, x.path, `${x.reads} reads · changed ${ago(x.last_change)}`, 'readstale')))
     , sec('Not verified recently', 'Notes with a <code>verified:</code> date older than VERIFY_DAYS (default 60 days). Check them against the live system, fix what changed, then mark them verified. Notes without <code>verified:</code> are never listed.',
       all('verify').map(([s, x]) => row(s, x.path, /^\d{4}-\d\d-\d\d$/.test(x.verified) ? 'verified ' + x.verified : `verified: "${esc(x.verified)}" is not a date`, 'verify')))
     , sec('Thin notes', 'Fewer than 40 words (MOCs, inbox and journal left out): stubs and placeholders. Fill them in, merge them into a related note, or archive them.', all('thin').map(([s, x]) => row(s, x.path, `${x.words} word${x.words === 1 ? '' : 's'}`, 'thin'))))
-    + group('Overlap', sec('Possible duplicates', 'Notes where most of the text also appears in another note. Merging keeps all the text in one note and archives the other.', all('duplicates').map(([s, x]) => row(s, x.path, `≈ ${esc(x.other)} · ${Math.round(x.overlap * 100)}% shared`, 'duplicate', x.other))))
-    // the model scan feeds the two checks under it: its own group, the scan first, the results only once there is a scan
-    + group('Checked by the local model', `<div class="hscan"><div class="hint">Compares similar notes in the same folder: could they be one note, and do they disagree on a fact?
+    // overlap in wording (duplicates), then in meaning: the chat model's scan feeds the two checks under it, which show once there is a scan
+    + group('Overlap', sec('Possible duplicates', 'Notes where most of the text also appears in another note. Merging keeps all the text in one note and archives the other.', all('duplicates').map(([s, x]) => row(s, x.path, `≈ ${esc(x.other)} · ${Math.round(x.overlap * 100)}% shared`, 'duplicate', x.other)))
+    , `<div class="hscan"><div class="hint">Your chat model compares similar notes in the same folder: could they be one note, and do they disagree on a fact?
       <span id="cscan-msg">${!chatOn ? 'Needs the chat model (CHAT_BASE_URL).' : r.combine.scanned ? 'Last scan ' + ago(new Date(r.combine.scanned * 1000).toISOString()) + '.' : 'Not scanned yet; it takes about a second per pair of notes.'}</span></div>
       ${chatOn ? `<button class="btn${r.combine.scanned ? '' : ' p'}" data-act="combine-scan">${r.combine.scanned ? 'Scan again' : 'Scan now'}</button>` : ''}</div>`
-    , ...(r.combine.scanned ? [sec('Could be combined', 'Similar notes in the same folder that the local model thinks would read better as one note.',
+    , ...(r.combine.scanned ? [sec('Could be combined', 'Similar notes in the same folder that the chat model thinks would read better as one note.',
       r.combine.pairs.map(x => row(x.side, x.path, `+ ${esc(x.other)}`, 'combine', x.other)))
     // both notes, each with the line the model quoted from it (the server checked each quote is really there)
-    , sec('Notes that disagree', 'Related notes that state conflicting facts. Fix it lets the local model suggest which is right and rewrite the other line; you check it before anything changes.',
+    , sec('Notes that disagree', 'Related notes that state conflicting facts. Fix it lets the chat model suggest which is right and rewrite the other line; you check it before anything changes.',
       r.combine.conflicts.map((x, i) => `<div class="hdis">${[[x.path, x.says], [x.other, x.other_says]].map(([p, q]) => row(x.side, p) + `<div class="hq">${esc(q)}</div>`).join('')}`
         + (chatOn ? `<div class="hdacts"><button class="btn p" data-act="cfix" data-i="${i}">Fix it</button></div>` : '') + '</div>'))] : []))
     + `<section class="hgrp"><h2 class="glabel">Search index</h2><div class="hint">Keyword and meaning search over both vaults; changes are indexed as they're saved.</div><div id="idx-info"></div></section>`;
   const issues = groups.reduce((a, g) => a + g.n, 0);
   healthConflicts = r.combine.conflicts;
-  $('#v-health').innerHTML = `<div class="page"><h1>Brain health</h1><div class="sub">Things that make the brain harder for you and the AIs to use. Click a note to open it${chatOn ? ', or press Suggest to let the local model propose a fix you can apply' : ''}.</div>
+  $('#v-health').innerHTML = `<div class="page"><h1>Brain health</h1><div class="sub">Things that make the brain harder for you and the AIs to use. Click a note to open it${chatOn ? ', or press Suggest to let the chat model propose a fix you can apply' : ''}.</div>
     <div class="hsum"><div class="htot">${issues ? `${issues} thing${issues === 1 ? '' : 's'} to look at` : 'Nothing to fix'}</div>
       <nav aria-label="Jump to">${groups.map((g, i) => `<button class="hjump" data-jump="hg-${i + 1}">${g.label}${g.n ? ` <span class="cnt ${g.tone}">${g.n}</span>` : g.empty ? ' <span class="mut">not scanned</span>' : ' <span class="ok">✓</span>'}</button>`).join('')}</nav></div>${body}</div>`;
   pollIndex();  // fills the Search card
