@@ -50,12 +50,12 @@ if len(OWNER_PASSWORD) < 12 and not PASSWORD_FILE.exists():  # a password change
 GIT_INTERVAL = max(10, int(env.get("GIT_INTERVAL", 60)))  # 0 would run git back to back
 # pull/push with the remote only this often (commits stay every GIT_INTERVAL); start and stop always sync
 PUSH_INTERVAL = max(GIT_INTERVAL, int(env.get("PUSH_INTERVAL") or 3600))
-stop_meili = None
+meili_child = None  # the bundled Meilisearch process, if we run one
 if env.get("MEILI_URL"):  # an external Meilisearch
     meili = Client(env["MEILI_URL"], env.get("MEILI_MASTER_KEY"))
 else:  # the bundled one (the container image ships it): index, key and embedding model live in files/meili
     # ponytail: started at import (the vaults below need the client); stopped at the end of lifespan, atexit as backup
-    meili_url, meili_key, stop_meili = bundled_meili.start(files / "meili")
+    meili_url, meili_key, meili_child = bundled_meili.start(files / "meili")
     meili = Client(meili_url, meili_key)
 # side "mcp" = the vault exposed over MCP (index uid stays "shared" so a rename needs no re-embedding)
 prefix = env.get("INDEX_PREFIX", "")  # lets a second instance (e.g. a sandbox) share one Meilisearch
@@ -70,7 +70,7 @@ sessions = Sessions(OWNER_USERNAME, OWNER_PASSWORD, PASSWORD_FILE, files / "sess
 chats_store = Chats(files / "chats")  # saved conversations; never in the mcp vault
 keys = ApiKeys(Path(env.get("KEYS_FILE", files / "api-keys.json")), MCP_TOKEN)
 COOKIE = "hf_session"
-PUBLIC = {"/login", "/favicon.ico", "/share", "/sw.js"}
+PUBLIC = {"/login", "/favicon.ico", "/share", "/sw.js", "/healthz", "/readyz"}
 
 rerank = (functools.partial(chat.rerank, RERANK_URL, RERANK_MODEL, api_key=env.get("RERANK_API_KEY", ""))
           if RERANK_URL and RERANK_MODEL else None)
@@ -85,6 +85,7 @@ mcp = mcp_server.build(shared, rerank, require_key=True, audit=AUDIT, guide_revi
                        propose=lambda path, content, reason, by, kind, base:
                            chat.propose(private, path, content, reason, shared, by=by, kind=kind, base=base))
 mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp", host="0.0.0.0")
+git_loops: list[asyncio.Task] = []  # for /readyz
 
 
 @contextlib.asynccontextmanager
@@ -99,16 +100,26 @@ async def lifespan(_):
         await logged(f"{v.name}: reindex", v.reindex)
         await asyncio.gather(v.watch(), logged(f"{v.name}: embedder check", v.check_embedder))
 
+    async def recheck_index():  # after a Meilisearch restart: what changed while it was down was not indexed
+        for v in vaults.values():
+            await logged(f"{v.name}: index setup", v.setup)
+            await logged(f"{v.name}: reindex", v.reindex)
+        for v in vaults.values():
+            await logged(f"{v.name}: embedder check", v.check_embedder)
+
     def died(t: asyncio.Task):  # background tasks otherwise fail silently
         if not t.cancelled() and t.exception():
             log.error("background task %s stopped", t.get_name(), exc_info=t.exception())
 
     tasks = []
+    git_loops.clear()
     for v in vaults.values():
         await asyncio.to_thread(v.git_sync)
         await asyncio.to_thread(v.setup)
-        tasks += [asyncio.create_task(index_then_watch(v), name=f"{v.name} index"),
-                  asyncio.create_task(v.git_loop(GIT_INTERVAL, PUSH_INTERVAL), name=f"{v.name} git")]
+        git_loops.append(asyncio.create_task(v.git_loop(GIT_INTERVAL, PUSH_INTERVAL), name=f"{v.name} git"))
+        tasks += [asyncio.create_task(index_then_watch(v), name=f"{v.name} index"), git_loops[-1]]
+    if meili_child:
+        tasks.append(asyncio.create_task(meili_child.watch(recheck_index), name="meili"))
     tasks.append(asyncio.create_task(digest.loop(shared, lambda: digest_mode() == "auto"), name="digest"))  # last week's digest, checked hourly
     if shared.notify:  # what's due or overdue, once a morning (Settings can turn it on and off without a restart)
         tasks.append(asyncio.create_task(reminders.loop(vaults, shared.notify, files / "reminders-sent", remind_hour), name="reminders"))
@@ -123,8 +134,8 @@ async def lifespan(_):
         t.cancel()
     for v in vaults.values():
         await asyncio.to_thread(v.git_sync)
-    if stop_meili:  # also ends a still-running embedder check, whose thread would otherwise hold up the exit
-        await asyncio.to_thread(stop_meili)
+    if meili_child:  # also ends a still-running embedder check, whose thread would otherwise hold up the exit
+        await asyncio.to_thread(meili_child)
 
 
 app = FastAPI(title="hjernefnutt", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -190,6 +201,23 @@ async def security_headers(request: Request, call_next):
 app.mount("/vendor", StaticFiles(directory=Path(__file__).parent / "static" / "vendor"), name="vendor")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 app.mount("/pwa", StaticFiles(directory=Path(__file__).parent / "static" / "pwa"), name="pwa")  # "install app" on phones
+
+
+@app.get("/healthz", include_in_schema=False)
+async def healthz():  # liveness: the process serves requests
+    return Response()
+
+
+@app.get("/readyz", include_in_schema=False)
+async def readyz():  # public, so a status code only; a remote git outage is git_ok's job, not this
+    ok = len(git_loops) == len(vaults) and not any(t.done() for t in git_loops)
+    if ok:
+        try:
+            async with httpx.AsyncClient(timeout=2) as c:
+                ok = (await c.get(meili.config.url.rstrip("/") + "/health")).status_code == 200
+        except httpx.HTTPError:
+            ok = False
+    return Response(status_code=200 if ok else 503)
 
 
 @app.get("/favicon.ico", include_in_schema=False)
