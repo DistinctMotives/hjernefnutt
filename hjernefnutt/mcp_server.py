@@ -438,15 +438,19 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         return text or "", shared.revision(text)
 
     @tool(annotations=ro)
-    def search(query: str, limit: int = 10, folder: str = "", tag: str = "", where: dict | None = None) -> list[dict]:
-        """Hybrid (keyword + semantic) search of the shared brain. One result per note, its best-matching section:
+    def search(query: str, limit: int = 10, folder: str = "", tag: str = "", where: dict | None = None,
+               mode: Literal["hybrid", "keyword", "semantic"] = "hybrid") -> list[dict]:
+        """Search of the shared brain. One result per note, its best-matching section:
         path, title, heading, line (where that section starts), snippet, tags and score (0-1).
+        mode: hybrid (default: keyword + meaning), keyword (only sections holding every word; "quote a phrase" to
+        require it as written) or semantic (meaning only, e.g. a query in another language than the notes).
         Narrow it with folder ('projects'), tag ('vyos') and where (frontmatter values, e.g. {"status": "active"}).
         For exact names, ids or versions use grep_notes. Use read_note on a path to get the text.
         While the index is catching up, the last item is {"note": ...} saying so: a just-changed note may be missing."""
         limit = max(1, min(limit, 50))
-        hits = search_all([shared], query, min(limit * 5, 100) if where else limit, 0.5, rerank, per_note=True,
-                          folder=folder, tag=tag)
+        ratio = {"hybrid": 0.5, "keyword": 0.0, "semantic": 1.0}[mode]
+        hits = search_all([shared], query, min(limit * 5, 100) if where else limit, ratio, rerank, per_note=True,
+                          folder=folder, tag=tag, where=where, every_word=mode == "keyword")
         out = []
         for h in hits:
             try:
@@ -465,9 +469,9 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
                         "line": sec["line"] if sec else 1, **({"source": h["source"]} if h["source"] != "note" else {})})
             if len(out) == limit:
                 break
-        return out + _index_note()
+        return out + _index_note(mode)
 
-    def _index_note() -> list[dict]:
+    def _index_note(mode: str) -> list[dict]:
         """One line when search may be missing recent changes (GitHub #23); nothing when the index is current."""
         try:
             st = shared.index_status()
@@ -476,7 +480,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         if st["pending"]:
             return [{"note": f"{st['pending']} index change{'s' if st['pending'] != 1 else ''} still queued: a note changed in "
                              "the last minutes may be missing or outdated here. grep_notes and read_note read the files directly."}]
-        if st["embedder"] in ("setting up", "failing"):
+        if mode != "keyword" and st["embedder"] in ("setting up", "failing"):
             return [{"note": f"semantic search is {st['embedder']}, so this was keyword-only: try grep_notes or other words."}]
         return []
 

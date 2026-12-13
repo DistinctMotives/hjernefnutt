@@ -216,16 +216,25 @@ def _frontmatter(text: str) -> tuple[dict, str]:
     return {}, text
 
 
-LOG_HEADINGS = {"log", "changelog", "history"}  # dated entries, often quoting what they're about: ranked lower
+# dated entries, often quoting what they're about: ranked lower
+LOG_HEADINGS = {"log", "changelog", "history", "logg", "endringslogg", "historikk"} | {
+    h.strip().lower() for h in os.environ.get("LOG_HEADINGS", "").split(",") if h.strip()}
+PROPERTIES = ("status", "type", "generated")  # frontmatter keys where= filters inside Meilisearch
+
+
+def _values(v) -> list[str]:
+    """A frontmatter or filter value as the texts it is compared by."""
+    return [str(x).strip().lower() for x in (v if isinstance(v, list) else [v])]
 
 
 def chunk(path: str, text: str, source: str = "note") -> list[dict]:
     """Split Markdown into one search document per #/## section (ignoring code fences).
-    kind: "log" for Log/Changelog/History sections, else "body"."""
+    kind: "log" for sections headed by one of LOG_HEADINGS, else "body"."""
     fm, body = _frontmatter(text)
     title = str(fm.get("title") or Path(path).stem)
     tags = fm.get("tags") or []
     tags = [str(t) for t in tags] if isinstance(tags, list) else [str(tags)]
+    props = {k: _values(fm[k]) for k in PROPERTIES if fm.get(k) is not None}
     sections, heading, buf, fence = [], "", [], False
     for line in body.splitlines():
         if line.lstrip().startswith("```"):
@@ -248,6 +257,7 @@ def chunk(path: str, text: str, source: str = "note") -> list[dict]:
                 "path": path, "title": title, "heading": heading,
                 "body": text_[i : i + MAX_CHUNK], "tags": tags, "source": source,
                 "kind": "log" if heading.lower() in LOG_HEADINGS else "body",
+                "aliases": _aliases(fm), "props": True, **props,  # props: this chunk carries the filterable fields
             })
     return docs
 
@@ -402,15 +412,19 @@ def _fm_match(actual, wanted) -> bool:
     None as the filter value means the key is missing."""
     if wanted is None:
         return actual is None
-    norm = lambda x: str(x).strip().lower()  # noqa: E731
-    want = [norm(w) for w in wanted] if isinstance(wanted, list) else [norm(wanted)]
-    have = [norm(a) for a in actual] if isinstance(actual, list) else [] if actual is None else [norm(actual)]
-    return any(w in have for w in want)
+    have = [] if actual is None else _values(actual)
+    return any(w in have for w in _values(wanted))
 
 
 def _tags(fm: dict) -> list[str]:
     t = fm.get("tags") or []
     return [str(x) for x in t] if isinstance(t, list) else [str(t)]
+
+
+def _aliases(fm: dict) -> list[str]:
+    a = fm.get("aliases") or []
+    return [str(x) for x in a] if isinstance(a, list) else [str(a)]
+
 
 class Vault:
     def __init__(self, name: str, root: str | Path, meili: Client, files_dir: str | Path,
@@ -506,8 +520,8 @@ class Vault:
                 old = None
         # Send only what differs: every settings update makes Meilisearch reload the embedder and run the indexer,
         # which on each start can exhaust a small node's memory
-        want = {"filterableAttributes": ["path", "source", "tags", "id", "kind"],  # id: _replace keeps a note's current chunks
-                "searchableAttributes": ["title", "heading", "body", "tags", "path"]}
+        want = {"filterableAttributes": ["path", "source", "tags", "id", "kind", "props", *PROPERTIES],  # id: _replace keeps a note's current chunks
+                "searchableAttributes": ["title", "aliases", "heading", "body", "tags", "path"]}
         changed = {k: v for k, v in want.items() if current.get(k) != v}
         if not _same_embedder(old, self.embedder):
             changed["embedders"] = {"default": self.embedder}  # None removes it
@@ -600,10 +614,11 @@ class Vault:
                 f += " AND id NOT IN [" + ", ".join(f'"{x}"' for x in ids) + "]"
             self.last_task = self.index.delete_documents(filter=f).task_uid
 
-    CHUNK_FORMAT = "2\n"  # change when chunk() adds or changes fields: every note is indexed again once
+    CHUNK_FORMAT = "3\n"  # change when chunk() adds or changes fields: every note is indexed again once
 
     def _chunks(self, path: str, text: str, source: str) -> list[dict] | None:
-        h = hashlib.sha1((self.CHUNK_FORMAT + text).encode()).hexdigest()
+        key = self.CHUNK_FORMAT + ",".join(sorted(LOG_HEADINGS)) + "\n"  # a changed LOG_HEADINGS changes kind
+        h = hashlib.sha1((key + text).encode()).hexdigest()
         if self.hashes.get(path) == h:
             return None
         self.hashes[path] = h
@@ -755,10 +770,17 @@ class Vault:
                     log.exception("%s: reindex after watcher restart failed", self.name)
 
     def _query(self, q: str, semantic_ratio: float, body: bool = False, per_note: bool = False, folder: str = "",
-               tag: str = "") -> dict:
+               tag: str = "", where: dict | None = None, every_word: bool = False) -> dict:
         filters = ([f'path STARTS WITH "{_q(folder.strip("/") + "/")}"'] if folder.strip("/") else []) + (
             [f'tags = "{_q(tag.strip().lstrip("#"))}"'] if tag.strip() else [])
+        if where:  # narrows the candidates; the caller still checks each note with _fm_match
+            filters.append('source = "note"')
+            for k, v in where.items():
+                if k in PROPERTIES and (v is None or all(_values(v))):  # Meilisearch can't match ""
+                    f = f"{k} NOT EXISTS" if v is None else f"{k} IN [" + ", ".join(f'"{_q(x)}"' for x in _values(v)) + "]"
+                    filters.append(f"({f} OR props NOT EXISTS)")  # not reindexed since the upgrade: left to _fm_match
         params = {**({"distinct": "path"} if per_note else {}),
+            **({"matchingStrategy": "all"} if every_word else {}),
             **({"filter": " AND ".join(filters)} if filters else {}),
             "indexUid": self.name, "q": q, "showRankingScore": True,
             "attributesToRetrieve": ["path", "title", "heading", "source", "tags", "kind"] + (["body"] if body else []),
@@ -1284,9 +1306,8 @@ class Vault:
         """What a note is called in prose: its name with spaces, frontmatter title/aliases, and its # heading."""
         fm, body = _frontmatter(text)
         terms = [Path(rel).stem.replace("-", " ").replace("_", " ")]
-        al = fm.get("aliases") or []
         terms += [str(fm["title"])] if fm.get("title") else []
-        terms += [str(a) for a in (al if isinstance(al, list) else [al])]
+        terms += _aliases(fm)
         if h := re.search(r"^# (.+)$", body, re.M):
             terms.append(h.group(1).strip())
         return sorted({t for t in terms if len(t) >= 4}, key=len, reverse=True)
@@ -1676,17 +1697,23 @@ RRF_K = 10  # blend: on 22 real questions, reranker alone 18/22 top-1 but 3 regr
 
 
 def search_all(vaults: list["Vault"], q: str, limit: int = 10, semantic_ratio: float = 0.5, rerank=None,
-               per_note: bool = False, folder: str = "", tag: str = "") -> list[dict]:
+               per_note: bool = False, folder: str = "", tag: str = "", where: dict | None = None,
+               every_word: bool = False) -> list[dict]:
     """Federated search: hits from several vaults ranked together by Meilisearch. With `rerank(q, texts) -> scores | None`
     a larger pool is fetched and the reranker's order is blended with Meilisearch's (reciprocal rank fusion).
     per_note: only the best chunk of each note, so one long note can't fill every slot (chat, 22 test questions:
-    8 different notes per answer instead of 4.8, same hit rate). folder: only notes under that folder."""
+    8 different notes per answer instead of 4.8, same hit rate). folder: only notes under that folder.
+    where: notes only, narrowed on PROPERTIES (the other keys are the caller's to check). every_word: no partial matches."""
     by_name = {v.name: v for v in vaults}
     n = max(limit, RERANK_POOL) if rerank else limit
-    try:
-        res = vaults[0].meili.multi_search([v._query(q, semantic_ratio, bool(rerank), per_note, folder, tag) for v in vaults], federation={"limit": n})
-    except MeilisearchApiError:  # e.g. embedder still being configured: keyword-only
-        res = vaults[0].meili.multi_search([v._query(q, 0, bool(rerank), per_note, folder, tag) for v in vaults], federation={"limit": n})
+    for ratio, w in ((semantic_ratio, where), (0, where), (0, None)):
+        try:
+            res = vaults[0].meili.multi_search([v._query(q, ratio, bool(rerank), per_note, folder, tag, w, every_word)
+                                                for v in vaults], federation={"limit": n})
+            break
+        except MeilisearchApiError:  # embedder or filterable attributes still being set up: keyword-only, then unfiltered
+            if not ratio and not w:
+                raise
     hits = res["hits"]
     for h in hits:
         if h.get("kind") == "log":
