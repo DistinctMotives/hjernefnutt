@@ -3,13 +3,15 @@
 It listens on 127.0.0.1 only and keeps its index, master key and the embedding model (bge-m3, downloaded by
 Meilisearch on first use) under `data_dir`. It stops with the app and is restarted if it exits. The index is
 disposable: hjernefnutt rebuilds it from the vaults, so a database Meilisearch can't open after an upgrade is
-moved aside, not repaired.
+moved aside, not repaired. Rebuilding takes hours with a local embedder, so before another version opens it, it is
+copied to data.ms.pre-<its version> until that version has upgraded it; going back to that version restores the copy.
 """
 import asyncio
 import atexit
 import ctypes
 import logging
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -83,6 +85,56 @@ def _started(proc: subprocess.Popen, addr: str, timeout: float) -> bool:
     return True
 
 
+def _version(text: str) -> str:
+    m = re.search(r"\d+\.\d+\.\d+", ".".join(text.split()))
+    return m.group() if m else ""
+
+
+def _binary_version(binary: str) -> str:
+    try:
+        return _version(subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=60).stdout)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _copy_index(db: Path, copy: Path):
+    """Keep the index as it was. Without room for that, start anyway: it can be rebuilt."""
+    tmp = copy.with_name(copy.name + ".tmp")  # renamed when complete: a copy cut short is never restored
+    shutil.rmtree(tmp, ignore_errors=True)
+    try:
+        size = sum(f.stat().st_size for f in db.rglob("*") if f.is_file())
+        if shutil.disk_usage(db.parent).free < 2 * size:  # the copy, and room for the upgrade itself
+            raise OSError(f"the index is {size >> 20} MB and there is not room for two of it")
+        shutil.copytree(db, tmp)
+        tmp.rename(copy)
+        log.info("kept a copy of the index in %s until the new Meilisearch has upgraded it", copy)
+    except OSError as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        log.warning("could not copy the index before the Meilisearch upgrade, continuing without a copy: %s", e)
+
+
+def _upgraded(proc: subprocess.Popen, addr: str, key: str) -> bool:
+    """/health answers before the index upgrade (a task) is done: False if that task failed."""
+    while proc.poll() is None:
+        try:
+            r = httpx.get(f"http://{addr}/tasks?types=upgradeDatabase&limit=1", timeout=10,
+                          headers={"Authorization": f"Bearer {key}"}).raise_for_status()
+            tasks = r.json()["results"]
+            if not tasks or tasks[0]["status"] not in ("enqueued", "processing"):
+                return not tasks or tasks[0]["status"] == "succeeded"
+        except httpx.HTTPError:
+            pass
+        time.sleep(0.2)
+    return False
+
+
+def _set_aside(db: Path) -> Path:
+    old = db.with_name("data.ms.old")
+    shutil.rmtree(old, ignore_errors=True)
+    db.rename(old)
+    return old
+
+
 def _stop(proc: subprocess.Popen):
     if proc.poll() is None:
         proc.terminate()
@@ -133,15 +185,27 @@ def start(data_dir: Path, binary: str = "meilisearch", timeout: float = 120, add
                          "to an external Meilisearch, or use the container image, which bundles one")
     data_dir.mkdir(parents=True, exist_ok=True)
     key = _key(data_dir)
+    db, record = data_dir / "data.ms", data_dir / "VERSION"  # record: the last version that opened the index
+    version = _binary_version(binary)
+    seen = record if record.exists() else db / "VERSION"
+    last = _version(seen.read_text()) if seen.exists() else ""
+    upgrading = False
+    if version and (data_dir / f"data.ms.pre-{version}").is_dir():  # back on the old version after a failed upgrade
+        if db.exists():
+            _set_aside(db)
+        (data_dir / f"data.ms.pre-{version}").rename(db)
+        log.warning("restored the index as Meilisearch %s left it", version)
+    elif version and last and last != version and db.exists():
+        upgrading, copy = True, data_dir / f"data.ms.pre-{last}"
+        record.write_text(last)  # the upgrade rewrites data.ms/VERSION, maybe before it fails
+        if not copy.exists():  # one from an interrupted start is older than whatever that start left behind
+            _copy_index(db, copy)
     proc = _launch(binary, data_dir, key, addr)
     if not _started(proc, addr, timeout):
         _stop(proc)
-        db = data_dir / "data.ms"
         if not db.exists():
             raise SystemExit("bundled Meilisearch did not start; see its output above")
-        old = data_dir / "data.ms.old"
-        shutil.rmtree(old, ignore_errors=True)
-        db.rename(old)  # e.g. an index this version can't open: start empty, hjernefnutt reindexes the vaults
+        old, upgrading = _set_aside(db), False  # e.g. an index this version can't open: start empty, hjernefnutt reindexes
         log.warning("bundled Meilisearch could not open its index; moved it to %s and starting fresh", old)
         proc = _launch(binary, data_dir, key, addr)
         if not _started(proc, addr, timeout):  # not the index after all (e.g. the port is taken): keep the old one
@@ -149,6 +213,14 @@ def start(data_dir: Path, binary: str = "meilisearch", timeout: float = 120, add
             shutil.rmtree(db, ignore_errors=True)
             old.rename(db)
             raise SystemExit("bundled Meilisearch did not start, with or without its index; see its output above")
+
+    if upgrading and not _upgraded(proc, addr, key):
+        log.error("Meilisearch %s could not upgrade the index from %s; go back to the previous hjernefnutt "
+                  "version to use it as it was (data.ms.pre-%s)", version, last, last)
+    elif version:
+        if upgrading:  # only now: a fresh or unopened index leaves the copy for going back
+            shutil.rmtree(data_dir / f"data.ms.pre-{last}", ignore_errors=True)
+        record.write_text(version)
 
     child = Child(lambda: _launch(binary, data_dir, key, addr), addr, proc)
     atexit.register(child)
