@@ -1,0 +1,250 @@
+# hjernefnutt on Kubernetes: the app (-slim image) plus Meilisearch as its own StatefulSet. See docs/kubernetes.md.
+# Before `kubectl apply -f docs/kubernetes.yaml`:
+#   kubectl create namespace hjernefnutt
+#   kubectl -n hjernefnutt create secret generic hjernefnutt \
+#     --from-literal=OWNER_PASSWORD='<12+ chars>' --from-literal=MEILI_MASTER_KEY="$(openssl rand -hex 32)"
+#   kubectl -n hjernefnutt create secret generic hjernefnutt-ssh \
+#     --from-file=id_ed25519=./id_ed25519 --from-file=known_hosts=./known_hosts
+# Then set VAULT_REMOTE (optional) and PUBLIC_URL in the ConfigMap, and the Ingress host.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hjernefnutt
+  namespace: hjernefnutt
+data:
+  MEILI_URL: http://meilisearch:7700
+  SHARED_VAULT: /data/vault/shared
+  PRIVATE_VAULT: /data/vault/private
+  FILES_DIR: /data/files
+  # VAULT_REMOTE: ssh://git@git.example.org/you/brain.git   # cloned into the mcp vault on the first start
+  PUBLIC_URL: https://brain.example.org
+  FORWARDED_ALLOW_IPS: "*"   # only the Ingress controller reaches the pod; see docs/kubernetes.md
+  TZ: UTC
+  PUSH_INTERVAL: "3600"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data   # both vaults and FILES_DIR, in subfolders (a volume's root may hold lost+found)
+  namespace: hjernefnutt
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hjernefnutt
+  namespace: hjernefnutt
+spec:
+  replicas: 1          # never more: two pods on one vault checkout corrupt it
+  strategy:
+    type: Recreate     # a rolling update would run the old and new pod on the same volumes at once
+  selector:
+    matchLabels:
+      app: hjernefnutt
+  template:
+    metadata:
+      labels:
+        app: hjernefnutt
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare   # the folders, and on the first start a clone of VAULT_REMOTE, if set
+          image: ghcr.io/distinctmotives/hjernefnutt:latest-slim
+          command:
+            - sh
+            - -ec
+            - |
+              # no coreutils in the image, so Python makes the folders
+              python3 -c 'import os; [os.makedirs(d, exist_ok=True) for d in ("/data/vault/shared", "/data/vault/private", "/data/files")]'
+              [ -z "$VAULT_REMOTE" ] || [ -d /data/vault/shared/.git ] || git clone -q "$VAULT_REMOTE" /data/vault/shared
+          envFrom:
+            - configMapRef:
+                name: hjernefnutt
+          securityContext: &security
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts: &mounts
+            - name: data
+              mountPath: /data
+            - name: ssh
+              mountPath: /ssh
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp   # HOME
+      containers:
+        - name: hjernefnutt
+          image: ghcr.io/distinctmotives/hjernefnutt:latest-slim
+          ports:
+            - name: http
+              containerPort: 8765
+          envFrom:
+            - configMapRef:
+                name: hjernefnutt
+            - secretRef:
+                name: hjernefnutt
+          securityContext: *security
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          startupProbe:  # the first start may take a while on a large vault
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts: *mounts
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: data
+        - name: ssh
+          secret:
+            secretName: hjernefnutt-ssh
+            defaultMode: 0440   # root:1000 (fsGroup); ssh accepts it because uid 1000 doesn't own the file
+            optional: true      # no remote: the vaults stay local-only git repos
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hjernefnutt
+  namespace: hjernefnutt
+spec:
+  selector:
+    app: hjernefnutt
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hjernefnutt
+  namespace: hjernefnutt
+spec:
+  # ingressClassName: nginx
+  rules:
+    - host: brain.example.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: hjernefnutt
+                port:
+                  name: http
+  # tls:
+  #   - hosts: [brain.example.org]
+  #     secretName: brain-tls
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: meilisearch
+  namespace: hjernefnutt
+spec:
+  serviceName: meilisearch
+  replicas: 1
+  selector:
+    matchLabels:
+      app: meilisearch
+  template:
+    metadata:
+      labels:
+        app: meilisearch
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: meilisearch
+          image: getmeili/meilisearch:v1.60.1   # keep in step with MEILI_VERSION in the Dockerfile
+          args: [/bin/meilisearch, --upgrade-db]   # a newer version upgrades the index in place
+          ports:
+            - name: http
+              containerPort: 7700
+          env:
+            - name: MEILI_ENV
+              value: production
+            - name: MEILI_NO_ANALYTICS
+              value: "true"
+            - name: MEILI_DB_PATH
+              value: /meili_data/data.ms
+            - name: HOME   # the embedding model is cached in ~/.cache: keep it on the volume
+              value: /meili_data
+            - name: MEILI_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: hjernefnutt
+                  key: MEILI_MASTER_KEY
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          resources:  # bge-m3 runs here, on CPU: ~3 GiB while embedding; 4Gi is OOM-killed while loading it
+            requests:
+              cpu: "1"
+              memory: 3Gi
+            limits:
+              memory: 8Gi
+          volumeMounts:
+            - name: data
+              mountPath: /meili_data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: meilisearch
+  namespace: hjernefnutt
+spec:
+  selector:
+    app: meilisearch
+  ports:
+    - name: http
+      port: 7700
+      targetPort: http
