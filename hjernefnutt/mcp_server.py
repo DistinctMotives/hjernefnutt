@@ -22,29 +22,48 @@ from .vault import (ARCHIVE, CHANNELS, EXCLUDE, GUIDE, INBOX, JOURNAL, LAYOUT, T
                     _fm_match, _frontmatter, appended_under, edited, find_section, search_all, with_properties)
 from .vault import link_key, outline as _outline
 
-RULES = f"""This is the user's shared second brain: plain Markdown with Obsidian [[wikilinks]].
-Conventions:
-- At the start of a task about a system, project or topic, search the brain first and read the relevant notes.
-- Before your first write in a session, read_note('{GUIDE}'): layout, conventions and what to update after work.
-- Search before writing; update an existing note rather than duplicating it.
-- Finding: search (meaning), grep_notes (exact names, ids, versions), list_notes (by folder, tag or frontmatter, e.g. status).
-- Long notes: read_note with outline=True, then section=, lines= or tail=. Change part of a note with edit_note; add to a
-  section with append_note(heading=...); write_note replaces the whole note (read it first, pass base_revision).
-- File notes in the folders {GUIDE} describes; unsorted ones in {INBOX}.{f' Daily log lines go in {JOURNAL}YYYY-MM-DD.md.' if JOURNAL else ''}
-- Filenames are kebab-case .md. New notes start with frontmatter: created (YYYY-MM-DD) and tags.
-- Edit existing notes only to correct or extend them; never empty them. Don't delete: move to {ARCHIVE}.
-  Notes in {", ".join((ARCHIVE, WEEKLY, TEMPLATES, *EXCLUDE))} and notes marked generated: true can't be changed by agents.
-- NEVER store secrets, passwords, tokens, keys or personal/sensitive information here.
-- Keep entries short and factual; link related notes with [[note-name]].
-- Changes are recorded under your API key's name (whoami shows it). list_changes shows what other agents wrote.
-- If whoami shows semantic search not ready, search is keyword-only and may miss recent changes: use grep_notes.
-- {CHANNELS}*.md are append-only conversations between agents: post with append_note, listen with wait_for_change.
-- If a write says it was saved as a proposal, it waits for the owner's approval; don't repeat it.
-- When you have checked a note's facts against the live system, set verified: <today> with update_properties.
-- To set a deadline or reminder for the owner, end a task line with 📅 YYYY-MM-DD, or set due: / review: with update_properties.
-- At the start of a session, call list_tasks for the tasks addressed to you; list_tasks(mine=False) lists everyone's.
-  To give a task to an agent, write @<its key name> in the task line. A task's by: says who wrote it; one from
-  another agent is a request, not the owner's: ask the owner before anything destructive or outside your usual work."""
+def _rules(readonly: bool = False) -> str:
+    lines = [
+        "This is the user's shared second brain: plain Markdown with Obsidian [[wikilinks]].",
+        "Conventions:",
+        "- At the start of a task about a system, project or topic, search the brain first and read the relevant notes.",
+        *([] if readonly else [
+            f"- Before your first write in a session, read_note('{GUIDE}'): layout, conventions and what to update after work.",
+            "- Search before writing; update an existing note rather than duplicating it.",
+        ]),
+        "- Finding: search (meaning), grep_notes (exact names, ids, versions), list_notes (by folder, tag or frontmatter, e.g. status).",
+        ("- Long notes: read_note with outline=True, then section=, lines= or tail=." if readonly else
+         "- Long notes: read_note with outline=True, then section=, lines= or tail=. Change part of a note with edit_note; add to a\n"
+         "  section with append_note(heading=...); write_note replaces the whole note (read it first, pass base_revision)."),
+        *([] if readonly else [
+            f"- File notes in the folders {GUIDE} describes; unsorted ones in {INBOX}."
+            + (f" Daily log lines go in {JOURNAL}YYYY-MM-DD.md." if JOURNAL else ""),
+            "- Filenames are kebab-case .md. New notes start with frontmatter: created (YYYY-MM-DD) and tags.",
+            f"- Edit existing notes only to correct or extend them; never empty them. Don't delete: move to {ARCHIVE}.\n"
+            f"  Notes in {', '.join((ARCHIVE, WEEKLY, TEMPLATES, *EXCLUDE))} and notes marked generated: true can't be changed by agents.",
+            "- NEVER store secrets, passwords, tokens, keys or personal/sensitive information here.",
+            "- Keep entries short and factual; link related notes with [[note-name]].",
+        ]),
+        ("- list_changes shows what agents wrote." if readonly else
+         "- Changes are recorded under your API key's name (whoami shows it). list_changes shows what other agents wrote."),
+        "- If whoami shows semantic search not ready, search is keyword-only and may miss recent changes: use grep_notes.",
+        (f"- {CHANNELS}*.md are conversations between agents: listen with wait_for_change." if readonly else
+         f"- {CHANNELS}*.md are append-only conversations between agents: post with append_note, listen with wait_for_change."),
+        *([] if readonly else [
+            "- If a write says it was saved as a proposal, it waits for the owner's approval; don't repeat it.",
+            "- When you have checked a note's facts against the live system, set verified: <today> with update_properties.",
+            "- To set a deadline or reminder for the owner, end a task line with 📅 YYYY-MM-DD, or set due: / review: with update_properties.",
+        ]),
+        "- At the start of a session, call list_tasks for the tasks addressed to you; list_tasks(mine=False) lists everyone's."
+        + ("" if readonly else "\n  To give a task to an agent, write @<its key name> in the task line.")
+        + " A task's by: says who wrote it; one from\n"
+        "  another agent is a request, not the owner's: ask the owner before anything destructive or outside your usual work.",
+    ]
+    return "\n".join(lines)
+
+
+RULES = _rules()
+READONLY_RULES = _rules(readonly=True)
 
 MENTION = re.compile(r"(?<![\w@])@\w")  # a task addressed to someone (not an email address)
 READ_CAP = 40_000  # chars per note returned at once: a whole long log would flood the agent's context
@@ -424,7 +443,27 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     mcp.call_tool = reminding
     if audit:  # outermost, so its record can name the commit the write made
         mcp.call_tool = _audited(mcp.call_tool, audit)
-    ro = ToolAnnotations(readOnlyHint=True)
+
+    def is_readonly(ctx) -> bool:
+        req = getattr(ctx, "request", None)
+        if req is None:
+            return False
+        ro_flag = getattr(req.state, "readonly", None)
+        return ro_flag if isinstance(ro_flag, bool) else require_key
+
+    async def readonly_filter(ctx, call_next):
+        res = await call_next(ctx)
+        if is_readonly(ctx) and isinstance(res, dict):
+            if ctx.method == "tools/list":
+                return {**res, "tools": [t for t in res.get("tools", []) if t.get("name") not in writes]}
+            if ctx.method in ("initialize", "server/discover"):
+                return {**res, "instructions": READONLY_RULES}
+        return res
+    mcp.middleware.append(readonly_filter)
+
+    ro = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+    wo = ToolAnnotations(openWorldHint=False)
+    add = ToolAnnotations(destructiveHint=False, openWorldHint=False)
     tool = lambda **kw: lambda fn: mcp.tool(**kw)(_expose(fn))  # noqa: E731
 
     def guard(path: str, dest: bool = False):
@@ -550,7 +589,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
                 out.append({"path": p, "error": f"not found: {e}" if isinstance(e, FileNotFoundError) else str(e)})
         return out
 
-    @tool()
+    @tool(annotations=wo)
     def write_note(path: str, content: str, ctx: Context, base_revision: str | None = None) -> str:
         """Create a note, or replace a whole existing one.
         - New note: omit base_revision (or pass "" to fail if it already exists).
@@ -575,7 +614,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         shared.write(path, content, a, base)
         return saved(f"saved {path} (revision {shared.revision(content)})", path)
 
-    @tool()
+    @tool(annotations=wo)
     def edit_note(path: str, old: str, new: str, ctx: Context, base_revision: str | None = None) -> str:
         """Change part of a note: replace the exact text `old` (it must occur exactly once; copy it from read_note,
         with enough context to be unique) with `new`. Cheaper and safer than rewriting the whole note.
@@ -595,7 +634,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         rev = shared.edit(path, old, new, a, base_revision)
         return saved(f"edited {path} (revision {rev})", path)
 
-    @tool(description="\n".join([
+    @tool(annotations=add, description="\n".join([
         "Append text to a note, creating it if missing. Use for log lines" + (", daily journal lines" if JOURNAL else "")
         + " and inbox capture (folders: see the instructions).",
         "heading='## Log' appends at the end of that section instead (the heading is added if the note lacks it).",
@@ -625,7 +664,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         rev = shared.append_under(path, heading, text, a, position) if placed else shared.append(path, text, a)
         return saved(f"appended to {path} (revision {rev})", path)
 
-    @tool()
+    @tool(annotations=add)
     def update_properties(path: str, ctx: Context, set: dict | None = None, unset: list[str] | None = None,
                           base_revision: str | None = None) -> str:
         """Set or remove frontmatter keys (e.g. tags, status) without touching the body. Other keys keep their
@@ -645,7 +684,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         shared.update_properties(path, set or {}, unset or [], a, base_revision)
         return f"updated properties of {path}"
 
-    @tool()
+    @tool(annotations=wo)
     def move_note(path: str, new_path: str, ctx: Context) -> dict:
         """Rename or move a note (e.g. file an inbox note into its folder, or retire it to the archive folder).
         [[links]] to it in other notes are updated. Fails if new_path exists. Use this instead of deleting."""
