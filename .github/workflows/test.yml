@@ -62,3 +62,17 @@ jobs:
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/.trivyignore:/.trivyignore:ro" \
             aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
             --ignorefile /.trivyignore --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 hjernefnutt:ci
+
+  meili-upgrade:  # a MEILI_VERSION bump must open the previous version's index, or the owner's is moved aside
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: uv sync --frozen
+      - env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          git show FETCH_HEAD:Dockerfile > "$RUNNER_TEMP/base.Dockerfile"
+          .github/meili-upgrade.sh "$RUNNER_TEMP/base.Dockerfile"
