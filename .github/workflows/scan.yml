@@ -1,5 +1,5 @@
 # Weekly CVE scan of the published image; findings show up under Security > Code scanning. If any have a fix, the
-# latest release is rebuilt (the build installs Debian's security updates), so the image doesn't wait for a release.
+# latest release is rebuilt (the build takes Wolfi's current packages), so the image doesn't wait for a release.
 # The bundled Meilisearch binary can't be fixed that way: a finding there needs its version bumped in the Dockerfile.
 name: Image scan
 

@@ -38,13 +38,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4
+      - name: Build the Wolfi base from this commit's apko.yaml  # not :latest, so a change to apko.yaml is tested
+        id: base
+        run: |
+          .github/apko-bin.sh "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/base"  # apko writes an OCI layout into an existing directory
+          "$RUNNER_TEMP/apko" build --arch x86_64 apko.yaml hjernefnutt-base:ci "$RUNNER_TEMP/base/"
+          echo "digest=$(jq -r '.manifests[0].digest' "$RUNNER_TEMP/base/index.json")" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
         with:
           context: .
           load: true
           tags: hjernefnutt:ci
+          build-args: BASE_IMAGE=base
+          build-contexts: base=oci-layout://${{ runner.temp }}/base@${{ steps.base.outputs.digest }}
           cache-from: type=gha
-          no-cache-filters: runtime  # scan the same Debian updates that get published
       - name: Smoke test
         run: |
           mkdir -p "$RUNNER_TEMP"/data/{shared,private,files}
