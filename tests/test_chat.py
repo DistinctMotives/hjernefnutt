@@ -399,3 +399,38 @@ def test_proposal_with_emoji_loads_and_approves_once(tmp_path):  # 2026-12-12 au
     ts = [threading.Thread(target=go) for _ in range(2)]
     [t.start() for t in ts]; [t.join() for t in ts]
     assert shared.read("log.md").count("shipped") == 1 and len(errors) == 1
+
+
+def test_list_notes_offset_and_layout_folder_resolution(tmp_path, monkeypatch):
+    v = _vault(tmp_path, "s")
+    m = mcp_server.build(v)
+    def res(name, args):
+        r = asyncio.run(m.call_tool(name, args))
+        sc = r.structured_content
+        return json.loads(r.content[0].text) if sc is None else sc.get("result", sc)
+
+    for i in range(120):
+        (v.root / f"n{i:03d}.md").write_text(f"# Note {i}\n")
+    first = res("list_notes", {})
+    assert first["total"] == 120 and len(first["notes"]) == 100 and first["next_offset"] == 100
+    rest = res("list_notes", {"offset": 100})
+    assert rest["total"] == 120 and len(rest["notes"]) == 20 and "next_offset" not in rest
+    assert [n["path"] for n in first["notes"] + rest["notes"]] == [f"n{i:03d}.md" for i in range(120)]
+    assert res("list_notes", {"offset": 120}) == {"total": 120, "notes": []}
+
+    monkeypatch.setitem(mcp_server.LAYOUT, "projects", "01-projects/")
+    monkeypatch.setitem(mcp_server.LAYOUT, "journal", "")  # disabled journal must not drop the filter
+    for rel in ("01-projects/a.md", "01-projects/sub/b.md", "other/c.md"):
+        p = v.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("# N\nneedle here\n")
+    assert [n["path"] for n in res("list_notes", {"folder": "projects"})["notes"]] == ["01-projects/a.md", "01-projects/sub/b.md"]
+    assert [n["path"] for n in res("list_notes", {"folder": "projects/sub"})["notes"]] == ["01-projects/sub/b.md"]
+    assert res("list_notes", {"folder": "journal"})["total"] == 0
+    assert [h["path"] for h in res("grep_notes", {"text": "needle", "folder": "projects"})] == ["01-projects/a.md", "01-projects/sub/b.md"]
+
+    seen = []
+    v.meili = type("M", (), {"multi_search": lambda self, qs, **kw: (seen.append(qs), {"hits": []})[1]})()
+    v.index_status = lambda: {"pending": 0, "embedder": "off"}
+    res("search", {"query": "needle", "folder": "projects"})
+    assert seen[0][0]["filter"] == 'path STARTS WITH "01-projects/"'

@@ -162,7 +162,7 @@ def _expose(fn):
 
 
 # Identifiers only: note bodies and write content (content, old, new, text, set) never go in the audit log
-AUDIT_ARGS = ("query", "path", "paths", "new_path", "folder", "tag", "section", "lines", "limit", "since", "actor", "mine")
+AUDIT_ARGS = ("query", "path", "paths", "new_path", "folder", "tag", "section", "lines", "limit", "offset", "since", "actor", "mine")
 AUDIT_MAX = 5_000_000  # bytes; then the file moves to .1 (one old file kept)
 _audit_lock = threading.Lock()
 log = logging.getLogger("hjernefnutt")
@@ -332,6 +332,18 @@ def _audited(call_tool, path: Path):
     return run
 
 
+def _folder(folder: str) -> str:
+    """Resolve a layout key (e.g. 'projects' or 'projects/sub') through LAYOUT when it maps to a folder."""
+    f = folder.strip().strip("/")
+    if not f:
+        return ""
+    head, _, rest = f.partition("/")
+    mapped = LAYOUT.get(head)
+    if isinstance(mapped, str) and mapped.endswith("/"):
+        return mapped + rest if rest else mapped
+    return folder
+
+
 def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, patterns=(), audit: Path | None = None,
           guide_review=lambda: False, conflicts=lambda: [], task_reminder=lambda: False) -> MCPServer:
     """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank).
@@ -446,7 +458,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         While the index is catching up, the last item is {"note": ...} saying so: a just-changed note may be missing."""
         limit = max(1, min(limit, 50))
         hits = search_all([shared], query, min(limit * 5, 100) if where else limit, 0.5, rerank, per_note=True,
-                          folder=folder, tag=tag)
+                          folder=_folder(folder), tag=tag)
         out = []
         for h in hits:
             try:
@@ -481,20 +493,22 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         return []
 
     @tool(annotations=ro)
-    def list_notes(folder: str = "", tag: str = "", where: dict | None = None, limit: int = 100) -> dict:
+    def list_notes(folder: str = "", tag: str = "", where: dict | None = None, limit: int = 100, offset: int = 0) -> dict:
         """Notes by folder, tag and frontmatter values, read from the files (exact, not search): e.g.
         list_notes(folder='projects', where={'status': 'active'}). A list value matches any of its items; null means
-        the key is missing. Returns {total, notes: [path, title, tags, type, status, area, created, updated, mtime]}."""
-        return shared.list_notes(folder, where, tag, max(1, min(limit, 500)))
+        the key is missing. Returns {total, notes: [path, title, tags, type, status, area, created, updated, mtime]}
+        and next_offset when more notes follow."""
+        return shared.list_notes(_folder(folder), where, tag, max(1, min(limit, 500)), max(0, offset))
 
     @tool(annotations=ro)
     def grep_notes(text: str, folder: str = "", limit: int = 50) -> list[dict]:
         """Every line containing this exact text (case-insensitive, not a regex): for names, hostnames, ids, versions
         and other things semantic search blurs. Returns path, line and the line's text."""
         limit = max(1, min(limit, 200))
-        hits = shared.grep(text, folder, limit)
+        resolved = _folder(folder)
+        hits = shared.grep(text, resolved, limit)
         if not hits and (plain := re.sub(r"\\(\W)", r"\1", text)) != text:  # an agent escaped it as a regex: v0\.9\.0
-            hits = shared.grep(plain, folder, limit)
+            hits = shared.grep(plain, resolved, limit)
         return hits
 
     @tool(annotations=ro)

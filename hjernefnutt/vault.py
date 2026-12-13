@@ -886,9 +886,10 @@ class Vault:
             self.write(rel, new, author)
             return self.revision(new)
 
-    def list_notes(self, folder: str = "", where: dict | None = None, tag: str = "", limit: int = 200) -> dict:
+    def list_notes(self, folder: str = "", where: dict | None = None, tag: str = "", limit: int = 200,
+                   offset: int = 0) -> dict:
         """Notes by folder, tag and frontmatter values (e.g. where={"status": "active"}), read from the files."""
-        folder, tag = folder.strip().strip("/"), tag.strip().lstrip("#").lower()
+        folder, tag, offset = folder.strip().strip("/"), tag.strip().lstrip("#").lower(), max(0, offset)
         out = []
         for p in self.notes():
             rel = self.rel(p)
@@ -903,7 +904,11 @@ class Vault:
                         **{k: str(fm[k]) for k in ("type", "status", "area", "created", "updated") if fm.get(k) is not None},
                         "mtime": int(p.stat().st_mtime)})
         out.sort(key=lambda x: x["path"])
-        return {"total": len(out), "notes": out[:limit]}
+        page = out[offset:offset + max(0, limit)]
+        res = {"total": len(out), "notes": page}
+        if offset + len(page) < len(out):
+            res["next_offset"] = offset + len(page)
+        return res
 
     def grep(self, text: str, folder: str = "", limit: int = 50) -> list[dict]:
         """Lines containing `text` exactly (case-insensitive): for names, ids and versions semantic search blurs.
