@@ -2,6 +2,25 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.70 (2026-12-13)
+
+Brain health tidying and a key for the graph. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
+
+**Orphans are found again**
+- A link from a journal day or a weekly digest no longer keeps a note off the Orphans list. The weekly digest lists every new note, so until now the list was nearly always empty. Expect a batch of real orphans after updating: notes nothing but a digest linked to. Link them from their topic's MOC.
+- `brain_health` for agents follows the same rule.
+
+**The chat model's scan is kept**
+- "Could be combined" and "Notes that disagree" are saved to `FILES_DIR/health-scan.json` (owner-only: it quotes note lines), so a restart or update no longer resets them to "not scanned". The panel still says when the last scan ran.
+- Both now sit under **Overlap**, next to Possible duplicates, and the page says "chat model" throughout.
+
+**Graph**
+- A key under the counts names the folder behind each colour.
+- On phones the scope buttons stay on one line, and the right-click hint is left out on touch screens.
+
+**Docs**
+- `.env.example` gains `PUBLIC_URL` and `LOG_HEADINGS`. The README names the `-slim` image and the `/healthz` and `/readyz` checks. agents.md describes the `grep_notes` and `read_notes` options.
+
 ## 0.0.69 (2026-12-13)
 
 A new base for the image, and a smaller variant for setups with their own Meilisearch. No reindex: the search index and Meilisearch 1.60.1 stay as they are.

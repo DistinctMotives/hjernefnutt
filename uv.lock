@@ -420,7 +420,7 @@ wheels = [
 
 [[package]]
 name = "hjernefnutt"
-version = "0.0.69"
+version = "0.0.70"
 source = { virtual = "." }
 dependencies = [
     { name = "beautifulsoup4" },
