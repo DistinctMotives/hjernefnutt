@@ -1,5 +1,9 @@
 # hjernefnutt
 
+[![Tests](https://github.com/DistinctMotives/hjernefnutt/actions/workflows/test.yml/badge.svg)](https://github.com/DistinctMotives/hjernefnutt/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/DistinctMotives/hjernefnutt)](https://github.com/DistinctMotives/hjernefnutt/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **One Markdown brain for you and all your AI agents, with a private side they can never see.**
 
 hjernefnutt is a self-hosted notes server. It keeps two git-backed Markdown vaults:
@@ -194,7 +198,9 @@ that exercise every feature (inbox items, a proposal, broken links, duplicatesâ€
 
 The front end is a single `hjernefnutt/static/index.html` with no build step. Third-party libraries are bundled into
 `hjernefnutt/static/vendor/` by `vendor-build/` (`npm ci && npm run build`); the output is committed so the app needs
-no internet at runtime.
+no internet at runtime. This is a rule: scripts, styles and fonts are never loaded from a CDN or any other server. The
+Content-Security-Policy only allows the app's own address, and `test_front_end_loads_nothing_from_other_servers`
+fails if a page or the policy starts pointing elsewhere.
 
 ## License
 

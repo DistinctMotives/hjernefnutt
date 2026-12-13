@@ -3235,7 +3235,7 @@ async function openShare(q) {
       fire(Math.floor(Math.random() * cells.length));
       if (busy && Math.random() < .5) fire(Math.floor(Math.random() * cells.length));
     }
-    setTimeout(tick, busy ? 120 + Math.random() * 380 : 400 + Math.random() * 1400);  // irregular on purpose: no beat
+    setTimeout(tick, busy ? 120 + Math.random() * 380 : 500 + Math.random() * 1750);  // irregular on purpose: no beat; idle ~0.7 sparks/s
   })();
 })();
 function route(start) {  // URL hash → view; on startup an empty hash means the start view, on Back it means the brain view

@@ -436,3 +436,17 @@ def test_morning_summary_hour_follows_settings(app, client):
     assert app.remind_hour() == app.REMIND_DEFAULT == 8
     client.patch("/api/prefs", json={"settings": "{}"})
     assert app.remind_hour() == 8
+
+
+def test_front_end_loads_nothing_from_other_servers(app):
+    """Rule: every script, style and font is served by the app itself (vendored), never a CDN: the app works without
+    internet and no third party sees who uses it. The CSP makes the browser enforce it; this keeps both honest."""
+    import re
+    from pathlib import Path
+    for directive in app.CSP.split(";"):
+        for source in directive.split()[1:]:
+            assert re.fullmatch(r"'self'|'none'|'unsafe-inline'|'sha256-[\w+/=]+'|data:|blob:", source), (directive, source)
+    static = Path(app.__file__).parent / "static"
+    remote = re.compile(r"""(\bsrc\s*=\s*|url\(\s*|@import\s+|<link\b[^>]*\bhref\s*=\s*)["']?(https?:)?//""", re.I)
+    for f in [*static.glob("*.html"), *static.glob("*.js"), *static.glob("pwa/*.webmanifest")]:
+        assert not remote.search(f.read_text()), f"{f.name} loads something from another server"
