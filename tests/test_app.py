@@ -119,6 +119,20 @@ def test_mcp_needs_a_key(app, client):
     assert r.status_code == 401 and not app.shared.safe_path("x.md").exists()
 
 
+def test_rejected_mcp_auth_logs_client_address_not_the_key(app, client, caplog):
+    import logging
+    key = "revoked-key-0123456789abcdef"
+    with caplog.at_level(logging.WARNING, logger="hjernefnutt"):
+        r = client.post("/mcp", headers={"Authorization": f"Bearer {key}"},
+                        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                              "params": {"name": "search", "arguments": {"query": "x"}}})
+    assert r.status_code == 401
+    recs = [x for x in caplog.records if "rejected MCP auth" in x.getMessage()]
+    assert len(recs) == 1  # one line per rejected call
+    assert "testclient" in recs[0].getMessage()  # TestClient's client address
+    assert key not in caplog.text  # the key is never logged, not even part of it
+
+
 def test_share_target_survives_login(app):
     from fastapi.testclient import TestClient
     c = TestClient(app.app)

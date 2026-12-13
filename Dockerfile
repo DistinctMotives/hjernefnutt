@@ -36,4 +36,4 @@ ENV PATH=/app/.venv/bin:$PATH HOME=/tmp \
     GIT_CONFIG_KEY_1=core.symlinks GIT_CONFIG_VALUE_1=false
 USER 1000:1000
 EXPOSE 8765
-CMD ["uvicorn", "hjernefnutt.app:app", "--host", "0.0.0.0", "--port", "8765", "--proxy-headers"]
+CMD ["uvicorn", "hjernefnutt.app:app", "--host", "0.0.0.0", "--port", "8765", "--proxy-headers", "--no-access-log"]
