@@ -91,8 +91,10 @@ def test_grep_max_per_note_files_only_and_headings(tmp_path):
 
 
 def test_grep_bad_regex_length_limit_and_timeout(tmp_path, monkeypatch):
+    import time
     v, res = _setup(tmp_path)
-    v.write("slow.md", "# Slow\n" + "\n".join(["a" * 18 + "!"] * 20) + "\n", "owner")
+    # A single line of 30 'a's + 'b' hangs in-process Python re for ~80s; the spawned worker is killed on timeout
+    v.write("slow.md", "# Slow\n" + "a" * 30 + "b\n", "owner")
 
     with pytest.raises(Exception, match="invalid regex"):
         res({"text": "[unclosed", "regex": True})
@@ -100,8 +102,18 @@ def test_grep_bad_regex_length_limit_and_timeout(tmp_path, monkeypatch):
     with pytest.raises(Exception, match="1-200"):
         res({"text": "x" * 201, "regex": True})
 
-    monkeypatch.setattr(vault, "GREP_TIMEOUT", 0.03)
+    monkeypatch.setattr(vault, "GREP_TIMEOUT", 0.5)
+    t0 = time.monotonic()
     with pytest.raises(PathError, match="timed out"):
         v.grep(r"(a+)+$", regex=True)
+    assert time.monotonic() - t0 < 3.0
+    t0 = time.monotonic()
     with pytest.raises(Exception, match="timed out"):
         res({"text": r"(a+)+$", "regex": True})
+    assert time.monotonic() - t0 < 3.0
+
+
+def test_grep_line_separator_matches_outline_numbering(tmp_path):
+    v, res = _setup(tmp_path)
+    v.write("sep.md", "before\u2028same line\n# Section\nhit line\n", "owner")
+    assert res({"text": "hit line"}) == [{"path": "sep.md", "line": 3, "text": "hit line", "heading": "Section"}]

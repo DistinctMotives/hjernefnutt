@@ -5,6 +5,7 @@ import difflib
 import glob
 import hashlib
 import logging
+import multiprocessing
 import os
 import re
 import subprocess
@@ -414,6 +415,66 @@ def _tags(fm: dict) -> list[str]:
     return [str(x) for x in t] if isinstance(t, list) else [str(t)]
 
 GREP_TIMEOUT = 2.0  # seconds per regex grep call so catastrophic backtracking can't hang the server
+
+
+def _grep_files(files: list[tuple[str, str]], match, context: int, files_only: bool,
+                max_per_note: int, limit: int) -> list[dict]:
+    out = []
+    for rel, path in files:
+        raw = Path(path).read_text(errors="replace")
+        lines = [ln.rstrip("\r") for ln in raw.removesuffix("\n").split("\n")] if raw else []
+        matched = []
+        for i, line in enumerate(lines, 1):
+            if match(line):
+                matched.append(i)
+                if not files_only and ((max_per_note and len(matched) >= max_per_note)
+                                       or (not context and len(out) + len(matched) >= limit)):
+                    break
+        if not matched:
+            continue
+        if files_only:
+            out.append({"path": rel, "matches": len(matched)})
+            if len(out) >= limit:
+                return out
+            continue
+        headings = outline(raw)
+        h_lines = [h["line"] for h in headings]
+
+        def heading_at(ln: int) -> str:
+            idx = bisect.bisect_right(h_lines, ln) - 1
+            return headings[idx]["heading"] if idx >= 0 else ""
+
+        if not context:
+            for ln in matched:
+                out.append({"path": rel, "line": ln, "text": lines[ln - 1].strip()[:240], "heading": heading_at(ln)})
+                if len(out) >= limit:
+                    return out
+            continue
+        blocks = []
+        for ln in matched:
+            s, e = max(1, ln - context), min(len(lines), ln + context)
+            if blocks and s <= blocks[-1][1] + 1:
+                blocks[-1][1] = e
+            else:
+                blocks.append([s, e, ln])
+        for s, e, ln in blocks:
+            out.append({"path": rel, "line": s, "end": e,
+                        "text": "\n".join(lines[k - 1].rstrip()[:240] for k in range(s, e + 1)),
+                        "heading": heading_at(ln)})
+            if len(out) >= limit:
+                return out
+    return out
+
+
+def _grep_regex_worker(files: list[tuple[str, str]], pattern: str, flags: int,
+                       context: int, files_only: bool, max_per_note: int, limit: int, conn):
+    try:
+        rx = re.compile(pattern, flags)
+        conn.send(("ok", _grep_files(files, rx.search, context, files_only, max_per_note, limit)))
+    except Exception as e:
+        conn.send(("err", str(e)))
+    finally:
+        conn.close()
 
 
 class Vault:
@@ -918,67 +979,41 @@ class Vault:
         raw_pat = text if regex else text.strip()
         if not text.strip() or len(raw_pat) > 200:
             raise PathError("give 1-200 characters to look for")
-        if regex:
-            try:
-                rx = re.compile(text, 0 if case_sensitive else re.IGNORECASE)
-            except re.error as e:
-                raise PathError(f"invalid regex: {e}") from None
-            match, deadline = rx.search, time.monotonic() + GREP_TIMEOUT
-        else:
+        files = [(r, str(p)) for p in sorted(self.notes()) for r in (self.rel(p),)
+                 if not folder or r.startswith(folder + "/")]
+        if not regex:
             needle = raw_pat if case_sensitive else raw_pat.lower()
             match = (lambda ln: needle in ln) if case_sensitive else (lambda ln: needle in ln.lower())
-            deadline = None
-
-        out = []
-        for p in sorted(self.notes()):
-            rel = self.rel(p)
-            if folder and not rel.startswith(folder + "/"):
-                continue
-            raw = p.read_text(errors="replace")
-            lines, matched = raw.splitlines(), []
-            for i, line in enumerate(lines, 1):
-                hit = match(line)
-                if deadline is not None and time.monotonic() > deadline:
-                    raise PathError("regex search timed out: simplify the pattern or use regex=False")
-                if hit:
-                    matched.append(i)
-                    if not files_only and ((max_per_note and len(matched) >= max_per_note)
-                                           or (not context and len(out) + len(matched) >= limit)):
-                        break
-            if not matched:
-                continue
-            if files_only:
-                out.append({"path": rel, "matches": len(matched)})
-                if len(out) >= limit:
-                    return out
-                continue
-            headings = outline(raw)
-            h_lines = [h["line"] for h in headings]
-
-            def heading_at(ln: int) -> str:
-                idx = bisect.bisect_right(h_lines, ln) - 1
-                return headings[idx]["heading"] if idx >= 0 else ""
-
-            if not context:
-                for ln in matched:
-                    out.append({"path": rel, "line": ln, "text": lines[ln - 1].strip()[:240], "heading": heading_at(ln)})
-                    if len(out) >= limit:
-                        return out
-                continue
-            blocks = []
-            for ln in matched:
-                s, e = max(1, ln - context), min(len(lines), ln + context)
-                if blocks and s <= blocks[-1][1] + 1:
-                    blocks[-1][1] = e
-                else:
-                    blocks.append([s, e, ln])
-            for s, e, ln in blocks:
-                out.append({"path": rel, "line": s, "end": e,
-                            "text": "\n".join(lines[k - 1].rstrip()[:240] for k in range(s, e + 1)),
-                            "heading": heading_at(ln)})
-                if len(out) >= limit:
-                    return out
-        return out
+            return _grep_files(files, match, context, files_only, max_per_note, limit)
+        flags = 0 if case_sensitive else re.IGNORECASE
+        try:
+            re.compile(text, flags)
+        except re.error as e:
+            raise PathError(f"invalid regex: {e}") from None
+        if not files:
+            return []
+        ctx = multiprocessing.get_context("spawn")
+        parent_conn, child_conn = ctx.Pipe(duplex=False)
+        proc = ctx.Process(target=_grep_regex_worker,
+                           args=(files, text, flags, context, files_only, max_per_note, limit, child_conn),
+                           daemon=True)
+        proc.start()
+        child_conn.close()
+        try:
+            if not parent_conn.poll(GREP_TIMEOUT):
+                proc.kill()
+                raise PathError("regex search timed out: simplify the pattern or use regex=False")
+            status, payload = parent_conn.recv()
+            if status == "err":
+                raise PathError(payload)
+            return payload
+        except EOFError:
+            raise PathError("regex search failed") from None
+        finally:
+            parent_conn.close()
+            if proc.is_alive():
+                proc.kill()
+            proc.join()
 
     def check(self, rel: str, text: str) -> list[str]:
         """Things worth fixing in a note just written: shown to the agent, never blocking."""
