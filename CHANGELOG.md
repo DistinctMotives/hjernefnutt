@@ -2,6 +2,51 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.67 (2026-12-13)
+
+Fixes and features from GitHub issues #24–#35, most of them contributed as pull requests.
+
+**The first start after updating rebuilds the search index** (the index format changed). With the bundled model, every note is embedded again, so expect some CPU load for a while.
+
+**Git sync**
+- **Sync no longer dies or stays blocked** (#24). Any error in a sync round counts as a failed sync, so `whoami` and the 3-failure notification report it, and the loop keeps running. At startup, a stale `.git/index.lock` is removed and a rebase left by a killed process is aborted. Files written while it was blocked are saved to `refs/hjernefnutt/aborted-rebase` first.
+- **A conflict no longer stops syncing** (#25). When two clones add lines at the same spot in a note (two agents appending to one log), both are kept, the remote's first. Any other conflict:
+  - the local commits move to the branch `hjernefnutt/conflict-<time>`, also pushed to the remote;
+  - the vault resets to the remote, and syncing carries on;
+  - you get a notification, `whoami` shows `git_conflict`, and Agent stats shows it on the Git line.
+
+  The local changes have to be merged back from that branch by hand.
+- **Git push webhook** (#32): `POST /api/webhook/git` starts a sync at once. Forgejo, Gitea and GitHub sign it with `GIT_WEBHOOK_SECRET`; without the secret the endpoint is off. MCP `list_recent` now sorts by last commit date instead of file time.
+
+**Running it**
+- **Health checks** (#26): `/healthz` (the app answers) and `/readyz` (Meilisearch answers and the git loops run) need no login and return only a status code. The bundled Meilisearch is restarted, with backoff, if it exits.
+- **No access log in the container** (#27), so search queries and note paths in URLs stay out of container logs. A rejected MCP key is logged with the client address, never the key.
+
+**For agents (MCP)**
+- **Read-only keys no longer see the write tools** (#31), or the rules about writing. Every tool now carries annotations saying whether it writes, and whether destructively.
+- **`list_notes` pages:** `offset` and `next_offset` (#28). A layout name like `folder="projects"` finds the configured projects folder in `search`, `list_notes` and `grep_notes`.
+- **`read_notes` takes `section`, `head`, `tail` and `outline`** (#33). `append_note(position="auto")` only counts dates that start a line or list item, so a due date inside an entry no longer flips the order.
+- **`search`** (#30):
+  - `mode`: `hybrid` (default), `keyword` or `semantic`;
+  - `where` on `status`, `type` and `generated` is filtered inside Meilisearch, so a narrow filter no longer returns too few hits;
+  - frontmatter `aliases` are searchable;
+  - log sections in Norwegian (`Logg`, `Endringslogg`, `Historikk`) rank lower like English ones, and `LOG_HEADINGS` adds more.
+- **`grep_notes`** (#29):
+  - `regex`, `context` (up to 5 lines), `files_only`, `max_per_note` and `case_sensitive`;
+  - the heading each hit is under;
+  - a regex runs in a separate process with a 2-second limit, so a slow pattern can't stall the server.
+
+**For you**
+- **Notify on agent writes** (#34): a new setting under "For the whole brain" sends at most one message per interval. It lists each agent, note and line counts for the mcp vault. It's off by default and needs `NOTIFY_URL`. With `PUBLIC_URL` set, the message links to Changes for that agent.
+- **Templates** (#35):
+  - New note and Save to brain offer the notes in the templates folder, filling in `{{date}}`, `{{time}}` and `{{title}}`;
+  - `JOURNAL_TEMPLATE` names a template for today's journal note;
+  - without a templates folder, nothing changes.
+
+**Smaller**
+- The idle brain on the home screen sparks 20% less often.
+- The README has badges for tests, release and license. It also states the rule that the web UI loads nothing from other servers, which a test now enforces.
+
 ## 0.0.66 (2026-12-12)
 
 **About page.** The version and the changelog moved out of Settings to a page of their own: cog menu → About. It shows the version you run, links to the source, documentation and all releases, and what's new in each release. It replaces the "What's new" menu entry and the version line at the bottom of Settings.
