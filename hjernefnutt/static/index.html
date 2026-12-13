@@ -700,6 +700,8 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
     <select class="txt" id="set-digest" aria-label="Weekly digest"><option value="auto">Automatic</option><option value="manual">Only when I ask</option><option value="off">Off</option></select></div>
   <div class="setrow"><div><b>Morning summary</b><div class="mut" id="set-remind-note">One notification a day with what's overdue, due today or up for review (tasks with 📅 dates, notes with due: or review:).</div></div>
     <select class="txt" id="set-remind" aria-label="Morning summary"></select></div>
+  <div class="setrow"><div><b>Notify on agent writes</b><div class="mut" id="set-writes-note">At most one notification per interval, listing which agent changed which note in the mcp vault and how many lines.</div></div>
+    <select class="txt" id="set-writes" aria-label="Notify on agent writes"><option value="off">Off</option><option value="5">Every 5 minutes</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option></select></div>
   <div class="setrow"><div><b>Approve changes to the agent guide</b><div class="mut">Every agent follows <span id="set-guide-name"></span>, so an agent's change to it becomes a proposal you approve. Off: agents with a write key change it directly.</div></div>
     <input type="checkbox" id="set-guide" aria-label="Approve changes to the agent guide"></div>
   <div class="setrow"><div><b>Remind agents of their tasks</b><div class="mut">Once a day, an agent's first call says how many of its tasks are overdue or due today. It gets only the numbers, never the task text.</div></div>
@@ -1952,6 +1954,10 @@ $('#set-remind').innerHTML = '<option value="off">Off</option>' + [...Array(24).
 $('#set-remind').value = remindSetting();
 if (!DIR.notify) { $('#set-remind').disabled = true; $('#set-remind-note').textContent = 'Needs NOTIFY_URL (an ntfy topic or other webhook) in the container settings.'; }
 $('#set-remind').onchange = () => { settings.remind = $('#set-remind').value; store.settings = JSON.stringify(settings); };
+// agent writes: off or the batching interval in minutes; needs NOTIFY_URL like the morning summary
+$('#set-writes').value = settings.notifyWrites || 'off';
+if (!DIR.notify) { $('#set-writes').disabled = true; $('#set-writes-note').textContent = 'Needs NOTIFY_URL (an ntfy topic or other webhook) in the container settings.'; }
+$('#set-writes').onchange = () => { settings.notifyWrites = $('#set-writes').value; store.settings = JSON.stringify(settings); };
 $('#set-guide').onchange = () => { settings.guideReview = $('#set-guide').checked; store.settings = JSON.stringify(settings); };
 $('#set-agentrem').onchange = () => { settings.agentReminders = $('#set-agentrem').checked; store.settings = JSON.stringify(settings); };
 $('#set-jmonths').onchange = () => { settings.journalMonths = $('#set-jmonths').checked; store.settings = JSON.stringify(settings); loadTree(paths); };
@@ -3241,6 +3247,8 @@ async function openShare(q) {
 function route(start) {  // URL hash → view; on startup an empty hash means the start view, on Back it means the brain view
   const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health|activity|live|keys|about)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
   if (c) return openChat(c[1]);
+  const ch = location.hash.match(/^#\/changes\/(.+)$/);  // a notification's link: Changes, filtered by that agent
+  if (ch) { actorFilter = dec(ch[1]); return show('changes'); }
   const cl = location.hash.match(/^#\/clip(?:\?url=(.*))?$/);
   if (cl) return openClip(cl[1] ? dec(cl[1]) : '');
   const sh = location.hash.match(/^#\/share(?:\?(.*))?$/);

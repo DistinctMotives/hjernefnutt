@@ -449,6 +449,7 @@ class Vault:
         self.last_sync = ""  # UTC ISO time of the last successful sync
         self.synced_at = float("-inf")  # monotonic time of the same (monotonic counts from boot: 0.0 could be recent): sync_round pushes again once push_interval has passed
         self.notify = None  # (title, text) -> None: the owner's NOTIFY_URL, set by the app
+        self.on_commit = None  # (commit, {path: actors}) -> None: queues the agent-write notification, set by the app
         self.stopping = threading.Event()  # set on shutdown
         self.embedder = embedder  # None: keyword search only
         self.semantic = embedder is not None
@@ -1632,8 +1633,12 @@ class Vault:
             trailers = "\n".join(f"Changed-by: {path}\t{a}"
                                   for path, actors in sorted(self.authors.items()) for a in sorted(actors))
             self._git("commit", "-q", "-m", f"hjernefnutt: {time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n\n{trailers}")
+            authors = dict(self.authors)
             self.authors.clear()
-            return self._git("rev-parse", "HEAD").strip()
+            commit = self._git("rev-parse", "HEAD").strip()
+            if self.on_commit:
+                self.on_commit(commit, authors)
+            return commit
         return ""
 
     def commit_now(self) -> str:

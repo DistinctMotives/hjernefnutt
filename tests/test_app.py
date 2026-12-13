@@ -452,6 +452,17 @@ def test_morning_summary_hour_follows_settings(app, client):
     assert app.remind_hour() == 8
 
 
+def test_agent_write_notifications_follow_settings(app, client):
+    set_ = lambda m: client.patch("/api/prefs", json={"settings": json.dumps({"notifyWrites": m})})  # noqa: E731
+    assert app.notify_writes() is None  # off unless chosen
+    set_("15")
+    assert app.notify_writes() == 15
+    for bad in ("off", "0", "-5", "soon"):
+        set_(bad)
+        assert app.notify_writes() is None
+    client.patch("/api/prefs", json={"settings": "{}"})
+
+
 def test_front_end_loads_nothing_from_other_servers(app):
     """Rule: every script, style and font is served by the app itself (vendored), never a CDN: the app works without
     internet and no third party sees who uses it. The CSP makes the browser enforce it; this keeps both honest."""
