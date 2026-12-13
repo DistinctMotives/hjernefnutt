@@ -8,16 +8,7 @@ if [[ $(grep '^ARG MEILI_VERSION=' "$base") == $(grep '^ARG MEILI_VERSION=' Dock
   exit 0
 fi
 dir=$(mktemp -d)
-fetch() {  # <Dockerfile> <name>: that Dockerfile's amd64 binary, verified against its checksum
-  local version sum
-  version=$(sed -n 's/^ARG MEILI_VERSION=//p' "$1")
-  sum=$(sed -n 's/.*amd64) a=amd64; *sum=\([0-9a-f]\{64\}\).*/\1/p' "$1")
-  [[ $version && $sum ]]
-  curl -fsSL --retry 3 -o "$dir/$2" \
-    "https://github.com/meilisearch/meilisearch/releases/download/$version/meilisearch-linux-amd64"
-  echo "$sum  $dir/$2" | sha256sum -c -
-  chmod +x "$dir/$2"
-}
-fetch "$base" old
-fetch Dockerfile new
+trap 'rm -rf "$dir"' EXIT
+.github/meili-bin.sh "$base" "$dir/old"
+.github/meili-bin.sh Dockerfile "$dir/new"
 MEILI_OLD_BIN="$dir/old" MEILI_NEW_BIN="$dir/new" uv run pytest -q tests/test_meili_upgrade.py

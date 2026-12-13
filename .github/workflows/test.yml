@@ -31,7 +31,10 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - run: uv sync --frozen
       - run: uv run playwright install --with-deps chromium-headless-shell  # tests/test_pages.py opens every view
+      - run: .github/meili-bin.sh Dockerfile "$RUNNER_TEMP/meilisearch"  # tests/test_vector_cache.py runs its own
       - run: uv run pytest -q
+        env:
+          MEILI_BIN: ${{ runner.temp }}/meilisearch
 
   image:  # build the amd64 image, start it on empty vaults and scan it; container.yml publishes only if this passes
     runs-on: ubuntu-latest
