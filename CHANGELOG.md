@@ -2,6 +2,12 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.72 (2026-12-13)
+
+A clearer error when a note was archived. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
+
+- Reading, editing, updating or moving a note that's gone now says where it went when `archive/` has one at the same path: `not found: projects/x.md (it was archived: it is now archive/projects/x.md)`, instead of a bare "not found". This applies to agents' tools and the web UI, and the agent stats' list of recent errors shows the same text.
+
 ## 0.0.71 (2026-12-13)
 
 Archive what you're done with, straight from Brain health. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
