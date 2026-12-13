@@ -13,12 +13,14 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
  && rm -rf /var/lib/apt/lists/* \
  && rm -rf /usr/local/bin/pip* /usr/local/lib/python3*/site-packages/pip /usr/local/lib/python3*/site-packages/pip-*.dist-info \
  && useradd -u 1000 -U -M -d /tmp -s /usr/sbin/nologin hjernefnutt  # ssh (git push) needs a passwd entry for its uid
+# The app runs as uid 1000 and needs none of the setuid/setgid binaries the Debian base ships (su, mount, ...)
+RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 # Bundled Meilisearch (used when MEILI_URL is unset): the official glibc build, pinned and checksum-verified
 ARG TARGETARCH
-ARG MEILI_VERSION=v1.60.0
+ARG MEILI_VERSION=v1.60.1
 RUN set -e; case "$TARGETARCH" in \
-      amd64) a=amd64;   sum=6aa190953325972b0b443927c906273db5a8600566c24771664d930765b575c4 ;; \
-      arm64) a=aarch64; sum=262ad9ec1ce5d0b6d80252aab6b154952273eb812174c4fd57908a3049c16c17 ;; \
+      amd64) a=amd64;   sum=26c0be1309175050ce9b4d86b0f7653575af77595c1c4504a9892c1d1ecf7a27 ;; \
+      arm64) a=aarch64; sum=c5a527e4b6eef3e1e31d557439388669711a4443f978899349cb50d8a47772a1 ;; \
       *) echo "unsupported arch $TARGETARCH"; exit 1 ;; esac; \
     python3 -c "import urllib.request, sys; urllib.request.urlretrieve(sys.argv[1], '/usr/local/bin/meilisearch')" \
       "https://github.com/meilisearch/meilisearch/releases/download/$MEILI_VERSION/meilisearch-linux-$a"; \
@@ -36,4 +38,7 @@ ENV PATH=/app/.venv/bin:$PATH HOME=/tmp \
     GIT_CONFIG_KEY_1=core.symlinks GIT_CONFIG_VALUE_1=false
 USER 1000:1000
 EXPOSE 8765
+# generous start period: the first index build can take a while; no curl in the image, so use python3
+HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=3 \
+  CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz')" || exit 1
 CMD ["uvicorn", "hjernefnutt.app:app", "--host", "0.0.0.0", "--port", "8765", "--proxy-headers", "--no-access-log"]
