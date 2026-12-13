@@ -5,7 +5,7 @@
 #     --from-literal=OWNER_PASSWORD='<12+ chars>' --from-literal=MEILI_MASTER_KEY="$(openssl rand -hex 32)"
 #   kubectl -n hjernefnutt create secret generic hjernefnutt-ssh \
 #     --from-file=id_ed25519=./id_ed25519 --from-file=known_hosts=./known_hosts
-# Then change brain.example.org (ConfigMap and Ingress) to your host.
+# Then set VAULT_REMOTE (optional) and PUBLIC_URL in the ConfigMap, and the Ingress host.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -13,6 +13,10 @@ metadata:
   namespace: hjernefnutt
 data:
   MEILI_URL: http://meilisearch:7700
+  SHARED_VAULT: /data/vault/shared
+  PRIVATE_VAULT: /data/vault/private
+  FILES_DIR: /data/files
+  # VAULT_REMOTE: ssh://git@git.example.org/you/brain.git   # cloned into the mcp vault on the first start
   PUBLIC_URL: https://brain.example.org
   FORWARDED_ALLOW_IPS: "*"   # only the Ingress controller reaches the pod; see docs/kubernetes.md
   TZ: UTC
@@ -21,29 +25,7 @@ data:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: vault-shared
-  namespace: hjernefnutt
-spec:
-  accessModes: [ReadWriteOnce]
-  resources:
-    requests:
-      storage: 2Gi
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: vault-private
-  namespace: hjernefnutt
-spec:
-  accessModes: [ReadWriteOnce]
-  resources:
-    requests:
-      storage: 2Gi
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: files
+  name: data   # both vaults and FILES_DIR, in subfolders (a volume's root may hold lost+found)
   namespace: hjernefnutt
 spec:
   accessModes: [ReadWriteOnce]
@@ -75,6 +57,32 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: prepare   # the folders, and on the first start a clone of VAULT_REMOTE, if set
+          image: ghcr.io/distinctmotives/hjernefnutt:latest-slim
+          command:
+            - sh
+            - -ec
+            - |
+              # no coreutils in the image, so Python makes the folders
+              python3 -c 'import os; [os.makedirs(d, exist_ok=True) for d in ("/data/vault/shared", "/data/vault/private", "/data/files")]'
+              [ -z "$VAULT_REMOTE" ] || [ -d /data/vault/shared/.git ] || git clone -q "$VAULT_REMOTE" /data/vault/shared
+          envFrom:
+            - configMapRef:
+                name: hjernefnutt
+          securityContext: &security
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts: &mounts
+            - name: data
+              mountPath: /data
+            - name: ssh
+              mountPath: /ssh
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp   # HOME
       containers:
         - name: hjernefnutt
           image: ghcr.io/distinctmotives/hjernefnutt:latest-slim
@@ -86,11 +94,7 @@ spec:
                 name: hjernefnutt
             - secretRef:
                 name: hjernefnutt
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: [ALL]
+          securityContext: *security
           livenessProbe:
             httpGet:
               path: /healthz
@@ -114,28 +118,11 @@ spec:
               memory: 256Mi
             limits:
               memory: 1Gi
-          volumeMounts:
-            - name: vault-shared
-              mountPath: /vault/shared
-            - name: vault-private
-              mountPath: /vault/private
-            - name: files
-              mountPath: /files
-            - name: ssh
-              mountPath: /ssh
-              readOnly: true
-            - name: tmp
-              mountPath: /tmp   # HOME
+          volumeMounts: *mounts
       volumes:
-        - name: vault-shared
+        - name: data
           persistentVolumeClaim:
-            claimName: vault-shared
-        - name: vault-private
-          persistentVolumeClaim:
-            claimName: vault-private
-        - name: files
-          persistentVolumeClaim:
-            claimName: files
+            claimName: data
         - name: ssh
           secret:
             secretName: hjernefnutt-ssh
@@ -205,7 +192,7 @@ spec:
       containers:
         - name: meilisearch
           image: getmeili/meilisearch:v1.60.1   # keep in step with MEILI_VERSION in the Dockerfile
-          args: [--upgrade-db]   # a newer version upgrades the index in place
+          args: [/bin/meilisearch, --upgrade-db]   # a newer version upgrades the index in place
           ports:
             - name: http
               containerPort: 7700
@@ -231,12 +218,12 @@ spec:
             httpGet:
               path: /health
               port: http
-          resources:  # bge-m3 runs here, on CPU: ~3 GB while embedding
+          resources:  # bge-m3 runs here, on CPU: ~3 GiB while embedding; 4Gi is OOM-killed while loading it
             requests:
               cpu: "1"
               memory: 3Gi
             limits:
-              memory: 4Gi
+              memory: 8Gi
           volumeMounts:
             - name: data
               mountPath: /meili_data
