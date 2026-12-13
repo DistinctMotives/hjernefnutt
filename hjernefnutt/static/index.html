@@ -464,7 +464,7 @@
   #ctx button.danger { color:var(--bad); } #ctx .sw { width:12px; height:12px; border-radius:50%; flex:none; } #ctx hr { border:0; border-top:1px solid var(--line); margin:4px 2px; }
   #ctx .hd { color:var(--dim); font-size:12px; padding:5px 10px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px; }
   #askdlg { width:min(500px, 94vw); } #askdlg .body { padding:22px 24px; } .askt { font-size:16.5px; font-weight:500; margin-bottom:8px; }
-  #ask-b { white-space:pre-line; line-height:1.55; } #ask-in { width:100%; margin-top:14px; }
+  #ask-b { white-space:pre-line; line-height:1.55; } #ask-in, #ask-sel { width:100%; margin-top:14px; }
   #askdlg .row { display:flex; gap:8px; justify-content:flex-end; margin-top:22px; }
   .btn.dangerbtn { background:var(--bad); border-color:var(--bad); color:#fff; } .btn.dangerbtn:hover { filter:brightness(1.1); }
   #toasts { position:fixed; right:18px; bottom:18px; z-index:60; display:flex; flex-direction:column; gap:8px; align-items:flex-end; }
@@ -723,6 +723,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
 <dialog id="askdlg" aria-labelledby="ask-t"><form method="dialog" class="body">
   <div id="ask-t" class="askt"></div><div id="ask-b" class="mut"></div>
   <input class="txt" id="ask-in" aria-labelledby="ask-t" spellcheck="false" hidden>
+  <select class="txt" id="ask-sel" aria-label="Template" hidden></select>
   <div class="row"><button type="button" class="btn" data-close>Cancel</button><button class="btn p" id="ask-ok" value="ok">OK</button></div>
 </form></dialog>
 <div id="toasts" role="status" aria-live="polite"></div><div id="ptr" aria-hidden="true"></div>
@@ -836,14 +837,18 @@ async function api(url, opt = {}) {
   return body;
 }
 // in-app replacements for confirm() / prompt() / alert()
-function ask({title, body = '', ok = 'OK', danger = false, value = null, placeholder = ''}) {
-  const d = $('#askdlg'), inp = $('#ask-in');
+function ask({title, body = '', ok = 'OK', danger = false, value = null, placeholder = '', options = null}) {
+  const d = $('#askdlg'), inp = $('#ask-in'), sel = $('#ask-sel');
   $('#ask-t').textContent = title; $('#ask-b').textContent = body; $('#ask-b').hidden = !body;
   inp.hidden = value === null; inp.value = value ?? ''; inp.placeholder = placeholder;
+  sel.hidden = !options?.length;  // no choices (e.g. no templates folder): the dialog looks as before
+  if (options?.length) sel.innerHTML = options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
   $('#ask-ok').textContent = ok; $('#ask-ok').className = 'btn ' + (danger ? 'dangerbtn' : 'p');
   d.returnValue = ''; d.showModal();
   if (value === null) $('#ask-ok').focus(); else { inp.focus(); inp.select(); }
-  return new Promise(res => d.onclose = () => res(d.returnValue === 'ok' ? (value === null ? true : inp.value) : (value === null ? false : null)));
+  return new Promise(res => d.onclose = () => res(d.returnValue === 'ok'
+    ? (options?.length ? {value: inp.value, option: sel.value} : (value === null ? true : inp.value))
+    : (value === null ? false : null)));
 }
 function toast(msg, kind = '') {
   const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = msg;
@@ -867,6 +872,8 @@ const split = p => { const i = p.lastIndexOf('/'); return [i >= 0 ? p.slice(0, i
 
 // ---------- markdown rendering: frontmatter, [[wikilinks]], callouts ----------
 let paths = {mcp: [], private: []};
+let templates = {mcp: [], private: []};  // notes in each vault's templates folder, for the New note dialog and the share target
+async function loadTemplates() { [templates.mcp, templates.private] = await Promise.all([api('/api/templates/mcp'), api('/api/templates/private')]); }
 const stem = p => p.split('/').pop().replace(/\.md$/i, '').toLowerCase();
 function resolve(target, side) {
   const t = target.trim().toLowerCase().replace(/\.md$/, '');
@@ -1379,22 +1386,32 @@ $('#mdbar').onclick = e => {
   v.dispatch({changes: {from: f, to: t2, insert: r.insert}, selection: r.cursor != null ? {anchor: r.cursor} : undefined});
   v.focus();
 };
-async function createNote(side, path, title, tags) {
-  try { await api(`/api/note/${side}/${enc(path)}`, json('PUT', {content: newNoteText(title, tags), base_revision: ''})); }
+async function createNote(side, path, title, tags, template) {
+  try {
+    const content = template ? (await api(`/api/template/${side}`, json('POST', {path: template, title}))).content : newNoteText(title, tags);
+    await api(`/api/note/${side}/${enc(path)}`, json('PUT', {content, base_revision: ''}));
+  }
   catch (e) { if (e.status !== 409) return toast(e.message, 'bad'); }  // exists → just open it
   await loadTree(); await openNote(side, path);
 }
 $('#newnote').onclick = async () => {
   const side0 = current?.side ?? 'mcp', dir = current && !current.path.startsWith('files/') ? split(current.path)[0] : DIR.inbox;
-  const name = await ask({title: `New note in ${side0}`, body: 'Name or path; folders are created as needed. Start with "private:" or "mcp:" to pick the vault. Or paste a web address to clip that page.', ok: 'Create', value: dir});
+  // the vault's templates as a choice, "Blank" the default; no templates folder → no choice, as before
+  const tpls = templates[side0], opts = tpls.length ? [['', 'Blank'], ...tpls.map(t => [t.path, t.title])] : null;
+  const r = await ask({title: `New note in ${side0}`, body: 'Name or path; folders are created as needed. Start with "private:" or "mcp:" to pick the vault. Or paste a web address to clip that page.', ok: 'Create', value: dir, options: opts});
+  const name = opts ? r?.value : r;
   if (/^\s*https?:\/\//i.test(name || '')) return openClip(name.trim());
   if (!name || name.endsWith('/')) return;
   const m = name.match(/^(mcp|private):(.*)$/), side = m ? m[1] : side0, p = (m ? m[2] : name).trim().replace(/^\/+/, '');
   const path = p.endsWith('.md') ? p : p + '.md';
-  createNote(side, path, split(path)[1].replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()));
+  const tpl = opts && r?.option && templates[side].some(t => t.path === r.option) ? r.option : null;  // another vault was picked: only its own templates count
+  createNote(side, path, split(path)[1].replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()), undefined, tpl);
 };
 $('#daily').hidden = !DIR.journal;  // JOURNAL_DIR set empty: no journal
-$('#daily').onclick = () => createNote('mcp', `${DIR.journal}${today()}.md`, today(), '[journal]');
+$('#daily').onclick = () => {  // JOURNAL_TEMPLATE names a template in the templates folder; without it (or the file) a bare note, as before
+  const tpl = DIR.journal_template && templates.mcp.find(t => t.path === DIR.templates + DIR.journal_template)?.path;
+  createNote('mcp', `${DIR.journal}${today()}.md`, today(), '[journal]', tpl);
+};
 
 // ---------- rename / move ----------
 async function doMove(body) {
@@ -2684,16 +2701,16 @@ const clearOffline = () => window.caches?.keys().then(ks => Promise.all(ks.map(k
 navigator.serviceWorker?.register('/sw.js').catch(e => console.warn('offline reading unavailable', e));
 (async () => {
   await refreshCounts().catch(() => {});
-  await loadTree(); loadTags().catch(() => {}); status().catch(() => {}); pollIndex(); loadChats();
+  await loadTree(); loadTags().catch(() => {}); status().catch(() => {}); pollIndex(); loadChats(); loadTemplates().catch(() => {});
   // notes agents create show up without a reload: redraw the tree only when the list changed, so scroll and folders stay put
   const refreshTree = async () => { const p = await api('/api/tree'); if (JSON.stringify(p) !== JSON.stringify(paths)) loadTree(p); };
   // notes and chats made elsewhere (another device, an agent) show up within 15 s, and at once when the tab is shown again
   // the Changes view follows new agent edits too, redrawn only when the list changed
   const refreshChanges = async () => { if (view !== 'changes') return; const before = JSON.stringify(changes);
     await fetchChanges(); if (JSON.stringify(changes) !== before) loadChanges(false); };
-  setInterval(() => { if (!document.hidden) { refreshTree().catch(() => {}); loadChats(); loadChannels(); refreshChanges().catch(() => {}); } }, 15000);
+  setInterval(() => { if (!document.hidden) { refreshTree().catch(() => {}); loadChats(); loadChannels(); refreshChanges().catch(() => {}); loadTemplates().catch(() => {}); } }, 15000);
   setInterval(() => { status(); refreshCounts(); }, 60000);
-  resync = () => { agentStream(); refreshTree().catch(() => {}); refreshChanges().catch(() => {}); loadChats(); loadChannels(); refreshCounts().catch(() => {}); status().catch(() => {}); pollIndex(); };
+  resync = () => { agentStream(); refreshTree().catch(() => {}); refreshChanges().catch(() => {}); loadChats(); loadChannels(); refreshCounts().catch(() => {}); status().catch(() => {}); pollIndex(); loadTemplates().catch(() => {}); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshCounts().catch(() => {}); refreshTree().catch(() => {}); loadChats(); loadChannels(); } });
   agentStream();
   route(true);
@@ -3203,15 +3220,24 @@ async function openShare(q) {
       <textarea class="txt" id="share-body" rows="8" aria-label="Text">${esc(body)}</textarea>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="txt" id="share-side" aria-label="Vault" style="flex:none;width:auto">
         <option value="mcp">mcp/${esc(DIR.inbox)} (goes to GitHub)</option><option value="private">private/${esc(DIR.inbox)}</option></select>
+        <select class="txt" id="share-template" aria-label="Template" style="flex:none;width:auto" hidden></select>
         <button class="btn p">Save</button>${url ? '<button type="button" class="btn" id="share-clip">Clip the page instead</button>' : ''}
         <span class="mut" id="share-msg" role="status"></span></div></form></div>`;
   if (url) $('#share-clip').onclick = () => openClip(url);
+  const tplSel = $('#share-template');  // the vault's templates as a choice, "Blank" the default; none → hidden, as before
+  const fillTemplates = side => { const ts = templates[side];
+    tplSel.hidden = !ts.length;
+    if (ts.length) tplSel.innerHTML = `<option value="">Blank</option>` + ts.map(t => `<option value="${esc(t.path)}">${esc(t.title)}</option>`).join(''); };
+  fillTemplates($('#share-side').value);
+  $('#share-side').onchange = () => fillTemplates($('#share-side').value);
   $('#shareform').onsubmit = async e => {
     e.preventDefault();
     const side = $('#share-side').value, title = $('#share-title').value.trim(), btn = e.target.querySelector('button.p');
     const slug = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'shared';
     const base = `${DIR.inbox}${slug.startsWith(today()) ? '' : today() + '-'}${slug}`;
-    const content = newNoteText(title, '[shared]') + $('#share-body').value.trim() + '\n';
+    const tpl = tplSel.hidden ? '' : tplSel.value;
+    const head = tpl ? (await api(`/api/template/${side}`, json('POST', {path: tpl, title}))).content : newNoteText(title, '[shared]');
+    const content = head + $('#share-body').value.trim() + '\n';
     btn.disabled = true;
     for (let n = 1; ; n++) {  // never overwrite: a taken name gets -2, -3 …
       const path = base + (n > 1 ? '-' + n : '') + '.md';

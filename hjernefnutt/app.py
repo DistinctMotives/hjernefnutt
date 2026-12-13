@@ -26,7 +26,7 @@ from . import chat, clip, digest, mcp_server, reminders
 from . import meili as bundled_meili
 from .chats import Chats
 from .auth import ApiKeys, Sessions, _write_private
-from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, LAYOUT, folders, PROJECTS, TEMPLATES, IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, embedder, link_key, notifier, search_all
+from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, JOURNAL_TEMPLATE, LAYOUT, folders, PROJECTS, TEMPLATES, IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, embedder, fill_template, link_key, notifier, search_all
 from .vault import _frontmatter as vault_frontmatter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -678,7 +678,7 @@ def index():
     html = (Path(__file__).parent / "static" / "index.html").read_text()
     data = json.dumps(_prefs(), ensure_ascii=False).replace("<", "\\u003c")  # can't close the <script> it sits in
     html = html.replace('<script id="prefs" type="application/json">{}</script>', f'<script id="prefs" type="application/json">{data}</script>', 1)
-    layout = json.dumps({**LAYOUT, "digest_default": DIGEST_DEFAULT, "version": VERSION,
+    layout = json.dumps({**LAYOUT, "digest_default": DIGEST_DEFAULT, "version": VERSION, "journal_template": JOURNAL_TEMPLATE,
                          "remind_default": "off" if REMIND_DEFAULT is None else str(REMIND_DEFAULT), "notify": bool(shared.notify)}).replace("<", "\\u003c")
     html = html.replace('<script id="layout" type="application/json">{}</script>', f'<script id="layout" type="application/json">{layout}</script>', 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
@@ -782,6 +782,25 @@ def delete_note(side: str, path: str):
 def put_note(side: str, path: str, body: NoteIn):
     vault(side).write(path, body.content, OWNER, body.base_revision)
     return {"ok": True, "revision": Vault.revision(body.content)}
+
+
+@app.get("/api/templates/{side}")
+def list_templates(side: str):
+    """The notes in the vault's templates folder (path and title), for the New note dialog and the share target.
+    Empty when the vault has no templates folder."""
+    return vault(side).templates()
+
+
+class TemplateIn(BaseModel):
+    path: str  # inside the vault's templates folder; validated server-side
+    title: str = ""
+
+
+@app.post("/api/template/{side}")
+def render_template(side: str, body: TemplateIn):
+    """A template's text with {{date}}, {{time}} and {{title}} filled in — the one place placeholders are filled."""
+    v = vault(side)
+    return {"content": fill_template(v.read(v.template(body.path)), body.title)}
 
 
 class MoveIn(BaseModel):

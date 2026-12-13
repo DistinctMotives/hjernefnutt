@@ -463,6 +463,25 @@ def test_agent_write_notifications_follow_settings(app, client):
     client.patch("/api/prefs", json={"settings": "{}"})
 
 
+def test_templates_are_listed_filled_and_confined_to_the_folder(app, client):
+    from datetime import datetime
+    # no templates folder yet: the endpoint lists nothing, and the dialogs look as they always did
+    assert client.get("/api/templates/mcp").json() == []
+    app.shared.write("templates/meeting.md", "---\ncreated: {{date}} {{time}}\n---\n\n# {{title}}\n\n<% tp.date.now() %>\n", "t")
+    assert client.get("/api/templates/mcp").json() == [{"path": "templates/meeting.md", "title": "meeting"}]
+    before = datetime.now().astimezone()
+    r = client.post("/api/template/mcp", json={"path": "templates/meeting.md", "title": "Standup"}).json()
+    after = datetime.now().astimezone()
+    created = r["content"].splitlines()[1]
+    # {{date}} and {{time}} filled with the local time of the request (either bound if the minute turned over)
+    assert any(created == f"created: {n.strftime('%Y-%m-%d')} {n.strftime('%H:%M')}" for n in (before, after))
+    assert "# Standup" in r["content"] and "<% tp.date.now() %>" in r["content"]  # {{title}} filled; Templater syntax untouched
+    # a template path from the client must stay inside the templates folder
+    app.shared.write("secret.md", "x", "t")
+    for bad in ("secret.md", "../secret.md", "templates/../secret.md", "templates/missing.md"):
+        assert client.post("/api/template/mcp", json={"path": bad, "title": "x"}).status_code in (400, 404)
+
+
 def test_front_end_loads_nothing_from_other_servers(app):
     """Rule: every script, style and font is served by the app itself (vendored), never a CDN: the app works without
     internet and no third party sees who uses it. The CSP makes the browser enforce it; this keeps both honest."""
