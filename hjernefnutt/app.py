@@ -76,6 +76,10 @@ rerank = (functools.partial(chat.rerank, RERANK_URL, RERANK_MODEL, api_key=env.g
           if RERANK_URL and RERANK_MODEL else None)
 _rh = env.get("REMIND_HOUR", "8").strip().lower()  # local hour for the morning summary of due dates; "off" = none
 REMIND_DEFAULT = None if _rh == "off" else min(max(int(_rh), 0), 23)  # until the owner picks one in Settings
+PUBLIC_URL = env.get("PUBLIC_URL", "").strip().rstrip("/")  # where the owner opens the web UI, for links in notifications
+WRITES = files / "agent-writes.json"  # agent writes waiting for their notification
+if shared.notify:
+    reminders.watch_writes(vaults, WRITES, lambda: notify_writes())
 AUDIT = files / "mcp-audit.jsonl"  # one line per MCP tool call (key, tool, compact args; never note text)
 mcp = mcp_server.build(shared, rerank, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(),
                        conflicts=lambda: _conflicts("mcp"),  # the last scan's conflicts between shared notes only
@@ -112,6 +116,7 @@ async def lifespan(_):
     tasks.append(asyncio.create_task(digest.loop(shared, lambda: digest_mode() == "auto"), name="digest"))  # last week's digest, checked hourly
     if shared.notify:  # what's due or overdue, once a morning (Settings can turn it on and off without a restart)
         tasks.append(asyncio.create_task(reminders.loop(vaults, shared.notify, files / "reminders-sent", remind_hour), name="reminders"))
+        tasks.append(asyncio.create_task(reminders.writes_loop(shared, shared.notify, WRITES, notify_writes, PUBLIC_URL), name="agent writes"))
     for t in tasks:
         t.add_done_callback(died)
     log.info("ready: mcp=%s private=%s", shared.root, private.root)
@@ -628,6 +633,15 @@ def remind_hour() -> int | None:
     if h == "off":
         return None
     return int(h) if str(h).isdigit() and 0 <= int(h) <= 23 else REMIND_DEFAULT
+
+
+def notify_writes() -> int | None:
+    """Settings > "Notify on agent writes": the interval in minutes; None (off, the default) otherwise."""
+    try:
+        m = str(json.loads(_prefs().get("settings") or "{}").get("notifyWrites"))
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return min(int(m), 1440) if m.isdecimal() and int(m) else None
 
 
 @app.get("/")
