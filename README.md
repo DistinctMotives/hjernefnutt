@@ -156,6 +156,13 @@ uv sync
 uv run --env-file .env uvicorn hjernefnutt.app:app --host 127.0.0.1 --port 8765
 ```
 
+**Logs:** the image starts uvicorn with `--no-access-log`, so request URLs (search queries, note paths) don't end up in
+container logs, which are often shipped somewhere with wider access than the vault. A rejected MCP key is logged as one
+warning line with the client address (never the key). To get the full access log back in Docker, override the image's
+command without `--no-access-log`, e.g. in `compose.yml`:
+`command: ["uvicorn", "hjernefnutt.app:app", "--host", "0.0.0.0", "--port", "8765", "--proxy-headers"]`. Without Docker
+the access log is on by default.
+
 ## Documentation
 
 - [Ways to use it](docs/using-it.md): ideas for what to do with it, and a tour of every feature.

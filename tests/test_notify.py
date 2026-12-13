@@ -3,12 +3,14 @@ import asyncio
 import json
 import queue
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from types import SimpleNamespace
 
 import pytest
 from meilisearch import Client
 
-from hjernefnutt import chat, mcp_server
+from hjernefnutt import chat, mcp_server, reminders
 from hjernefnutt.vault import Vault, notifier
 
 
@@ -86,3 +88,63 @@ def test_no_url_no_notify(tmp_path):
 
 def test_dead_endpoint_does_not_raise(tmp_path):
     notifier("http://127.0.0.1:9/nothing")("t", "x")  # logged in the background thread, never raised here
+
+
+def _agents(tmp_path, every):
+    """Both vaults wired as the app wires them, plus MCP write calls signed by a key."""
+    shared, private = _vault(tmp_path, "s"), _vault(tmp_path, "p")
+    state = tmp_path / "agent-writes.json"
+    reminders.watch_writes({"mcp": shared, "private": private}, state, lambda: every)
+    m = mcp_server.build(shared)
+
+    def write(key, tool, **args):
+        state_ = SimpleNamespace(key=key, readonly=False, review=False)
+        ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(state=state_)))
+        asyncio.run(m.call_tool(tool, args, ctx))
+    return shared, private, state, write
+
+
+def test_agent_writes_in_one_interval_are_one_message(tmp_path):
+    shared, private, state, write = _agents(tmp_path, 15)
+    write("scout", "write_note", path="a.md", content="one\ntwo\n")
+    write("scout", "edit_note", path="a.md", old="two", new="deux")
+    write("scout", "write_note", path="b.md", content="x\n")
+    write("hermes", "write_note", path="c.md", content="y\n")
+    private.write("secret-diary.md", "hidden\n", "scout")
+    private.commit_now()
+    shared.write("mine.md", "owner\n", "owner (web UI)")
+    shared.write("approved.md", "ok\n", "scout (approved by owner)")
+    shared.commit_now()
+    sent, now = [], time.time()
+    send = lambda at, ok=True: reminders.send_writes(shared, lambda *msg: sent.append(msg), state, 15, "https://brain.test", at)
+    assert send(now + 14 * 60) is False and sent == []
+    assert send(now + 16 * 60) is True
+    assert send(now + 60 * 60) is False and len(sent) == 1
+    title, text = sent[0]
+    assert title == "hjernefnutt: agent writes to 3 notes"
+    assert text.split("\n") == ["scout: a +3 \u22121", "scout: b +1 \u22120", "hermes: c +1 \u22120",
+                                "https://brain.test/#/changes"]
+
+
+def test_agent_write_message_links_one_agent_and_is_capped():
+    q = [{"agent": "my bot", "path": f"n{i}.md", "add": 1, "del": 0, "at": 0} for i in range(15)]
+    lines = reminders.writes_message(q, "https://brain.test")[1].split("\n")
+    assert len(lines) == 14 and lines[-2] == "and 3 more" and lines[-1] == "https://brain.test/#/changes/my%20bot"
+    assert "http" not in reminders.writes_message(q, "")[1]
+
+
+def test_agent_writes_setting_off_sends_nothing(tmp_path):
+    shared, _, state, write = _agents(tmp_path, None)
+    write("scout", "write_note", path="a.md", content="one\n")
+    sent = []
+    assert not reminders.send_writes(shared, lambda *msg: sent.append(msg), state, None, "", time.time() + 3600)
+    assert sent == [] and not state.exists()
+
+
+def test_failed_agent_write_notification_is_retried(tmp_path):
+    shared, _, state, write = _agents(tmp_path, 1)
+    write("scout", "write_note", path="a.md", content="one\n")
+    dead = notifier("http://127.0.0.1:9/nothing")
+    assert not reminders.send_writes(shared, dead, state, 1, "", time.time() + 120)
+    sent = []
+    assert reminders.send_writes(shared, lambda *msg: sent.append(msg), state, 1, "", time.time() + 120) and sent
