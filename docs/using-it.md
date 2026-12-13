@@ -44,6 +44,10 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
 
 - Editor with a live preview: side by side, or either one alone. Wikilinks, callouts, Mermaid diagrams, maths in
   diagrams, embeds and tables. Paste an image and it's saved to `attachments/`.
+- New note and the phone's share menu can start from a note in the vault's `templates/` folder ("Blank" stays the
+  default): `{{date}}`, `{{time}}` and `{{title}}` are filled in, while Templater's `<% … %>` and everything else are
+  left for Obsidian to fill. With no templates folder the dialogs look as they always did. The journal button starts
+  today's note from `JOURNAL_TEMPLATE` (e.g. `journal.md` in `templates/`) when that file exists.
 - Backlinks under each note, plus *unlinked mentions*: notes that name this one without linking to it.
 - History of every note: view an old version, restore it, or copy it beside the original.
 - Invisible characters (zero-width, text direction, Unicode tags) show as red labels, because they can hide
@@ -106,4 +110,5 @@ See [Reaching it from outside](remote-access.md) for setting this up.
 - Every change is a git commit: yours once a minute, each agent write on its own under the agent's name. Vaults with a
   remote pull and push once an hour, and always on start and stop.
 - With `NOTIFY_URL` set: a notification when git sync keeps failing (and when it works again), and one when a proposal is waiting.
+  Settings → Notify on agent writes also sends a batched list of what agents changed in the mcp vault.
 - The version you run and what's new in each release: cog menu → About.

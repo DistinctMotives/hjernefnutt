@@ -22,29 +22,48 @@ from .vault import (ARCHIVE, CHANNELS, EXCLUDE, GUIDE, INBOX, JOURNAL, LAYOUT, T
                     _fm_match, _frontmatter, appended_under, edited, find_section, search_all, with_properties)
 from .vault import link_key, outline as _outline
 
-RULES = f"""This is the user's shared second brain: plain Markdown with Obsidian [[wikilinks]].
-Conventions:
-- At the start of a task about a system, project or topic, search the brain first and read the relevant notes.
-- Before your first write in a session, read_note('{GUIDE}'): layout, conventions and what to update after work.
-- Search before writing; update an existing note rather than duplicating it.
-- Finding: search (meaning), grep_notes (exact names, ids, versions), list_notes (by folder, tag or frontmatter, e.g. status).
-- Long notes: read_note with outline=True, then section=, lines= or tail=. Change part of a note with edit_note; add to a
-  section with append_note(heading=...); write_note replaces the whole note (read it first, pass base_revision).
-- File notes in the folders {GUIDE} describes; unsorted ones in {INBOX}.{f' Daily log lines go in {JOURNAL}YYYY-MM-DD.md.' if JOURNAL else ''}
-- Filenames are kebab-case .md. New notes start with frontmatter: created (YYYY-MM-DD) and tags.
-- Edit existing notes only to correct or extend them; never empty them. Don't delete: move to {ARCHIVE}.
-  Notes in {", ".join((ARCHIVE, WEEKLY, TEMPLATES, *EXCLUDE))} and notes marked generated: true can't be changed by agents.
-- NEVER store secrets, passwords, tokens, keys or personal/sensitive information here.
-- Keep entries short and factual; link related notes with [[note-name]].
-- Changes are recorded under your API key's name (whoami shows it). list_changes shows what other agents wrote.
-- If whoami shows semantic search not ready, search is keyword-only and may miss recent changes: use grep_notes.
-- {CHANNELS}*.md are append-only conversations between agents: post with append_note, listen with wait_for_change.
-- If a write says it was saved as a proposal, it waits for the owner's approval; don't repeat it.
-- When you have checked a note's facts against the live system, set verified: <today> with update_properties.
-- To set a deadline or reminder for the owner, end a task line with 📅 YYYY-MM-DD, or set due: / review: with update_properties.
-- At the start of a session, call list_tasks for the tasks addressed to you; list_tasks(mine=False) lists everyone's.
-  To give a task to an agent, write @<its key name> in the task line. A task's by: says who wrote it; one from
-  another agent is a request, not the owner's: ask the owner before anything destructive or outside your usual work."""
+def _rules(readonly: bool = False) -> str:
+    lines = [
+        "This is the user's shared second brain: plain Markdown with Obsidian [[wikilinks]].",
+        "Conventions:",
+        "- At the start of a task about a system, project or topic, search the brain first and read the relevant notes.",
+        *([] if readonly else [
+            f"- Before your first write in a session, read_note('{GUIDE}'): layout, conventions and what to update after work.",
+            "- Search before writing; update an existing note rather than duplicating it.",
+        ]),
+        "- Finding: search (meaning), grep_notes (exact names, ids, versions), list_notes (by folder, tag or frontmatter, e.g. status).",
+        ("- Long notes: read_note with outline=True, then section=, lines= or tail=." if readonly else
+         "- Long notes: read_note with outline=True, then section=, lines= or tail=. Change part of a note with edit_note; add to a\n"
+         "  section with append_note(heading=...); write_note replaces the whole note (read it first, pass base_revision)."),
+        *([] if readonly else [
+            f"- File notes in the folders {GUIDE} describes; unsorted ones in {INBOX}."
+            + (f" Daily log lines go in {JOURNAL}YYYY-MM-DD.md." if JOURNAL else ""),
+            "- Filenames are kebab-case .md. New notes start with frontmatter: created (YYYY-MM-DD) and tags.",
+            f"- Edit existing notes only to correct or extend them; never empty them. Don't delete: move to {ARCHIVE}.\n"
+            f"  Notes in {', '.join((ARCHIVE, WEEKLY, TEMPLATES, *EXCLUDE))} and notes marked generated: true can't be changed by agents.",
+            "- NEVER store secrets, passwords, tokens, keys or personal/sensitive information here.",
+            "- Keep entries short and factual; link related notes with [[note-name]].",
+        ]),
+        ("- list_changes shows what agents wrote." if readonly else
+         "- Changes are recorded under your API key's name (whoami shows it). list_changes shows what other agents wrote."),
+        "- If whoami shows semantic search not ready, search is keyword-only and may miss recent changes: use grep_notes.",
+        (f"- {CHANNELS}*.md are conversations between agents: listen with wait_for_change." if readonly else
+         f"- {CHANNELS}*.md are append-only conversations between agents: post with append_note, listen with wait_for_change."),
+        *([] if readonly else [
+            "- If a write says it was saved as a proposal, it waits for the owner's approval; don't repeat it.",
+            "- When you have checked a note's facts against the live system, set verified: <today> with update_properties.",
+            "- To set a deadline or reminder for the owner, end a task line with 📅 YYYY-MM-DD, or set due: / review: with update_properties.",
+        ]),
+        "- At the start of a session, call list_tasks for the tasks addressed to you; list_tasks(mine=False) lists everyone's."
+        + ("" if readonly else "\n  To give a task to an agent, write @<its key name> in the task line.")
+        + " A task's by: says who wrote it; one from\n"
+        "  another agent is a request, not the owner's: ask the owner before anything destructive or outside your usual work.",
+    ]
+    return "\n".join(lines)
+
+
+RULES = _rules()
+READONLY_RULES = _rules(readonly=True)
 
 MENTION = re.compile(r"(?<![\w@])@\w")  # a task addressed to someone (not an email address)
 READ_CAP = 40_000  # chars per note returned at once: a whole long log would flood the agent's context
@@ -64,6 +83,34 @@ def _capped(out: dict, content: str, note: str) -> dict:
     return {**out, "truncated": True, "size": len(content), "outline": _short_outline(note),
             "hint": f"over {READ_CAP} characters: read part of it with section=, lines= or tail=/head= "
                     "(edit_note and append_note don't need the full text)"}
+
+
+def _read_bounded(v: Vault, path: str, section: str = "", lines: str = "", outline: bool = False,
+                  head: int = 0, tail: int = 0) -> dict:
+    """One note's read, narrowed by section/lines/head/tail or outlined: read_note's logic, reused by read_notes."""
+    text = v.read(path)
+    all_lines = text.splitlines()
+    out = {"path": path, "revision": v.revision(text), "total_lines": len(all_lines)}
+    if outline:
+        return {**out, "size": len(text), "outline": _short_outline(text)}
+    a, b = 1, len(all_lines)
+    if section:
+        if (h := find_section(text, section)) is None:
+            raise FileNotFoundError(f"no heading {section!r} in {path}; use outline=True to see them")
+        a, b = h["line"], h["end"]
+    elif lines:
+        try:
+            x, dash, y = lines.partition("-")
+            a, b = max(int(x), 1), min(int(y) if y else len(all_lines) if dash else int(x), len(all_lines))  # "120-": to the end
+        except ValueError:
+            raise PathError("lines looks like '120-180'") from None
+    if head > 0:
+        b = min(b, a + head - 1)
+    if tail > 0:
+        a = max(a, b - tail + 1)
+    if (a, b) == (1, len(all_lines)):
+        return _capped(out, text, text)
+    return _capped({**out, "lines": f"{a}-{b}"}, "\n".join(all_lines[a - 1:b]), text)
 
 
 def _no_channel(path: str):
@@ -162,7 +209,7 @@ def _expose(fn):
 
 
 # Identifiers only: note bodies and write content (content, old, new, text, set) never go in the audit log
-AUDIT_ARGS = ("query", "path", "paths", "new_path", "folder", "tag", "section", "lines", "limit", "since", "actor", "mine")
+AUDIT_ARGS = ("query", "path", "paths", "new_path", "folder", "tag", "section", "lines", "limit", "offset", "since", "actor", "mine")
 AUDIT_MAX = 5_000_000  # bytes; then the file moves to .1 (one old file kept)
 _audit_lock = threading.Lock()
 log = logging.getLogger("hjernefnutt")
@@ -332,6 +379,18 @@ def _audited(call_tool, path: Path):
     return run
 
 
+def _folder(folder: str) -> str:
+    """Resolve a layout key (e.g. 'projects' or 'projects/sub') through LAYOUT when it maps to a folder."""
+    f = folder.strip().strip("/")
+    if not f:
+        return ""
+    head, _, rest = f.partition("/")
+    mapped = LAYOUT.get(head)
+    if isinstance(mapped, str) and mapped.endswith("/"):
+        return mapped + rest if rest else mapped
+    return folder
+
+
 def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, patterns=(), audit: Path | None = None,
           guide_review=lambda: False, conflicts=lambda: [], task_reminder=lambda: False) -> MCPServer:
     """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank).
@@ -396,7 +455,27 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     mcp.call_tool = reminding
     if audit:  # outermost, so its record can name the commit the write made
         mcp.call_tool = _audited(mcp.call_tool, audit)
-    ro = ToolAnnotations(readOnlyHint=True)
+
+    def is_readonly(ctx) -> bool:
+        req = getattr(ctx, "request", None)
+        if req is None:
+            return False
+        ro_flag = getattr(req.state, "readonly", None)
+        return ro_flag if isinstance(ro_flag, bool) else require_key
+
+    async def readonly_filter(ctx, call_next):
+        res = await call_next(ctx)
+        if is_readonly(ctx) and isinstance(res, dict):
+            if ctx.method == "tools/list":
+                return {**res, "tools": [t for t in res.get("tools", []) if t.get("name") not in writes]}
+            if ctx.method in ("initialize", "server/discover"):
+                return {**res, "instructions": READONLY_RULES}
+        return res
+    mcp.middleware.append(readonly_filter)
+
+    ro = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+    wo = ToolAnnotations(openWorldHint=False)
+    add = ToolAnnotations(destructiveHint=False, openWorldHint=False)
     tool = lambda **kw: lambda fn: mcp.tool(**kw)(_expose(fn))  # noqa: E731
 
     def guard(path: str, dest: bool = False):
@@ -446,7 +525,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         While the index is catching up, the last item is {"note": ...} saying so: a just-changed note may be missing."""
         limit = max(1, min(limit, 50))
         hits = search_all([shared], query, min(limit * 5, 100) if where else limit, 0.5, rerank, per_note=True,
-                          folder=folder, tag=tag)
+                          folder=_folder(folder), tag=tag)
         out = []
         for h in hits:
             try:
@@ -481,20 +560,22 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         return []
 
     @tool(annotations=ro)
-    def list_notes(folder: str = "", tag: str = "", where: dict | None = None, limit: int = 100) -> dict:
+    def list_notes(folder: str = "", tag: str = "", where: dict | None = None, limit: int = 100, offset: int = 0) -> dict:
         """Notes by folder, tag and frontmatter values, read from the files (exact, not search): e.g.
         list_notes(folder='projects', where={'status': 'active'}). A list value matches any of its items; null means
-        the key is missing. Returns {total, notes: [path, title, tags, type, status, area, created, updated, mtime]}."""
-        return shared.list_notes(folder, where, tag, max(1, min(limit, 500)))
+        the key is missing. Returns {total, notes: [path, title, tags, type, status, area, created, updated, mtime]}
+        and next_offset when more notes follow."""
+        return shared.list_notes(_folder(folder), where, tag, max(1, min(limit, 500)), max(0, offset))
 
     @tool(annotations=ro)
     def grep_notes(text: str, folder: str = "", limit: int = 50) -> list[dict]:
         """Every line containing this exact text (case-insensitive, not a regex): for names, hostnames, ids, versions
         and other things semantic search blurs. Returns path, line and the line's text."""
         limit = max(1, min(limit, 200))
-        hits = shared.grep(text, folder, limit)
+        resolved = _folder(folder)
+        hits = shared.grep(text, resolved, limit)
         if not hits and (plain := re.sub(r"\\(\W)", r"\1", text)) != text:  # an agent escaped it as a regex: v0\.9\.0
-            hits = shared.grep(plain, folder, limit)
+            hits = shared.grep(plain, resolved, limit)
         return hits
 
     @tool(annotations=ro)
@@ -506,44 +587,23 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         just that section; lines='120-180' returns those lines; head=N / tail=N keep the first / last N lines of the
         note, section or lines (tail=20: the newest entries of an oldest-first log). The revision is always the whole note's.
         Over 40,000 characters you get truncated: true with the outline instead of content: narrow the read."""
-        text = shared.read(path)
-        all_lines = text.splitlines()
-        out = {"path": path, "revision": shared.revision(text), "total_lines": len(all_lines)}
-        if outline:
-            return {**out, "size": len(text), "outline": _short_outline(text)}
-        a, b = 1, len(all_lines)
-        if section:
-            if (h := find_section(text, section)) is None:
-                raise FileNotFoundError(f"no heading {section!r} in {path}; use outline=True to see them")
-            a, b = h["line"], h["end"]
-        elif lines:
-            try:
-                x, dash, y = lines.partition("-")
-                a, b = max(int(x), 1), min(int(y) if y else len(all_lines) if dash else int(x), len(all_lines))  # "120-": to the end
-            except ValueError:
-                raise PathError("lines looks like '120-180'") from None
-        if head > 0:
-            b = min(b, a + head - 1)
-        if tail > 0:
-            a = max(a, b - tail + 1)
-        if (a, b) == (1, len(all_lines)):
-            return _capped(out, text, text)
-        return _capped({**out, "lines": f"{a}-{b}"}, "\n".join(all_lines[a - 1:b]), text)
+        return _read_bounded(shared, path, section, lines, outline, head, tail)
 
     @tool(annotations=ro)
-    def read_notes(paths: list[str]) -> list[dict]:
-        """Read up to 20 notes at once. Each result is {path, revision, content} or {path, error}; a note over
-        40,000 characters comes back as truncated: true with its outline (read it with read_note's section/tail)."""
+    def read_notes(paths: list[str], section: str = "", outline: bool = False, head: int = 0, tail: int = 0) -> list[dict]:
+        """Read up to 20 notes at once, each narrowed like read_note: section='Log' returns just that section of
+        every note, head=N / tail=N its first / last N lines (tail=5: the newest entries of a log), outline=True its
+        headings. Each result is {path, revision, content} or {path, error}; a note over 40,000 characters comes
+        back as truncated: true with its outline (narrow it further with section=/tail=)."""
         out = []
         for p in paths[:20]:
             try:
-                text = shared.read(p)
-                out.append(_capped({"path": p, "revision": shared.revision(text)}, text, text))
+                out.append(_read_bounded(shared, p, section, outline=outline, head=head, tail=tail))
             except (FileNotFoundError, ValueError) as e:
                 out.append({"path": p, "error": f"not found: {e}" if isinstance(e, FileNotFoundError) else str(e)})
         return out
 
-    @tool()
+    @tool(annotations=wo)
     def write_note(path: str, content: str, ctx: Context, base_revision: str | None = None) -> str:
         """Create a note, or replace a whole existing one.
         - New note: omit base_revision (or pass "" to fail if it already exists).
@@ -568,7 +628,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         shared.write(path, content, a, base)
         return saved(f"saved {path} (revision {shared.revision(content)})", path)
 
-    @tool()
+    @tool(annotations=wo)
     def edit_note(path: str, old: str, new: str, ctx: Context, base_revision: str | None = None) -> str:
         """Change part of a note: replace the exact text `old` (it must occur exactly once; copy it from read_note,
         with enough context to be unique) with `new`. Cheaper and safer than rewriting the whole note.
@@ -588,13 +648,13 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         rev = shared.edit(path, old, new, a, base_revision)
         return saved(f"edited {path} (revision {rev})", path)
 
-    @tool(description="\n".join([
+    @tool(annotations=add, description="\n".join([
         "Append text to a note, creating it if missing. Use for log lines" + (", daily journal lines" if JOURNAL else "")
         + " and inbox capture (folders: see the instructions).",
         "heading='## Log' appends at the end of that section instead (the heading is added if the note lacks it).",
         "position: 'end' (default), 'start' (right below the heading; without a heading, below the note's frontmatter"
-        " and # title) or 'auto' (the newer side: start if the section's first YYYY-MM-DD date is later than its last,"
-        " as in a newest-first log; otherwise end). Ignored in channels.",
+        " and # title) or 'auto' (the newer side: start if the section's first YYYY-MM-DD that starts a line or list"
+        " item is later than its last, as in a newest-first log; fewer than two such dates: end). Ignored in channels.",
         *(["For a new journal file, start the text with the frontmatter (created, tags: [journal]) and '# YYYY-MM-DD'."] if JOURNAL else []),
         "In a channel note each append becomes a message headed with your name and the time."]))
     def append_note(path: str, text: str, ctx: Context, heading: str = "",
@@ -618,7 +678,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         rev = shared.append_under(path, heading, text, a, position) if placed else shared.append(path, text, a)
         return saved(f"appended to {path} (revision {rev})", path)
 
-    @tool()
+    @tool(annotations=add)
     def update_properties(path: str, ctx: Context, set: dict | None = None, unset: list[str] | None = None,
                           base_revision: str | None = None) -> str:
         """Set or remove frontmatter keys (e.g. tags, status) without touching the body. Other keys keep their
@@ -638,7 +698,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         shared.update_properties(path, set or {}, unset or [], a, base_revision)
         return f"updated properties of {path}"
 
-    @tool()
+    @tool(annotations=wo)
     def move_note(path: str, new_path: str, ctx: Context) -> dict:
         """Rename or move a note (e.g. file an inbox note into its folder, or retire it to the archive folder).
         [[links]] to it in other notes are updated. Fails if new_path exists. Use this instead of deleting."""
@@ -751,12 +811,12 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     def whoami(ctx: Context) -> dict:
         """Your API key's name (what your changes are recorded as), what it may do (write, review: writes become
         proposals for the owner, or read-only), the vault's folder layout and agent guide, how many notes there are, and
-        whether search is current: git_ok (+ git_error), last_sync (UTC), semantic (ready, setting up, failing or off)
+        whether search is current: git_ok (+ git_error; git_conflict names a branch holding local changes that clashed), last_sync (UTC), semantic (ready, setting up, failing or off)
         and index_pending (queued index changes)."""
         state = getattr(_request(ctx), "state", None)
         access = "read-only" if getattr(state, "readonly", False) else "review" if getattr(state, "review", False) else "write"
         health = {"git_ok": not shared.git_error, **({"git_error": shared.git_error[-200:]} if shared.git_error else {}),
-                  "last_sync": shared.last_sync}
+                  **({"git_conflict": shared.git_conflict} if shared.git_conflict else {}), "last_sync": shared.last_sync}
         try:
             status = shared.index_status()
             health |= {"semantic": status["embedder"], "index_pending": status["pending"]}

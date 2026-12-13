@@ -26,7 +26,7 @@ from . import chat, clip, digest, mcp_server, reminders
 from . import meili as bundled_meili
 from .chats import Chats
 from .auth import ApiKeys, Sessions, _write_private
-from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, LAYOUT, folders, PROJECTS, TEMPLATES, IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, embedder, link_key, notifier, search_all
+from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, JOURNAL_TEMPLATE, LAYOUT, folders, PROJECTS, TEMPLATES, IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, embedder, fill_template, link_key, notifier, search_all
 from .vault import _frontmatter as vault_frontmatter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -51,12 +51,12 @@ GIT_INTERVAL = max(10, int(env.get("GIT_INTERVAL", 60)))  # 0 would run git back
 # pull/push with the remote only this often (commits stay every GIT_INTERVAL); start and stop always sync
 PUSH_INTERVAL = max(GIT_INTERVAL, int(env.get("PUSH_INTERVAL") or 3600))
 GIT_WEBHOOK_SECRET = env.get("GIT_WEBHOOK_SECRET", "")
-stop_meili = None
+meili_child = None  # the bundled Meilisearch process, if we run one
 if env.get("MEILI_URL"):  # an external Meilisearch
     meili = Client(env["MEILI_URL"], env.get("MEILI_MASTER_KEY"))
 else:  # the bundled one (the container image ships it): index, key and embedding model live in files/meili
     # ponytail: started at import (the vaults below need the client); stopped at the end of lifespan, atexit as backup
-    meili_url, meili_key, stop_meili = bundled_meili.start(files / "meili")
+    meili_url, meili_key, meili_child = bundled_meili.start(files / "meili")
     meili = Client(meili_url, meili_key)
 # side "mcp" = the vault exposed over MCP (index uid stays "shared" so a rename needs no re-embedding)
 prefix = env.get("INDEX_PREFIX", "")  # lets a second instance (e.g. a sandbox) share one Meilisearch
@@ -71,12 +71,16 @@ sessions = Sessions(OWNER_USERNAME, OWNER_PASSWORD, PASSWORD_FILE, files / "sess
 chats_store = Chats(files / "chats")  # saved conversations; never in the mcp vault
 keys = ApiKeys(Path(env.get("KEYS_FILE", files / "api-keys.json")), MCP_TOKEN)
 COOKIE = "hf_session"
-PUBLIC = {"/login", "/favicon.ico", "/share", "/sw.js", "/api/webhook/git"}
+PUBLIC = {"/login", "/favicon.ico", "/share", "/sw.js", "/healthz", "/readyz", "/api/webhook/git"}
 
 rerank = (functools.partial(chat.rerank, RERANK_URL, RERANK_MODEL, api_key=env.get("RERANK_API_KEY", ""))
           if RERANK_URL and RERANK_MODEL else None)
 _rh = env.get("REMIND_HOUR", "8").strip().lower()  # local hour for the morning summary of due dates; "off" = none
 REMIND_DEFAULT = None if _rh == "off" else min(max(int(_rh), 0), 23)  # until the owner picks one in Settings
+PUBLIC_URL = env.get("PUBLIC_URL", "").strip().rstrip("/")  # where the owner opens the web UI, for links in notifications
+WRITES = files / "agent-writes.json"  # agent writes waiting for their notification
+if shared.notify:
+    reminders.watch_writes(vaults, WRITES, lambda: notify_writes())
 AUDIT = files / "mcp-audit.jsonl"  # one line per MCP tool call (key, tool, compact args; never note text)
 mcp = mcp_server.build(shared, rerank, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(),
                        conflicts=lambda: _conflicts("mcp"),  # the last scan's conflicts between shared notes only
@@ -86,6 +90,7 @@ mcp = mcp_server.build(shared, rerank, require_key=True, audit=AUDIT, guide_revi
                        propose=lambda path, content, reason, by, kind, base:
                            chat.propose(private, path, content, reason, shared, by=by, kind=kind, base=base))
 mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp", host="0.0.0.0")
+git_loops: list[asyncio.Task] = []  # for /readyz
 
 
 @contextlib.asynccontextmanager
@@ -100,19 +105,30 @@ async def lifespan(_):
         await logged(f"{v.name}: reindex", v.reindex)
         await asyncio.gather(v.watch(), logged(f"{v.name}: embedder check", v.check_embedder))
 
+    async def recheck_index():  # after a Meilisearch restart: what changed while it was down was not indexed
+        for v in vaults.values():
+            await logged(f"{v.name}: index setup", v.setup)
+            await logged(f"{v.name}: reindex", v.reindex)
+        for v in vaults.values():
+            await logged(f"{v.name}: embedder check", v.check_embedder)
+
     def died(t: asyncio.Task):  # background tasks otherwise fail silently
         if not t.cancelled() and t.exception():
             log.error("background task %s stopped", t.get_name(), exc_info=t.exception())
 
     tasks = []
+    git_loops.clear()
     for v in vaults.values():
         await asyncio.to_thread(v.git_sync)
         await asyncio.to_thread(v.setup)
-        tasks += [asyncio.create_task(index_then_watch(v), name=f"{v.name} index"),
-                  asyncio.create_task(v.git_loop(GIT_INTERVAL, PUSH_INTERVAL), name=f"{v.name} git")]
+        git_loops.append(asyncio.create_task(v.git_loop(GIT_INTERVAL, PUSH_INTERVAL), name=f"{v.name} git"))
+        tasks += [asyncio.create_task(index_then_watch(v), name=f"{v.name} index"), git_loops[-1]]
+    if meili_child:
+        tasks.append(asyncio.create_task(meili_child.watch(recheck_index), name="meili"))
     tasks.append(asyncio.create_task(digest.loop(shared, lambda: digest_mode() == "auto"), name="digest"))  # last week's digest, checked hourly
     if shared.notify:  # what's due or overdue, once a morning (Settings can turn it on and off without a restart)
         tasks.append(asyncio.create_task(reminders.loop(vaults, shared.notify, files / "reminders-sent", remind_hour), name="reminders"))
+        tasks.append(asyncio.create_task(reminders.writes_loop(shared, shared.notify, WRITES, notify_writes, PUBLIC_URL), name="agent writes"))
     for t in tasks:
         t.add_done_callback(died)
     log.info("ready: mcp=%s private=%s", shared.root, private.root)
@@ -124,8 +140,8 @@ async def lifespan(_):
         t.cancel()
     for v in vaults.values():
         await asyncio.to_thread(v.git_sync)
-    if stop_meili:  # also ends a still-running embedder check, whose thread would otherwise hold up the exit
-        await asyncio.to_thread(stop_meili)
+    if meili_child:  # also ends a still-running embedder check, whose thread would otherwise hold up the exit
+        await asyncio.to_thread(meili_child)
 
 
 app = FastAPI(title="hjernefnutt", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -142,6 +158,7 @@ async def auth(request: Request, call_next):
     if path.startswith("/mcp"):
         who = keys.lookup(h.removeprefix("Bearer ")) if h.startswith("Bearer ") else None
         if not who:
+            log.warning("rejected MCP auth from %s", _client(request) or "?")  # the key is never logged, not even part of it
             return JSONResponse({"error": "unauthorized"}, 401)
         request.state.key, request.state.readonly, request.state.review = who  # always set here: the MCP tools refuse writes without them
         return await call_next(request)
@@ -190,6 +207,23 @@ async def security_headers(request: Request, call_next):
 app.mount("/vendor", StaticFiles(directory=Path(__file__).parent / "static" / "vendor"), name="vendor")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 app.mount("/pwa", StaticFiles(directory=Path(__file__).parent / "static" / "pwa"), name="pwa")  # "install app" on phones
+
+
+@app.get("/healthz", include_in_schema=False)
+async def healthz():  # liveness: the process serves requests
+    return Response()
+
+
+@app.get("/readyz", include_in_schema=False)
+async def readyz():  # public, so a status code only; a remote git outage is git_ok's job, not this
+    ok = len(git_loops) == len(vaults) and not any(t.done() for t in git_loops)
+    if ok:
+        try:
+            async with httpx.AsyncClient(timeout=2) as c:
+                ok = (await c.get(meili.config.url.rstrip("/") + "/health")).status_code == 200
+        except httpx.HTTPError:
+            ok = False
+    return Response(status_code=200 if ok else 503)
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -491,7 +525,7 @@ def activity(days: int = 14):
         "no_results_total": sum(empty.values()), "reads": top(read_paths), "writes": top(write_paths),
         "errors": errors[::-1][:30],  # newest first
         "proposals": len(chat.list_proposals(private, shared)),
-        "git": {s: {"error": v.git_error, "last_commit": (v._log("-n1") or [{}])[0].get("date"),
+        "git": {s: {"error": v.git_error, "conflict": v.git_conflict, "last_commit": (v._log("-n1") or [{}])[0].get("date"),
                     "pushed": None if v.synced_at == float("-inf") else
                     datetime.fromtimestamp(time.time() - (time.monotonic() - v.synced_at)).astimezone().isoformat(timespec="seconds")}
                 for s, v in vaults.items()},
@@ -631,12 +665,21 @@ def remind_hour() -> int | None:
     return int(h) if str(h).isdigit() and 0 <= int(h) <= 23 else REMIND_DEFAULT
 
 
+def notify_writes() -> int | None:
+    """Settings > "Notify on agent writes": the interval in minutes; None (off, the default) otherwise."""
+    try:
+        m = str(json.loads(_prefs().get("settings") or "{}").get("notifyWrites"))
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return min(int(m), 1440) if m.isdecimal() and int(m) else None
+
+
 @app.get("/")
 def index():
     html = (Path(__file__).parent / "static" / "index.html").read_text()
     data = json.dumps(_prefs(), ensure_ascii=False).replace("<", "\\u003c")  # can't close the <script> it sits in
     html = html.replace('<script id="prefs" type="application/json">{}</script>', f'<script id="prefs" type="application/json">{data}</script>', 1)
-    layout = json.dumps({**LAYOUT, "digest_default": DIGEST_DEFAULT, "version": VERSION,
+    layout = json.dumps({**LAYOUT, "digest_default": DIGEST_DEFAULT, "version": VERSION, "journal_template": JOURNAL_TEMPLATE,
                          "remind_default": "off" if REMIND_DEFAULT is None else str(REMIND_DEFAULT), "notify": bool(shared.notify)}).replace("<", "\\u003c")
     html = html.replace('<script id="layout" type="application/json">{}</script>', f'<script id="layout" type="application/json">{layout}</script>', 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
@@ -740,6 +783,25 @@ def delete_note(side: str, path: str):
 def put_note(side: str, path: str, body: NoteIn):
     vault(side).write(path, body.content, OWNER, body.base_revision)
     return {"ok": True, "revision": Vault.revision(body.content)}
+
+
+@app.get("/api/templates/{side}")
+def list_templates(side: str):
+    """The notes in the vault's templates folder (path and title), for the New note dialog and the share target.
+    Empty when the vault has no templates folder."""
+    return vault(side).templates()
+
+
+class TemplateIn(BaseModel):
+    path: str  # inside the vault's templates folder; validated server-side
+    title: str = ""
+
+
+@app.post("/api/template/{side}")
+def render_template(side: str, body: TemplateIn):
+    """A template's text with {{date}}, {{time}} and {{title}} filled in — the one place placeholders are filled."""
+    v = vault(side)
+    return {"content": fill_template(v.read(v.template(body.path)), body.title)}
 
 
 class MoveIn(BaseModel):

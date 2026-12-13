@@ -1,12 +1,13 @@
 """Bundled Meilisearch: when MEILI_URL is unset, hjernefnutt runs its own Meilisearch as a child process.
 
-It listens on 127.0.0.1 only, keeps its index, master key and the embedding model (bge-m3, downloaded by
-Meilisearch on first use) under `data_dir`, and stops with the app. The index is disposable: hjernefnutt
-rebuilds it from the vaults, so a database Meilisearch can't open after an upgrade is moved aside, not repaired.
+It listens on 127.0.0.1 only and keeps its index, master key and the embedding model (bge-m3, downloaded by
+Meilisearch on first use) under `data_dir`. It stops with the app and is restarted if it exits. The index is
+disposable: hjernefnutt rebuilds it from the vaults, so a database Meilisearch can't open after an upgrade is
+moved aside, not repaired.
 """
+import asyncio
 import atexit
 import ctypes
-import functools
 import logging
 import os
 import secrets
@@ -92,9 +93,40 @@ def _stop(proc: subprocess.Popen):
             proc.wait()
 
 
+class Child:
+    """The running bundled Meilisearch: calling it stops it, `watch` restarts it when it exits."""
+
+    def __init__(self, launch, addr: str, proc: subprocess.Popen):
+        self.launch, self.addr, self.proc = launch, addr, proc
+
+    def __call__(self):
+        _stop(self.proc)
+
+    async def watch(self, restarted, delay: float = 1, max_delay: float = 60):
+        """Runs until cancelled. `restarted` is awaited each time a new process answers."""
+        wait, since = delay, time.monotonic()
+        while True:
+            while self.proc.poll() is None:
+                await asyncio.sleep(0.5)
+            if time.monotonic() - since > max_delay:  # it ran for a while: not a crash loop
+                wait = delay
+            log.error("bundled Meilisearch exited (%s); restarting in %g s", self.proc.returncode, wait)
+            await asyncio.sleep(wait)
+            wait, since = min(wait * 2, max_delay), time.monotonic()
+            try:  # on the event loop's thread: PR_SET_PDEATHSIG fires when the forking *thread* exits
+                self.proc = self.launch()
+            except OSError:
+                log.exception("bundled Meilisearch could not be restarted")
+                continue
+            while self.proc.poll() is None:
+                if await asyncio.to_thread(_healthy, self.proc, self.addr, 1):
+                    await restarted()
+                    break
+
+
 def start(data_dir: Path, binary: str = "meilisearch", timeout: float = 120, addr: str = ADDR):
     """Start the bundled Meilisearch and wait until it answers, logging every `timeout` seconds while it opens
-    its index. Returns (url, master key, stop)."""
+    its index. Returns (url, master key, Child)."""
     binary = shutil.which(binary) or binary
     if not Path(binary).is_file():
         raise SystemExit("MEILI_URL is not set and no meilisearch binary was found: set MEILI_URL "
@@ -118,7 +150,7 @@ def start(data_dir: Path, binary: str = "meilisearch", timeout: float = 120, add
             old.rename(db)
             raise SystemExit("bundled Meilisearch did not start, with or without its index; see its output above")
 
-    stop = functools.partial(_stop, proc)
-    atexit.register(stop)
+    child = Child(lambda: _launch(binary, data_dir, key, addr), addr, proc)
+    atexit.register(child)
     log.info("bundled Meilisearch %s ready, data in %s", addr, data_dir)
-    return f"http://{addr}", key, stop
+    return f"http://{addr}", key, child
