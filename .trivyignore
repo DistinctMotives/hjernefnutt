@@ -1,0 +1,5 @@
+# Accepted findings for the image scan in .github/workflows/test.yml.
+# One CVE per line, with an expiry date; the reason goes in a comment above it. Trivy reports it again after that day.
+#
+#   # not reachable: the app never calls the affected function
+#   CVE-2026-12345 exp:2027-03-01

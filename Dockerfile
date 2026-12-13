@@ -6,25 +6,32 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN UV_PYTHON_DOWNLOADS=never uv sync --frozen --no-dev --no-install-project --python /usr/local/bin/python3
 
-FROM python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
-# Debian security fixes land on every build, even before the pinned base image is rebuilt. The system pip is
-# unused (uv installs the app into /app/.venv) and only carries its own outdated copies of urllib3 and msgpack.
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git openssh-client tzdata \
- && rm -rf /var/lib/apt/lists/* \
- && rm -rf /usr/local/bin/pip* /usr/local/lib/python3*/site-packages/pip /usr/local/lib/python3*/site-packages/pip-*.dist-info \
- && useradd -u 1000 -U -M -d /tmp -s /usr/sbin/nologin hjernefnutt  # ssh (git push) needs a passwd entry for its uid
-# The app runs as uid 1000 and needs none of the setuid/setgid binaries the Debian base ships (su, mount, ...)
-RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} +
-# Bundled Meilisearch (used when MEILI_URL is unset): the official glibc build, pinned and checksum-verified
+# Bundled Meilisearch (used when MEILI_URL is unset): the official glibc build, pinned and checksum-verified.
+# Its own stage: CI rebuilds the runtime stage every time, but this one stays cached. Copied to / (not into an existing
+# directory, whose mtime would change), its layer keeps the same digest, so users don't pull 359 MB again each update.
+FROM python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 AS meili
 ARG TARGETARCH
 ARG MEILI_VERSION=v1.60.1
 RUN set -e; case "$TARGETARCH" in \
       amd64) a=amd64;   sum=26c0be1309175050ce9b4d86b0f7653575af77595c1c4504a9892c1d1ecf7a27 ;; \
       arm64) a=aarch64; sum=c5a527e4b6eef3e1e31d557439388669711a4443f978899349cb50d8a47772a1 ;; \
       *) echo "unsupported arch $TARGETARCH"; exit 1 ;; esac; \
-    python3 -c "import urllib.request, sys; urllib.request.urlretrieve(sys.argv[1], '/usr/local/bin/meilisearch')" \
+    python3 -c "import urllib.request, sys; urllib.request.urlretrieve(sys.argv[1], '/meilisearch')" \
       "https://github.com/meilisearch/meilisearch/releases/download/$MEILI_VERSION/meilisearch-linux-$a"; \
-    echo "$sum  /usr/local/bin/meilisearch" | sha256sum -c -; chmod 755 /usr/local/bin/meilisearch
+    echo "$sum  /meilisearch" | sha256sum -c -; chmod 755 /meilisearch
+
+FROM python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 AS runtime
+# CI never takes this stage from cache (no-cache-filters: runtime), so each CI build installs the current Debian
+# security fixes, even before the pinned base image is rebuilt. The system pip is
+# unused (uv installs the app into /app/.venv) and only carries its own outdated copies of urllib3 and msgpack.
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git openssh-client tzdata \
+ && rm -rf /var/lib/apt/lists/* \
+ && rm -rf /usr/local/bin/pip* /usr/local/lib/python3*/site-packages/pip /usr/local/lib/python3*/site-packages/pip-*.dist-info \
+ && ln -s /meilisearch /usr/local/bin/meilisearch \
+ && useradd -u 1000 -U -M -d /tmp -s /usr/sbin/nologin hjernefnutt  # ssh (git push) needs a passwd entry for its uid
+# The app runs as uid 1000 and needs none of the setuid/setgid binaries the Debian base ships (su, mount, ...)
+RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} +
+COPY --from=meili /meilisearch /meilisearch
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 # pyproject.toml: the app reads its version from it (without it, Settings says "unknown")

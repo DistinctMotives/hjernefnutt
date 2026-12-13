@@ -32,3 +32,33 @@ jobs:
       - run: uv sync --frozen
       - run: uv run playwright install --with-deps chromium-headless-shell  # tests/test_pages.py opens every view
       - run: uv run pytest -q
+
+  image:  # build the amd64 image, start it on empty vaults and scan it; container.yml publishes only if this passes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
+        with:
+          context: .
+          load: true
+          tags: hjernefnutt:ci
+          cache-from: type=gha
+          no-cache-filters: runtime  # scan the same Debian updates that get published
+      - name: Smoke test
+        run: |
+          mkdir -p "$RUNNER_TEMP"/data/{shared,private,files}
+          sudo chown -R 1000:1000 "$RUNNER_TEMP/data"
+          # embeddings off: the default downloads a ~2 GB model on first start
+          docker run -d --name smoke --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8765:8765 \
+            -e OWNER_PASSWORD=ci-only-password -e EMBED_SOURCE=off -e PRIVATE_EMBED_SOURCE=off \
+            -v "$RUNNER_TEMP/data/shared:/vault/shared" -v "$RUNNER_TEMP/data/private:/vault/private" \
+            -v "$RUNNER_TEMP/data/files:/files" hjernefnutt:ci
+          curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:8765/healthz ||
+            { docker logs smoke; exit 1; }
+      - name: Scan for fixable HIGH and CRITICAL vulnerabilities
+        # same digest-pinned scanner as scan.yml; bump both together
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/.trivyignore:/.trivyignore:ro" \
+            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
+            --ignorefile /.trivyignore --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 hjernefnutt:ci

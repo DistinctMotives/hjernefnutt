@@ -177,6 +177,13 @@ the access log is on by default.
 search index is kept across updates (and upgraded in place when Meilisearch changes), so a restart takes seconds.
 Releases and their notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+**Verifying an image:** published images have an SBOM and a signed build provenance attestation. To check that one
+was built by this repository's workflow:
+
+```sh
+gh attestation verify oci://ghcr.io/distinctmotives/hjernefnutt:latest --repo DistinctMotives/hjernefnutt
+```
+
 **Backups:** the notes are plain Markdown in git, so a vault with a remote is already copied off the machine on every
 sync. What isn't in git lives in `FILES_DIR`:
 
