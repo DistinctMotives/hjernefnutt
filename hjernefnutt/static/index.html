@@ -460,7 +460,7 @@
   .live::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--ok); animation:pulse 2s infinite; }
   @keyframes pulse { 50% { opacity:.3; } }
   #channels a .nm::before { content:"# "; color:var(--c-cyan); }
-  #ctx { position:fixed; z-index:50; min-width:200px; padding:5px; background:var(--panel); border:1px solid var(--line2); border-radius:10px;
+  #ctx { position:fixed; z-index:65; min-width:200px; padding:5px; background:var(--panel); border:1px solid var(--line2); border-radius:10px;
          box-shadow:0 16px 40px rgb(0 0 0 / .45); }
   #ctx button { display:flex; align-items:center; gap:10px; width:100%; padding:7px 10px; border:0; border-radius:6px; background:none; color:var(--fg);
                 text-align:left; cursor:pointer; } #ctx button:hover, #ctx button:focus { background:var(--hover); outline:none; }
@@ -1535,6 +1535,10 @@ $('#ctx').onkeydown = e => {
   if (e.key === 'Escape') { closeMenu(); e.preventDefault(); $('#ctx').from?.focus?.(); }
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); bs[(i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus(); }
 };
+async function newFolderIn(side, dir) {  // git keeps no empty folders: the folder is made with its first note
+  const name = (await ask({title: `New folder in ${side}/${dir}`, body: 'A folder shows once it holds a note, so you name its first note next.', ok: 'Next', value: '', placeholder: 'folder name'}))?.trim().replace(/^\/+|\/+$/g, '');
+  if (name) newNoteIn(side, `${dir}${name}/`);
+}
 async function newNoteIn(side, dir) {
   const name = await ask({title: `New note in ${side}/${dir}`, ok: 'Create', value: '', placeholder: 'name'}); if (!name?.trim()) return;
   const p = dir + name.trim().replace(/^\/+/, ''), path = p.endsWith('.md') ? p : p + '.md';
@@ -1563,11 +1567,11 @@ const noteMenu = (e, side, path) => menu(e, `${side}/${path}`, [
   {label: 'Delete…', danger: true, run: () => deleteNote(side, path)}]);
 function folderMenu(e, d) {
   const [side, ...rest] = d.dataset.dir.split('/'), dir = rest.join('/');  // dir is '' (vault root) or 'a/b/'
-  if (d.classList.contains('root')) return menu(e, side, [{label: 'New note here…', run: () => newNoteIn(side, '')}]);
+  if (d.classList.contains('root')) return menu(e, side, [{label: 'New note here…', run: () => newNoteIn(side, '')}, {label: 'New folder…', run: () => newFolderIn(side, '')}]);
   const folder = dir.replace(/\/$/, ''), [parent, fname] = [split(folder)[0], folder.split('/').pop()];
   const moveTo = np => np && np !== folder && doMove({side, path: folder, new_side: side, new_path: np, folder: true});
   menu(e, `${side}/${dir}`, [
-    {label: 'New note here…', run: () => newNoteIn(side, dir)}, {label: 'Table view', run: () => openTable(side, folder)},
+    {label: 'New note here…', run: () => newNoteIn(side, dir)}, {label: 'New folder…', run: () => newFolderIn(side, dir)}, {label: 'Table view', run: () => openTable(side, folder)},
     {label: 'Folder color…', run: () => { const id = d.dataset.dir, cur = fcolor(id);
       menu(e, `Color for ${fname}/`, [...FCOLORS.map(([n, c]) => ({label: n + (cur === c ? ' ✓' : ''), dot: c, run: () => setFcolor(id, c)})), '-',
         {label: 'No color' + (cur ? '' : ' ✓'), run: () => setFcolor(id, 'none')},

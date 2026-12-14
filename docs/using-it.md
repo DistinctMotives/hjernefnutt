@@ -68,7 +68,8 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
 ### The sidebar
 
 - Both vaults as folder trees. Pin notes, give folders a colour, and right-click (or ⋯) to rename, move, archive or
-  create a note in a folder.
+  create a note in a folder. New folder… asks for the folder's name and then its first note, since a folder only
+  exists while it holds a note.
 - Journal notes grouped by month, newest first (Settings can turn that off).
 - A blue dot on notes, and on closed folders, that agents changed since you last looked.
 - Documents, channels with unread counts, and saved chats.

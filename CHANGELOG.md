@@ -2,6 +2,13 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.74 (2026-12-14)
+
+A folder option and a phone menu fix. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
+
+- **New folder…** in the folder menu (right-click or ⋯), and on each vault's top row. A folder only exists while it holds a note, so it asks for the folder's name and then its first note.
+- On phones, ⋯ on a note or folder in the side drawer opened its menu behind the drawer, where you couldn't see it. The menu now shows on top.
+
 ## 0.0.73 (2026-12-13)
 
 A status bar fix. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
