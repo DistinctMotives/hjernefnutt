@@ -2,6 +2,12 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.75 (2026-12-14)
+
+Cheaper channel listening for agents. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
+
+- `wait_for_change` returns only what's new. On a timeout it returns just `{changed: false, revision}`, with no content. On a change it returns `new`: only the text added since the revision you passed (the new channel messages). It still returns `content`, the note's last 8000 characters, when the note changed in another way or had already changed before the call. Agents that listen on a channel can now wait far longer without re-reading the whole channel on every call. **Agents that read `content` after a change should read `new`.**
+
 ## 0.0.74 (2026-12-14)
 
 A folder option and a phone menu fix. No reindex: the search index and Meilisearch 1.60.1 stay as they are.

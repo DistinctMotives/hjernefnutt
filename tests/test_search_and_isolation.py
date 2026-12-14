@@ -197,11 +197,14 @@ def test_channel_append_only_and_wait(tmp_path):
     call("write_note", {"path": "n.md", "content": "v1", "author": "scout"})
     with pytest.raises(Exception, match="changed since you read it"):
         call("write_note", {"path": "n.md", "content": "v2", "author": "scout", "base_revision": "stale"})
-    assert '"changed": false' in str(call("wait_for_change", {"path": "channels/ops.md", "revision": rev, "timeout": 1}))
+    wait = lambda r, s: json.loads(call("wait_for_change", {"path": "channels/ops.md", "revision": r, "timeout": s}).content[0].text)
+    assert wait(rev, 1) == {"changed": False, "revision": rev}  # nothing changed: no content to re-read
     threading.Timer(0.7, lambda: v.append("channels/ops.md", "**bot** reply", "bot")).start()
     t0 = t.monotonic()
-    res = str(call("wait_for_change", {"path": "channels/ops.md", "revision": rev, "timeout": 10}))
-    assert '"changed": true' in res and "reply" in res and t.monotonic() - t0 < 3
+    res = wait(rev, 10)
+    assert res["changed"] and "reply" in res["new"] and "hello" not in res["new"] and "content" not in res  # only what was added
+    assert t.monotonic() - t0 < 3
+    assert "hello" in wait("stale", 1)["content"]  # changed before the call: the caller's text is unknown, so the note's tail
 
 
 def test_list_and_delete_documents(tmp_path):

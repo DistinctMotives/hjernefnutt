@@ -839,8 +839,17 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         """Block until a note's revision differs from `revision` (or `timeout` seconds, max 50, pass).
         Use it to listen on a channel: append_note your message, then wait_for_change with the revision it
         returned; on change read the new messages and reply. On timeout just call it again.
-        Returns {changed, revision, content} (content = last 8000 chars)."""
+        Returns {changed, revision}, plus on a change: `new` = only the text added since `revision` (a channel
+        message), or, when the note changed in another way or before this call, `content` = its last 8000 chars."""
+        try:  # what the caller last saw, so a change can return just the added text instead of the whole note again
+            before = await asyncio.to_thread(shared.read, path)
+        except FileNotFoundError:
+            before = None
         r = await shared.wait_for_change(path, revision, timeout)
+        if not r["changed"]:
+            return {"changed": False, "revision": r["revision"]}
+        if before is not None and shared.revision(before) == revision and r["content"].startswith(before):
+            return {"changed": True, "revision": r["revision"], "new": r["content"][len(before):]}
         return {**r, "content": r["content"][-8000:]}
 
     @mcp.prompt(title=f"Brain conventions ({GUIDE})")
