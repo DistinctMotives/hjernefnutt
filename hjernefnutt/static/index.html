@@ -320,7 +320,9 @@
   .tree .chev { padding:4px; margin:-4px; box-sizing:content-box; }  /* bigger target: the arrow folds, the name opens the folder */
   .ptable tbody tr { cursor:pointer; } .ptable tbody tr:hover td { background:var(--sel); } .ptable .chip { margin:0 4px 2px 0; }
   .embed { border-left:3px solid var(--acc); padding:2px 0 2px 14px; margin:12px 0; } .embed > .eh { font-size:12px; color:var(--mut); margin-bottom:4px; }
-  .md img { max-width:100%; border-radius:6px; }
+  .md img { max-width:100%; border-radius:6px; } #pv .md img { cursor:zoom-in; } #pv .md a img { cursor:pointer; }
+  #imgview { width:fit-content; height:fit-content; max-width:none; max-height:none; margin:auto; border:0; background:none; box-shadow:none; overflow:visible; outline:none; }
+  #imgview img { display:block; max-width:96vw; max-height:94vh; object-fit:contain; border-radius:6px; cursor:zoom-out; }
   .aacts { margin-top:2px; } .aacts .lnk { color:var(--mut); font:12px var(--sans); padding:2px 0; opacity:.7; } .msg.md:hover .aacts .lnk { opacity:1; } .aacts .lnk:hover { color:var(--fg); }
   .ulm { display:flex; align-items:center; gap:6px; } .ulm a { flex:1; min-width:0; } .ulm .btn { padding:2px 8px; font-size:12px; flex:none; }
   .blsub { color:var(--dim); font-size:12px; padding:8px 8px 2px; }
@@ -724,6 +726,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
   <div class="row" style="justify-content:flex-end"><button class="btn p" value="ok">Done</button></div>
 </form></dialog>
 <div id="ctx" role="menu" hidden></div>
+<dialog id="imgview"><img alt=""></dialog>
 <dialog id="askdlg" aria-labelledby="ask-t"><form method="dialog" class="body">
   <div id="ask-t" class="askt"></div><div id="ask-b" class="mut"></div>
   <input class="txt" id="ask-in" aria-labelledby="ask-t" spellcheck="false" hidden>
@@ -1144,6 +1147,10 @@ async function loadCM() {
 // touch has no hover: tapping a marked block shows the who/when the mouse gets as a tooltip
 $('#pv').addEventListener('click', e => { const m = matchMedia('(hover: none)').matches && !e.target.closest('a, button, input, summary, label')
   && e.target.closest('.chg, .was'); if (m?.title) toast(m.title, 'tip'); });
+// an image in the preview opens as large as the screen allows; a click or Escape closes it (linked images keep their link)
+$('#pv').addEventListener('click', e => { const i = e.target.closest('.md img'); if (!i || i.closest('a')) return;
+  const v = $('#imgview'), big = v.firstChild; big.src = i.src; big.alt = i.alt; v.setAttribute('aria-label', i.alt || 'Image'); v.showModal(); });
+$('#imgview').onclick = () => $('#imgview').close();
 function chgBar() {
   const m = current?.marks, b = $('#chgbar'); b.hidden = !m; if (!m) return;
   b.innerHTML = `<span>Changed by ${m.actors.map(badge).join(' ')} · ${m.edits} edit${m.edits === 1 ? '' : 's'} since you last looked.

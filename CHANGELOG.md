@@ -2,6 +2,12 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.76 (2026-12-17)
+
+A bigger view of images. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
+
+- Click an image in the preview to see it as large as the screen allows, over a dimmed page. Click anywhere or press Escape to close it. Images inside a link still open the link, and small images are never enlarged past their real size.
+
 ## 0.0.75 (2026-12-14)
 
 Cheaper channel listening for agents. No reindex: the search index and Meilisearch 1.60.1 stay as they are.

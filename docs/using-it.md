@@ -43,7 +43,8 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
 ### Writing and reading notes
 
 - Editor with a live preview: side by side, or either one alone. Wikilinks, callouts, Mermaid diagrams, maths in
-  diagrams, embeds and tables. Paste an image and it's saved to `attachments/`.
+  diagrams, embeds and tables. Paste an image and it's saved to `attachments/`; click an image in
+  the preview to see it as large as the screen allows.
 - New note and the phone's share menu can start from a note in the vault's `templates/` folder ("Blank" stays the
   default): `{{date}}`, `{{time}}` and `{{title}}` are filled in, while Templater's `<% … %>` and everything else are
   left for Obsidian to fill. With no templates folder the dialogs look as they always did. The journal button starts
