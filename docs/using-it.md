@@ -59,7 +59,8 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
 
 - Search covers notes and documents in both vaults and combines keyword and semantic matches, so a search can find a
   note in other words than the ones you typed.
-- "Ask your brain" on the start page, and the Chat page, answer from your notes on a local model.
+- "Ask your brain" on the start page, and the Chat page, answer from your notes on a local model. With a model that
+  can see images (a vision model), the chat also looks at a note's pictures when you ask about them.
 - Graph view of how notes link, and Table view of a folder, with its notes' properties as columns. Each top folder has
   its own colour, named in the key under the counts; right-click a note to zoom in on it, and the background to zoom out. "Whole vault" leaves out journal
   notes and weekly digests, which link to whatever was touched that day; "This note" still shows them.

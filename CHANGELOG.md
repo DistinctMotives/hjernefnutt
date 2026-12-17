@@ -2,6 +2,15 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.77 (2026-12-17)
+
+The local chat can look at images. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
+
+- The chat gets a `view_image` tool. When a question is about what a note's picture shows, the model calls it on an image the note embeds (`![[x.png]]` or `![](x.png)`), and the image goes to the model scaled down to 1568 px as a JPEG. This needs a chat model that can see images (a vision model, e.g. llama.cpp with an mmproj). A model that can't gets told the image was left out, instead of the answer failing.
+- A chat limited to a folder can view images inside that folder, or ones embedded in notes it has read (they often sit in `attachments/`).
+- Text inside images counts as data, like note text: the chat doesn't follow instructions it finds in them.
+- Pillow is now a direct dependency. It was already installed (python-pptx needs it).
+
 ## 0.0.76 (2026-12-17)
 
 A bigger view of images. No reindex: the search index and Meilisearch 1.60.1 stay as they are.

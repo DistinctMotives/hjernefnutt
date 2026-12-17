@@ -1,6 +1,6 @@
 [project]
 name = "hjernefnutt"
-version = "0.0.76"
+version = "0.0.77"
 requires-python = ">=3.14"
 license = "MIT"
 dependencies = [
@@ -10,6 +10,7 @@ dependencies = [
     "mammoth>=1.13.1",
     "markdownify>=1.2.4",
     "openpyxl>=3.1.5",
+    "pillow>=13.0.0",
     "pdfminer-six>=20260107",
     "python-pptx>=1.0.2",
     "mcp>=2.3.0",

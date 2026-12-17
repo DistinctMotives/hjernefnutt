@@ -55,12 +55,14 @@ def _sse_lines(*chunks):
 
 
 def _fake_model(monkeypatch, rounds):
-    """Each request to /chat/completions gets the next item of `rounds` (SSE text, or a callable raising mid-stream)."""
+    """Each request to /chat/completions gets the next item of `rounds` (SSE text, a callable raising mid-stream, or a Response)."""
     seen = []
 
     async def handler(request):
         seen.append(json.loads(request.content))
         r = rounds.pop(0)
+        if isinstance(r, httpx.Response):
+            return r
         if callable(r):
             return httpx.Response(200, content=r())
         return httpx.Response(200, text=r)
@@ -110,6 +112,37 @@ def test_chat_tools_proposal_id_scope_and_create_only(tmp_path, monkeypatch):
     _run(shared, private)
     assert private.read("inbox/mine.md") == "my own note\n"
     assert "already exists" in [m["content"] for m in seen[1]["messages"] if m["role"] == "tool"][0]
+
+
+def test_chat_view_image_scope_scaling_and_no_vision(tmp_path, monkeypatch):
+    import base64, io
+    from PIL import Image
+    shared, private = _vault(tmp_path, "s"), _vault(tmp_path, "p")
+    (shared.root / "attachments").mkdir()
+    Image.new("RGBA", (3000, 100), (255, 0, 0, 0)).save(shared.root / "attachments" / "pic.png")  # big and transparent
+    Image.new("RGB", (10, 10)).save(shared.root / "attachments" / "other.png")
+    shared.write("resources/x/in.md", "A diagram:\n![[pic.png]]\n", "owner")
+    seen = _fake_model(monkeypatch, [
+        _sse_lines(_calls(("view_image", {"side": "mcp", "path": "pic.png"}),  # not read yet: outside the folder
+                          ("read_note", {"side": "mcp", "path": "resources/x/in.md"}),
+                          ("view_image", {"side": "mcp", "path": "pic.png"}),  # now embedded by a note it read
+                          ("view_image", {"side": "mcp", "path": "other.png"}))),  # never embedded: stays out
+        _sse_lines({"choices": [{"delta": {"content": "red"}}]})])
+    assert _run(shared, private, scope=("mcp", "resources/x/"))[-1]["type"] == "done"
+    results = [m["content"] for m in seen[1]["messages"] if m["role"] == "tool"]
+    assert "limited" in results[0] and "follows" in results[2] and "limited" in results[3]
+    pics = [m for m in seen[1]["messages"] if isinstance(m["content"], list)]
+    assert len(pics) == 1 and len(urls := [p["image_url"]["url"] for p in pics[0]["content"] if p["type"] == "image_url"]) == 1
+    im = Image.open(io.BytesIO(base64.b64decode(urls[0].split(",", 1)[1])))
+    assert im.format == "JPEG" and im.size[0] == chat.IMAGE_SIDE and im.getpixel((5, 5)) > (250, 250, 250)  # scaled, on white
+
+    seen = _fake_model(monkeypatch, [  # a model without vision rejects the image: the answer goes on without it
+        _sse_lines(_calls(("view_image", {"side": "mcp", "path": "other.png"}))),
+        httpx.Response(400, text="image input is not supported"),
+        _sse_lines({"choices": [{"delta": {"content": "can't see it"}}]})])
+    ev = _run(shared, private)
+    assert ev[-1]["type"] == "done" and not any(e["type"] == "error" for e in ev)
+    assert chat.NO_VISION in json.dumps(seen[2]["messages"]) and "image_url" not in json.dumps(seen[2]["messages"])
 
 
 def test_chat_stream_failure_is_an_error_event(tmp_path, monkeypatch):
