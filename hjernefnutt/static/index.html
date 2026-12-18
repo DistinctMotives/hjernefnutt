@@ -355,6 +355,8 @@
   .chgbar .btn { margin-left:auto; }
   .cm-chg { background:color-mix(in srgb, var(--ok) 13%, transparent); box-shadow:inset 3px 0 var(--ok); }
   .cm-was { display:inline-block; width:3px; height:1.1em; margin-right:4px; vertical-align:text-bottom; background:var(--bad); border-radius:2px; cursor:help; }
+  #pv .md tr.chg > * { background:color-mix(in srgb, var(--ok) 13%, transparent); } #pv .md tr.chg > :first-child { box-shadow:inset 3px 0 var(--ok); }
+  #pv .md tr.was > :first-child { box-shadow:inset 3px 0 var(--bad); }
   #pv .md > .chg, #pv .md > .was { position:relative; }
   #pv .md > .chg { background:color-mix(in srgb, var(--ok) 13%, transparent); border-radius:4px; }
   #pv .md > .chg::before, #pv .md > .was::after { content:""; position:absolute; left:-10px; top:0; bottom:0; width:3px; border-radius:2px; background:var(--ok); }
@@ -1207,14 +1209,18 @@ function markPreview(art, m, md) {  // top-level blocks ↔ marked's tokens, one
   let line = off + 1, toks;
   try { toks = marked.lexer(linkify(md.slice(fm.length), current.side)); } catch { return; }
   for (const t of toks) { const n = (t.raw.match(/\n/g) || []).length, last = line + (t.raw.trimEnd().match(/\n/g) || []).length;
-    if (t.type !== 'space' && t.type !== 'def') blocks.push({from: line, to: last}); line += n; }
+    if (t.type !== 'space' && t.type !== 'def') blocks.push({from: line, to: last, table: t.type === 'table'}); line += n; }
   if (blocks.length - (blocks[0]?.el ? 1 : 0) !== els.length) return;
   blocks.forEach(b => b.el ??= els.shift());
   const note = (el, t) => el.title = (el.title ? el.title + '\n\n' : '') + t;
-  for (const b of blocks) { const cs = m.changed.filter(c => c.line >= b.from && c.line <= b.to); if (!cs.length) continue;
-    b.el.classList.add('chg'); const ws = [...new Set(cs.map(markWho).filter(Boolean))]; if (ws.length) note(b.el, 'Changed by ' + ws.join('\n')); }
+  // a table row is one source line (header, |---|, then one per row), so a table marks just its changed rows
+  const rows = b => { const rs = b.table && b.el.matches('table') ? [...b.el.rows] : []; return rs.length && rs.length === b.to - b.from ? rs : null; };
+  const at = (b, line) => { const rs = rows(b); return rs && line >= b.from ? rs[Math.min(rs.length - 1, Math.max(0, line - b.from - 1))] : b.el; };
+  for (const b of blocks) { const by = new Map();
+    for (const c of m.changed) if (c.line >= b.from && c.line <= b.to) { const el = at(b, c.line); by.set(el, [...(by.get(el) || []), c]); }
+    for (const [el, cs] of by) { el.classList.add('chg'); const ws = [...new Set(cs.map(markWho).filter(Boolean))]; if (ws.length) note(el, 'Changed by ' + ws.join('\n')); } }
   for (const w of m.was) { const b = blocks.find(b => b.to >= w.line) || blocks.at(-1); if (!b) continue;
-    b.el.classList.add('was'); note(b.el, (w.by ? `Removed by ${markWho(w)}` : 'Removed') + ':\n' + w.text); }
+    const el = at(b, w.line); el.classList.add('was'); note(el, (w.by ? `Removed by ${markWho(w)}` : 'Removed') + ':\n' + w.text); }
 }
 let noteSeq = 0;  // the last note/channel asked for wins, however the responses arrive
 async function openNote(side, path, {keepMode} = {}) {

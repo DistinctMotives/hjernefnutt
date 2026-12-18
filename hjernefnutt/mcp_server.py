@@ -419,6 +419,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     call, writes = mcp.call_tool, {"write_note", "edit_note", "append_note", "update_properties", "move_note"}
 
     async def committing(name, arguments, context=None):  # each agent write its own commit: git knows who wrote what
+        if name in writes:  # the owner's pending edits first, in their own commit: else the agent is credited with them
+            await asyncio.to_thread(shared.commit_now)
         res = await call(name, fix_arguments(name, arguments), context)
         if name in writes:
             _commit.set(await asyncio.to_thread(shared.commit_now))  # the audit record (outside this) notes it

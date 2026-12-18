@@ -2,6 +2,13 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.78 (2026-12-18)
+
+Change marks show what an agent actually changed. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
+
+- Your own edits wait for the next periodic commit. When an agent wrote to the same note before then, its commit swept up your pending edits too, so the agent got credited with them: a big table you had just changed turned all green after the agent changed one row. Your pending edits are now committed first, under your name, before an agent's write (and before an approved proposal is applied).
+- The preview marks table rows instead of the whole table: an edited row turns green, and a red bar on the row's left edge shows where a row was replaced or removed (hover it, or tap it on a phone, for the old text).
+
 ## 0.0.77 (2026-12-17)
 
 The local chat can look at images. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
