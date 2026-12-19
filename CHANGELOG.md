@@ -2,6 +2,16 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.80 (2026-12-19)
+
+Five fixes for editing, archiving and search. No manual reindex is needed.
+
+- If you keep typing while another note loads, the editor stays on your current note and autosaves your changes.
+- If both notes change during a move between vaults, the app keeps both copies and reports a conflict.
+- Archiving a chat preserves messages saved during the archive. Automatic archiving rechecks whether a chat is still inactive and unpinned.
+- Renaming a note or moving a folder checks backlink updates against the note size limit before moving files.
+- Index sync now detects missing, outdated and extra chunks even when another chunk of the same note is current.
+
 ## 0.0.79 (2026-12-19)
 
 Change marks now leave out your own edits between agent writes, even when you and an agent edit adjacent lines. No reindex is needed.
