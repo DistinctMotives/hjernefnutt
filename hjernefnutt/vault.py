@@ -839,13 +839,18 @@ class Vault:
 
     CHUNK_FORMAT = "3\n"  # change when chunk() adds or changes fields: every note is indexed again once
 
-    def _chunks(self, path: str, text: str, source: str) -> list[dict] | None:
+    def _chunks(self, path: str, text: str, source: str,
+                indexed: set[tuple[str, str]] | None = None) -> list[dict] | None:
         key = self.CHUNK_FORMAT + ",".join(sorted(LOG_HEADINGS)) + "\n"  # a changed LOG_HEADINGS changes kind
         h = hashlib.sha1((key + text).encode()).hexdigest()
-        if self.hashes.get(path) == h:
+        if indexed is None and self.hashes.get(path) == h:
             return None
         self.hashes[path] = h
         docs = chunk(path, text, source)
+        # A partial batch can leave matching hashes on just some chunks. During a full
+        # sync require the complete set, including the absence of obsolete chunks.
+        if indexed is not None and indexed == {(d["id"], h) for d in docs}:
+            return None
         for d in docs:
             d["hash"] = h
         return docs
@@ -923,13 +928,14 @@ class Vault:
 
     def _reindex(self):
         self.hashes, self.vector_keys, self.vector_keys_complete = {}, {}, False  # partial: nothing may be dropped
-        fields = ["path", "hash"] + (["title", "heading", "body"] if self._caches_vectors() else [])
+        indexed: dict[str, set[tuple[str, str]]] = {}
+        fields = ["path", "id", "hash"] + (["title", "heading", "body"] if self._caches_vectors() else [])
         offset = 0
         while True:
             page = self.index.get_documents({"fields": fields, "limit": 1000, "offset": offset})
             for d in page.results:
                 d = dict(d)
-                self.hashes[d["path"]] = d.get("hash", "")
+                indexed.setdefault(d["path"], set()).add((d.get("id", ""), d.get("hash", "")))
                 if self._caches_vectors():
                     key = _vector_key(self.embedder, d)
                     self.vector_keys.setdefault(d["path"], set()).add(key)
@@ -938,31 +944,25 @@ class Vault:
             if len(page.results) < 1000:
                 break
             offset += 1000
-        changed, docs, on_disk = [], [], set()
-        for p in self.notes():
-            rel = self.rel(p)
-            on_disk.add(rel)
-            new = self._chunks(rel, p.read_text(errors="replace"), "note")
+        changed, docs = [], []
+
+        def sync(rel, text, source):
+            new = self._chunks(rel, text, source, indexed.pop(rel, None))
             if new is not None:
                 changed.append(rel)
-                docs += new
+                docs.extend(new)
+
+        for p in self.notes():
+            sync(self.rel(p), p.read_text(errors="replace"), "note")
         for p in self.pdfs():
             if (text := self.pdf_text(p)) is not None:
-                rel = self.rel(p)
-                on_disk.add(rel)
-                if (new := self._chunks(rel, text, "attachment")) is not None:
-                    changed.append(rel)
-                    docs += new
+                sync(self.rel(p), text, "attachment")
         for f in self.list_files():  # uploaded documents: their extracted text sidecars
             side = self.files_dir / (f["name"] + ".txt")
             if side.is_file():
-                on_disk.add(f["path"])
-                if (new := self._chunks(f["path"], side.read_text(errors="replace"), "file")) is not None:
-                    changed.append(f["path"])
-                    docs += new
-        gone = [p for p in self.hashes if p not in on_disk]
+                sync(f["path"], side.read_text(errors="replace"), "file")
+        gone = list(indexed)
         for p in gone:
-            self.hashes.pop(p)
             self.vector_keys.pop(p, None)
         self._replace(changed + gone, docs)
         self.vector_keys_complete = self.vectors_changed = True
@@ -1255,11 +1255,12 @@ class Vault:
                 raise ConflictError(new_rel, self.revision(dst.read_text()), f"{new_rel} already exists")
             if LINK_BREAKING.search(new_rel):
                 raise PathError(f"{new_rel}: note names can't contain [ ] | # ^ (they break [[links]])")
+            edits = self._link_edits({rel: new_rel}, skip=skip) if update_links else {}
             dst.parent.mkdir(parents=True, exist_ok=True)
             src.rename(dst)
             for r in (rel, new_rel):
                 self.authors.setdefault(r, set()).add(author)
-            changed = self._rewrite_links({rel: new_rel}, author, skip=skip) if update_links else []
+            changed = self._apply_link_edits(edits, author)
             self._prune_dirs(src.parent)
             self.unindex(rel)
             if not self.skipped(new_rel):
@@ -1301,7 +1302,7 @@ class Vault:
                 self.update_properties(dst, {"tags": tl(fb) + extra}, [], author)
             arch = self.archive_path(src)
             self.move(src, arch, author, update_links=False)
-            self._rewrite_links({src: dst}, author, ignore=arch)
+            self._apply_link_edits(self._link_edits({src: dst}, ignore=arch), author)
         return arch
 
     def _dir(self, d: str) -> str:
@@ -1323,6 +1324,7 @@ class Vault:
             for _, new in moves:
                 if (self.root / new).exists():
                     raise ConflictError(new, "", f"{new} already exists")
+            edits = self._link_edits({o: n for o, n in moves if o.endswith(".md")})
             for old, new in moves:
                 if old.endswith(".md"):
                     self.move(old, new, author, update_links=False)
@@ -1332,7 +1334,7 @@ class Vault:
                     for r in (old, new):
                         self.authors.setdefault(r, set()).add(author)
                     self._prune_dirs((self.root / old).parent)
-            changed = self._rewrite_links({o: n for o, n in moves if o.endswith(".md")}, author)  # one pass, not one per note
+            changed = self._apply_link_edits(edits, author)
         return sorted(changed)
 
     def delete_folder(self, dir_: str, author: str) -> int:
@@ -1348,11 +1350,16 @@ class Vault:
                 self._prune_dirs(self.safe_path(r).parent)
         return len(rels)
 
-    def _rewrite_links(self, moves: dict[str, str], author: str, ignore: str = "", skip=None) -> list[str]:
-        """Point [[links]] at the new paths ({old: new}, already moved on disk), in one pass over the vault."""
+    def _link_edits(self, moves: dict[str, str], ignore: str = "", skip=None) -> dict[str, str]:
+        """Plan and validate all backlink edits before moving anything. Keys are post-move paths."""
+        notes = {self.rel(p): p for p in self.notes()}
+        for old, new in moves.items():
+            src = notes.pop(old, self.root / old)
+            if src.is_file() and not self.skipped(new):
+                notes[new] = src
         by_path = {o.removesuffix(".md").lower(): n.removesuffix(".md") for o, n in moves.items()}
         # ponytail: name-only links are left alone if another note shares the old name (Obsidian would ask)
-        others = Counter(link_key(self.rel(p)) for p in self.notes() if self.rel(p) not in moves.values() and self.rel(p) != ignore)
+        others = Counter(link_key(r) for r in notes.keys() - moves.values() - {ignore})
         names: dict[str, list[str]] = {}
         for o, n in moves.items():
             names.setdefault(link_key(o), []).append(Path(n).stem)
@@ -1363,17 +1370,22 @@ class Vault:
             new = by_path.get(target.lower().removesuffix(".md")) if "/" in target else by_name.get(link_key(target))
             return f"{m.group(1)}{new}{m.group(3)}" if new else m.group(0)
 
-        changed = []
-        for p in self.notes():
-            r = self.rel(p)
+        edits = {}
+        for r, p in notes.items():
             text = p.read_text(errors="replace")
             if skip and skip(r, text):
                 continue
             new_text = LINK_PARTS.sub(fix, text)
             if new_text != text:
-                self.write(r, new_text, author)
-                changed.append(r)
-        return changed
+                if len(new_text.encode()) > MAX_NOTE:
+                    raise PathError(f"updating links in {r} would exceed the {MAX_NOTE // 1024 // 1024} MB note limit")
+                edits[r] = new_text
+        return edits
+
+    def _apply_link_edits(self, edits: dict[str, str], author: str) -> list[str]:
+        for path, text in edits.items():
+            self.write(path, text, author)
+        return list(edits)
 
     def _prune_dirs(self, d: Path):
         while d != self.root and d.is_relative_to(self.root) and d.is_dir() and not any(d.iterdir()):

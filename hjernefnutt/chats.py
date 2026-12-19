@@ -35,6 +35,10 @@ def _scope(x) -> dict | None:
         return {"side": x["side"], "folder": x.get("folder", "")[:500]}
     return None
 
+def _stale(c: dict, cutoff: float) -> bool:
+    return not c.get("pinned") and isinstance(c.get("updated"), int) and c["updated"] < cutoff
+
+
 class Chats:
     def __init__(self, root: Path):
         self.root, self.lock = root, threading.Lock()
@@ -86,7 +90,7 @@ class Chats:
         """Ids of unpinned chats untouched for `days` days: archived on their own so the list stays short."""
         cutoff = time.time() - days * 86400
         return [c["id"] for p in self.root.glob("*.json") if (c := _load(p)) and isinstance(c.get("id"), str)
-                and not c.get("pinned") and isinstance(c.get("updated"), int) and c["updated"] < cutoff]
+                and _stale(c, cutoff)]
 
     def autotitle(self, cid: str, title: str) -> dict | None:
         """Set a model-made title, unless the owner renamed the chat meanwhile (its title is still the first question)."""
@@ -99,9 +103,11 @@ class Chats:
             _write_private(self._p(cid), c)
         return {k: c.get(k) for k in ("id", "title", "pinned", "updated", "model")}
 
-    def archive(self, cid: str, private: Vault) -> str:
-        """Write the chat as private/chats/<date>-<slug>.md and drop the saved copy. Returns the note path."""
+    def archive(self, cid: str, private: Vault, *, stale_days: int | None = None) -> str | None:
+        """Archive the saved snapshot. Skip automatic archiving if the chat became active or pinned."""
         c = self.get(cid)
+        if stale_days is not None and not _stale(c, time.time() - stale_days * 86400):
+            return None
         day = datetime.fromtimestamp(c.get("created") or time.time()).date().isoformat()
         slug = re.sub(r"[^\w]+", "-", c["title"].lower()).strip("-")[:50] or "chat"
         path, i = f"chats/{day}-{slug}.md", 2
@@ -118,7 +124,11 @@ class Chats:
             if refs:
                 lines += ["Sources: " + ", ".join(f"{r} [{','.join(n for n in ns if n)}]" for r, ns in refs.items()), ""]
         private.write(path, "\n".join(lines).rstrip() + "\n", "owner (web UI)", base_revision="")
-        self.delete(cid)
+        # A save may finish while the vault writes and indexes the transcript. Compare the
+        # complete snapshot (updated has only second precision) under the same lock as save.
+        with self.lock:
+            if _load(self._p(cid)) == c:
+                self.delete(cid)
         return path
 
     def restore(self, path: str, private: Vault) -> str:

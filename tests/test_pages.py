@@ -62,17 +62,21 @@ def server(tmp_path_factory):
         p.wait(20)
 
 
+def login(page, base):
+    page.goto(base + "/login")
+    page.fill("input[name=username]", "owner")
+    page.fill("input[name=password]", PW)
+    page.press("input[name=password]", "Enter")
+    page.wait_for_url(base + "/")
+
+
 def visit(browser, base, views, **ctx) -> list[str]:
     """Open each view after logging in; return every uncaught script error and every 5xx answer, with the view it was on."""
     page = browser.new_context(**ctx).new_page()
     problems, at = [], ["login"]
     page.on("pageerror", lambda e: problems.append(f"{at[0]}: {e}"))
     page.on("response", lambda r: r.status >= 500 and problems.append(f"{at[0]}: {r.status} {r.url}"))
-    page.goto(base + "/login")
-    page.fill("input[name=username]", "owner")
-    page.fill("input[name=password]", PW)
-    page.press("input[name=password]", "Enter")
-    page.wait_for_url(base + "/")
+    login(page, base)
     for v in views:
         at[0] = v or "home"
         page.goto(f"{base}/{v}")
@@ -94,3 +98,27 @@ def test_every_page_opens_without_errors(server):
         finally:
             b.close()
     assert problems == []
+
+
+def test_typing_while_opening_another_note_keeps_autosave(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        page.evaluate("""async () => {
+            await openNote('mcp', 'resources/homelab/nas.md');
+            await setMode('editor');
+            // Hold the response until the original editor has changed.
+            const request = window.api;
+            window.api = async (...args) => {
+                const result = await request(...args);
+                if (args[0].endsWith('/backup-strategy.md')) {
+                    cmView.dispatch({changes: {from: cmView.state.doc.length, insert: '\\nLate edit'}});
+                }
+                return result;
+            };
+            await openNote('mcp', 'resources/homelab/backup-strategy.md');
+        }""")
+        assert page.evaluate("current.path") == "resources/homelab/nas.md"
+        sync_api.expect(page.locator("#saved")).to_have_text("Saved")
+        saved = page.evaluate("api('/api/note/mcp/resources/homelab/nas.md')")
+        assert saved["content"].endswith("Late edit")

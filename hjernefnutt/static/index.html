@@ -1230,6 +1230,8 @@ async function openNote(side, path, {keepMode} = {}) {
   const [n, marks] = await Promise.all([api(`/api/note/${side}/${enc(path)}`),
     unseen.has(key) ? api(`/api/unseen/${side}/${enc(path)}?since=${encodeURIComponent(seenFor(key))}`).catch(() => null) : null]);
   if (seq !== noteSeq) return;
+  // Typing during the fetch supersedes navigation. Leave the editor and its autosave intact.
+  if (dirty) { toast('Stayed on this note because you kept editing.'); return; }
   dirty = false; clearTimeout(saveTimer); conflictText = null; $('#conflict').hidden = true;
   current = {...n, side, path, marks: marks?.actors ? marks : null};
   show('note'); setHash(`${side}/${enc(path)}`); chgBar();

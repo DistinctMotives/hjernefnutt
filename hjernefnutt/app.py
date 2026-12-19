@@ -830,8 +830,13 @@ def move(body: MoveIn):
         same = p.exists() and p.read_text() == content
         if same:
             src.delete(body.path, OWNER)
-    if not same:  # an agent wrote to it meanwhile: keep the original, drop the copy
-        dst.delete(body.new_path, OWNER)
+    if not same:
+        with dst.lock:  # roll back only our copy; the destination may also have changed
+            copy = dst.safe_path(body.new_path)
+            if copy.is_file():
+                if copy.read_bytes() != content.encode():
+                    raise HTTPException(409, "both notes changed during the move; check the destination before retrying")
+                dst.delete(body.new_path, OWNER)
         raise HTTPException(409, "the note changed while it was being moved; try again")
     return {"links_updated_in": []}
 
@@ -1593,7 +1598,7 @@ CHAT_ARCHIVE_DAYS = 14  # unpinned chats untouched this long become transcripts 
 def list_chats():
     for cid in chats_store.stale(CHAT_ARCHIVE_DAYS):
         try:
-            chats_store.archive(cid, private)
+            chats_store.archive(cid, private, stale_days=CHAT_ARCHIVE_DAYS)
         except Exception as e:  # a damaged chat stays listed; the rest still get tidied
             log.warning("auto-archive of chat %s failed: %s", cid, e)
     return chats_store.list()

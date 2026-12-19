@@ -191,6 +191,30 @@ def test_document_cannot_be_moved_across_vaults(app, client):
     assert r.status_code == 404 and not app.shared.safe_path("files/report.md").exists() and (fd / "report.md").exists()
 
 
+@pytest.mark.parametrize("destination", ["unchanged", "edited", "deleted"])
+def test_cross_vault_move_rolls_back_only_its_own_copy(app, client, monkeypatch, destination):
+    path = f"move-{destination}.md"
+    app.private.write(path, "original", "owner")
+    write = app.shared.write
+
+    def copy_then_edit(*args, **kwargs):
+        write(*args, **kwargs)
+        app.private.write(path, "new source", "owner")
+        if destination == "edited":
+            write(path, "new destination", "agent")
+        elif destination == "deleted":
+            app.shared.delete(path, "owner")
+
+    monkeypatch.setattr(app.shared, "write", copy_then_edit)
+    r = client.post("/api/move", json={"side": "private", "path": path, "new_side": "mcp", "new_path": path})
+    assert r.status_code == 409
+    assert app.private.read(path) == "new source"
+    if destination == "edited":
+        assert app.shared.read(path) == "new destination"
+    else:
+        assert not app.shared.safe_path(path).exists()
+
+
 def test_proposal_actions_validate_the_id(client):
     for act in ("approve", "reject"):
         assert client.post(f"/api/proposals/a.b/{act}").status_code == 400

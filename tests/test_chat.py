@@ -183,6 +183,42 @@ def test_chats_private_files_bad_input_and_roundtrip(tmp_path):
     assert (w["title"], w["model"], [m["content"] for m in w["messages"]]) == ("Win", "m1", ["q", "a"])
 
 
+def test_chat_saved_during_archive_survives(tmp_path, monkeypatch):
+    private = _vault(tmp_path, "p")
+    cs = Chats(tmp_path / "chats")
+    cid = "chat-1234"
+    monkeypatch.setattr("hjernefnutt.chats.time.time", lambda: 1700000000)
+    cs.save(cid, {"messages": [{"role": "user", "content": "first"}]})
+    write = private.write
+
+    def write_then_save(*args, **kwargs):
+        write(*args, **kwargs)
+        cs.save(cid, {"messages": [{"role": "user", "content": "second"}]})
+
+    monkeypatch.setattr(private, "write", write_then_save)
+    path = cs.archive(cid, private)
+    assert "first" in private.read(path)
+    assert cs.get(cid)["messages"][0]["content"] == "second"
+
+
+@pytest.mark.parametrize("pinned", [False, True])
+def test_autoarchive_rechecks_candidates(tmp_path, monkeypatch, pinned):
+    private = _vault(tmp_path, "p")
+    cs = Chats(tmp_path / "chats")
+    cid = "chat-1234"
+    now = 1700000000
+    monkeypatch.setattr("hjernefnutt.chats.time.time", lambda: now)
+    cs.save(cid, {"title": "before"})
+    now += 15 * 86400
+    assert cs.stale(14) == [cid]
+    cs.save(cid, {"title": "after", "pinned": pinned})
+    if pinned:
+        now += 15 * 86400
+    assert cs.archive(cid, private, stale_days=14) is None
+    assert cs.get(cid)["title"] == "after"
+    assert not (private.root / "chats").exists()
+
+
 # ---------- MCP tools ----------
 def test_mcp_author_who_and_write_tools(tmp_path, monkeypatch):
     req = lambda **st: SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(state=SimpleNamespace(**st))))

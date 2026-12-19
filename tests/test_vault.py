@@ -689,3 +689,32 @@ def test_list_recent_after_fresh_clone_and_uncommitted_first(tmp_path):
     os.utime(clone / "sub" / "draft.md", (1_700_000_000, 1_700_000_000))
     os.utime(clone / "oldest.md", (1_700_000_050, 1_700_000_050))
     assert [x["path"] for x in v.recent(10)] == ["oldest.md", "sub/draft.md", "newest.md", "middle.md"]
+
+
+@pytest.mark.parametrize("folder", [False, True])
+def test_move_checks_all_backlinks_before_renaming(tmp_path, folder):
+    from hjernefnutt.vault import MAX_NOTE
+    v = mk(tmp_path / "v")
+    original = {"old/a.md": "[[old/a]]", "b.md": "[[old/a]]", "c.md": "[[old/a]]".ljust(MAX_NOTE)}
+    for name, body in original.items():
+        v.write(name, body, "owner")
+    with pytest.raises(PathError, match="c.md"):
+        if folder:
+            v.move_folder("old", "longer", "agent")
+        else:
+            v.move("old/a.md", "longer/a.md", "agent")
+    assert {v.rel(p): p.read_text() for p in v.notes()} == original
+    assert all(v.pending_authors(name) == ["owner"] for name in original)
+
+
+def test_reindex_requires_all_chunks_to_match(tmp_path):
+    v = mk(tmp_path / "v", embedder=None)
+    text = "# First\nalpha\n# Second\nbeta"
+    v.write("n.md", text, "owner")
+    a, b = v._chunks("n.md", text, "note")
+    calls = []
+    v._replace = lambda paths, docs: calls.append((paths, docs))
+    for rows in ([a], [b], [dict(a, hash="old"), b], [a, b, dict(b, id="obsolete")], [b, a]):
+        v.index = SimpleNamespace(get_documents=lambda q: SimpleNamespace(results=rows))
+        v.reindex()
+    assert calls == [(["n.md"], [a, b])] * 4 + [([], [])]
