@@ -10,6 +10,7 @@
   :root { color-scheme: dark; --bg:#1b1b1d; --panel:#222225; --line2:#3a3a40; --fg:#e6e6e8; --mut:#8e8e96; --acc:#8ab4f8; --onacc:#0d1a30; --bad:#f26d6d;
     --sans:"Schibsted Grotesk",Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; --mono:"JetBrains Mono",ui-monospace,Menlo,monospace; }
   :root[data-theme=light] { color-scheme: light; --bg:#fff; --panel:#f4f4f5; --line2:#d6d6db; --fg:#1d1d1f; --mut:#6b6b73; --acc:#2f6fdb; --onacc:#fff; }
+  :root[data-theme=black] { --bg:#000; --panel:#0e0e10; --line2:#303036; }
   * { box-sizing:border-box; }
   body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--bg); color:var(--fg); font:14px/1.5 var(--sans); }
   main { width:min(380px, 92vw); text-align:center; }
@@ -35,7 +36,7 @@
 </style>
 <script>  // the saved theme (data-theme-pref, filled in by the server) or the system's
   const r = document.documentElement, t = r.dataset.themePref;
-  r.dataset.theme = t === 'light' || t === 'dark' ? t : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  r.dataset.theme = ['light', 'dark', 'black'].includes(t) ? t : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 </script>
 </head>
 <body>

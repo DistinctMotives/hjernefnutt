@@ -253,7 +253,7 @@ def login_page():
         theme = json.loads(_prefs().get("settings") or "{}").get("theme")
     except (ValueError, TypeError, AttributeError):  # damaged settings: the login page still renders
         theme = None
-    if theme in ("light", "dark"):
+    if theme in ("light", "dark", "black"):
         html = html.replace('<html lang="en">', f'<html lang="en" data-theme-pref="{theme}">', 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 

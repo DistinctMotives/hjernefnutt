@@ -29,6 +29,8 @@
     --fg:#1d1d1f; --mut:#6b6b73; --dim:#9a9aa2; --acc:#2f6fdb; --accbg:#2f6fdb; --callout:#13926a;
     --c-purple:#a626a4; --c-blue:#4078f2; --c-pink:#e45649; --c-green:#50a14f; --c-orange:#b76b01; --c-yellow:#c18401; --c-cyan:#0184bc; --c-comment:#a0a1a7; --onacc:#fff;
     --a0:#a86a12; --a1:#127e6b; --a2:#6d4fd8; --a3:#c2336b; --a4:#5f7f1c; --a5:#c4502e; --a6:#85704a; --a7:#9a3fb0; }
+  /* black: dark's colours on true black (OLED); surfaces part by hairlines, not lighter greys */
+  :root[data-theme=black] { --bg:#000; --side:#000; --panel:#0e0e10; --hover:#18181b; --sel:#1b2536; --line:#202024; --line2:#303036; }
   * { box-sizing:border-box; }
   html, body { height:100%; }
   body { margin:0; font:14px/1.5 var(--sans); background:var(--bg); color:var(--fg); display:grid; grid-template-rows:52px 1fr; overflow:hidden; }
@@ -555,10 +557,12 @@
 </style>
 <script id="prefs" type="application/json">{}</script>
 <script id="layout" type="application/json">{}</script>
-<script>  // theme before first paint: settings.theme is 'light' | 'dark' | missing (= follow the system)
+<script>  // theme before first paint: settings.theme is 'light' | 'dark' | 'black' | missing (= follow the system)
 const themeWanted = () => { try { return JSON.parse(JSON.parse(document.getElementById('prefs').textContent).settings || '{}').theme; } catch { return; } };
-const themeOf = t => t === 'light' || t === 'dark' ? t : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-document.documentElement.dataset.theme = themeOf(themeWanted());
+const themeOf = t => ['light', 'dark', 'black'].includes(t) ? t : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+const paintTheme = t => { document.documentElement.dataset.theme = t;  // the phone's status bar matches the header
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--side').trim(); };
+paintTheme(themeOf(themeWanted()));
 </script>
 </head>
 <body>
@@ -692,7 +696,7 @@ document.documentElement.dataset.theme = themeOf(themeWanted());
   <div class="sethd"><span>Settings</span><span class="mut">Changes are saved as you make them.</span><button type="button" class="ib" data-close title="Close (Esc)" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
   <h3 class="setgrp">On this device<span>Stored in this browser: your phone and computer each keep their own.</span></h3>
   <div class="setrow"><div><b>Theme</b><div class="mut">System follows your device's light/dark setting.</div></div>
-    <div class="seg" id="set-theme"><button type="button" data-v="">System</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="seg" id="set-theme"><button type="button" data-v="">System</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button><button type="button" data-v="black">Black</button></div></div>
   <div class="setrow"><div><b>Open notes in</b><div class="mut">Editor, Preview or both side by side. You can still switch per note.</div></div>
     <div class="seg" id="set-mode"><button type="button" data-v="editor">Editor</button><button type="button" data-v="preview">Preview</button><button type="button" data-v="both">Both</button></div></div>
   <div class="setrow"><div><b>Start page</b><div class="mut">Shown when hjernefnutt opens and when you click the logo.</div></div>
@@ -1125,7 +1129,7 @@ window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); })
 const text = () => cmView ? cmView.state.doc.toString() : current?.content ?? '';
 function setSaved(s, cls = '') { $('#saved').textContent = s; $('#saved').className = cls; }
 async function loadCM() {
-  const dark = document.documentElement.dataset.theme === 'dark';
+  const dark = document.documentElement.dataset.theme !== 'light';
   const {cm, md, view, lang, hl, yaml, data, od} = await import('/vendor/codemirror.js');  // one local bundle (vendor-build/)
   const t = hl.tags, v = n => `var(--${n})`;
   const style = lang.HighlightStyle.define([
@@ -1300,7 +1304,7 @@ async function mermaidBlocks(root) {  // ```mermaid fences → diagrams; library
   const codes = root.querySelectorAll('pre > code.language-mermaid'); if (!codes.length) return;
   for (const c of codes) { const d = document.createElement('div'); d.className = 'mermaid'; d.textContent = c.textContent; c.parentElement.replaceWith(d); }
   mermaidLib ??= import('/vendor/mermaid.js').then(({default: m}) => {
-    m.initialize({startOnLoad: false, securityLevel: 'strict', theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'default'}); return m; });
+    m.initialize({startOnLoad: false, securityLevel: 'strict', theme: document.documentElement.dataset.theme === 'light' ? 'default' : 'dark'}); return m; });
   const m = await mermaidLib;
   await m.run({nodes: root.querySelectorAll('div.mermaid:not([data-processed])'), suppressErrors: true}).catch(() => {});
 }
@@ -1974,7 +1978,7 @@ $('#set-mode').onclick = e => { const b = e.target.closest('button[data-v]'); if
 async function applyTheme() {
   const t = themeOf(settings.theme), root = document.documentElement;
   if (root.dataset.theme === t) return;
-  root.dataset.theme = t; CM = null; mermaidLib = null;  // editor and diagrams pick their theme when created
+  paintTheme(t); CM = null; mermaidLib = null;  // editor and diagrams pick their theme when created
   if (view === 'graph') loadGraph();
   if (current && view === 'note' && !current.path.startsWith('files/')) { if (dirty) await save(); openNote(current.side, current.path, {keepMode: true}); }
 }
