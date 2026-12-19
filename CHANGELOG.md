@@ -2,6 +2,13 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.79 (2026-12-19)
+
+Change marks now leave out your own edits between agent writes, even when you and an agent edit adjacent lines. No reindex is needed.
+
+- Saving a note without changing it no longer gives the agent credit for your next edit.
+- Agent writes and approved proposals now stay in separate commits when several people or agents edit at once.
+
 ## 0.0.78 (2026-12-18)
 
 Change marks show what an agent actually changed. No reindex: the search index and Meilisearch 1.60.1 stay as they are.
