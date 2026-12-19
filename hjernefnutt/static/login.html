@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="manifest" href="/pwa/manifest.webmanifest" crossorigin="use-credentials"><meta name="theme-color" content="#1b1b1d">
+<link rel="manifest" href="/pwa/manifest.webmanifest" crossorigin="use-credentials"><meta name="theme-color" content="#000">
 <link rel="icon" href="/pwa/icon-192.png"><link rel="apple-touch-icon" href="/pwa/icon-192.png">
 <title>Sign in · hjernefnutt</title>
 <style>
@@ -36,7 +36,8 @@
 </style>
 <script>  // the saved theme (data-theme-pref, filled in by the server) or the system's
   const r = document.documentElement, t = r.dataset.themePref;
-  r.dataset.theme = ['light', 'dark', 'black'].includes(t) ? t : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  r.dataset.theme = ['light', 'dark', 'black'].includes(t) ? t : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'black';
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(r).getPropertyValue('--bg').trim();
 </script>
 </head>
 <body>

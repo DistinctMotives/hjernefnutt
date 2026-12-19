@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>hjernefnutt</title>
-<link rel="manifest" href="/pwa/manifest.webmanifest" crossorigin="use-credentials"><meta name="theme-color" content="#1b1b1d">
+<link rel="manifest" href="/pwa/manifest.webmanifest" crossorigin="use-credentials"><meta name="theme-color" content="#070708">
 <link rel="icon" href="/pwa/icon-192.png"><link rel="apple-touch-icon" href="/pwa/icon-192.png">
 <script src="/vendor/marked.min.js"></script>
 <script src="/vendor/purify.min.js"></script>
@@ -557,9 +557,9 @@
 </style>
 <script id="prefs" type="application/json">{}</script>
 <script id="layout" type="application/json">{}</script>
-<script>  // theme before first paint: settings.theme is 'light' | 'dark' | 'black' | missing (= follow the system)
+<script>  // theme before first paint: settings.theme is 'light' | 'dark' | 'black' | missing (= follow the system: light or black)
 const themeWanted = () => { try { return JSON.parse(JSON.parse(document.getElementById('prefs').textContent).settings || '{}').theme; } catch { return; } };
-const themeOf = t => ['light', 'dark', 'black'].includes(t) ? t : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+const themeOf = t => ['light', 'dark', 'black'].includes(t) ? t : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'black';
 const paintTheme = t => { document.documentElement.dataset.theme = t;  // the phone's status bar matches the header
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--side').trim(); };
 paintTheme(themeOf(themeWanted()));
@@ -695,7 +695,7 @@ paintTheme(themeOf(themeWanted()));
 <dialog id="settings" aria-label="Settings"><form method="dialog" class="body">
   <div class="sethd"><span>Settings</span><span class="mut">Changes are saved as you make them.</span><button type="button" class="ib" data-close title="Close (Esc)" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
   <h3 class="setgrp">On this device<span>Stored in this browser: your phone and computer each keep their own.</span></h3>
-  <div class="setrow"><div><b>Theme</b><div class="mut">System follows your device's light/dark setting.</div></div>
+  <div class="setrow"><div><b>Theme</b><div class="mut">System picks Light or Black to match your device.</div></div>
     <div class="seg" id="set-theme"><button type="button" data-v="">System</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button><button type="button" data-v="black">Black</button></div></div>
   <div class="setrow"><div><b>Open notes in</b><div class="mut">Editor, Preview or both side by side. You can still switch per note.</div></div>
     <div class="seg" id="set-mode"><button type="button" data-v="editor">Editor</button><button type="button" data-v="preview">Preview</button><button type="button" data-v="both">Both</button></div></div>
