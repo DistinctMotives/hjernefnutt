@@ -41,8 +41,13 @@ def server(tmp_path_factory):
     env = {**os.environ, "OWNER_PASSWORD": PW, "MCP_TOKEN": "", "MEILI_URL": meili, "INDEX_PREFIX": f"pages-{uuid.uuid4().hex[:8]}-",
            "SHARED_VAULT": str(d / "vault/shared"), "PRIVATE_VAULT": str(d / "vault/private"), "FILES_DIR": str(d / "files"),
            "EMBED_SOURCE": "off", "PRIVATE_EMBED_SOURCE": "off", "CHAT_BASE_URL": "", "RERANK_URL": "", "NOTIFY_URL": ""}
-    p = subprocess.Popen([sys.executable, "-m", "uvicorn", "hjernefnutt.app:app", "--host", "127.0.0.1", "--port", str(port)],
-                         cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    # A note can leave a 25 s long poll in flight. Bound request draining separately from
+    # the 20 s process deadline, and keep stderr off an unread pipe that can block shutdown.
+    log = d / "uvicorn.log"
+    with log.open("wb") as stderr:
+        p = subprocess.Popen([sys.executable, "-m", "uvicorn", "hjernefnutt.app:app", "--host", "127.0.0.1",
+                              "--port", str(port), "--timeout-graceful-shutdown", "5"],
+                             cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=stderr)
     base = f"http://127.0.0.1:{port}"
     try:
         for _ in range(120):
@@ -52,14 +57,19 @@ def server(tmp_path_factory):
             except httpx.TransportError:
                 pass
             if p.poll() is not None:
-                pytest.fail("the app exited: " + p.stderr.read()[-2000:])
+                pytest.fail("the app exited: " + log.read_text(errors="replace")[-2000:])
             time.sleep(0.5)
         else:
             pytest.fail("the app didn't start in 60 s")
         yield base
     finally:
         p.terminate()
-        p.wait(20)
+        try:
+            p.wait(20)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+            pytest.fail("test server failed to stop within 20 s:\n" + log.read_text(errors="replace")[-2000:])
 
 
 def login(page, base):
@@ -122,3 +132,4 @@ def test_typing_while_opening_another_note_keeps_autosave(server):
         sync_api.expect(page.locator("#saved")).to_have_text("Saved")
         saved = page.evaluate("api('/api/note/mcp/resources/homelab/nas.md')")
         assert saved["content"].endswith("Late edit")
+        page.context.close()
