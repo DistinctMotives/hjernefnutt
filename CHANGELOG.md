@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.81 (2026-12-19)
+
+A black theme, now the default in dark mode. No manual reindex is needed.
+
+- **Black theme:** the note area is true black, which suits OLED phones. The sidebar and header sit a shade above black so the frame still reads. Colours for you, agents and code are the same as in Dark.
+- **System picks Black in dark mode:** with Theme set to System, a dark device now gets Black instead of the grey Dark theme. Dark is still in Settings → Theme if you prefer it.
+- **Status bar:** on a phone, the status bar takes the header's colour in every theme, so light mode no longer has a grey strip at the top.
+
 ## 0.0.80 (2026-12-19)
 
 Five fixes for editing, archiving and search. No manual reindex is needed.
