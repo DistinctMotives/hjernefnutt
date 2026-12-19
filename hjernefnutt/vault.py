@@ -1868,11 +1868,21 @@ class Vault:
         changed, was = [], []
         for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
             if op in ("replace", "insert"):
-                changed += [{"line": n + 1, **by(attr[n])} for n in range(j1, j2)]
+                changed += [{"line": n + 1, **by(attr[n])} for n in range(j1, j2) if attr[n]]
             if op in ("replace", "delete"):
-                who = [removed[k] for k in range(i1, i2) if k in removed]
-                was.append({"line": j1 + 1, "text": "\n".join(a[i1:i2])[:2000],
-                            **({"by": ", ".join(sorted({w[0] for w in who})), "at": max(w[1] for w in who)} if who else {})})
+                # A single diff hunk can include adjacent owner and agent edits. Keep only
+                # consecutive runs of original lines actually removed by agents.
+                k = i1
+                while k < i2:
+                    if k not in removed:
+                        k += 1
+                        continue
+                    start = k
+                    while k < i2 and k in removed:
+                        k += 1
+                    who = [removed[n] for n in range(start, k)]
+                    was.append({"line": min(j1 + start - i1, j2) + 1, "text": "\n".join(a[start:k])[:2000],
+                                "by": ", ".join(sorted({w[0] for w in who})), "at": max(w[1] for w in who)})
         return {"actors": sorted({c["actor"] for c in edits}), "edits": count, "changed": changed, "was": was}
 
     def content_at(self, rev: str, rel: str) -> str | None:
@@ -1921,7 +1931,15 @@ class Vault:
             if self.on_commit:
                 self.on_commit(commit, authors)
             return commit
+        self.authors.clear()  # clean index: no-op saves and reverted edits have no pending author
         return ""
+
+    def agent_write(self, operation, *args, **kwargs):
+        """Keep pending owner edits, this mutation and its commit separate from concurrent writers."""
+        with self.lock:
+            self.commit_now()
+            result = operation(*args, **kwargs)
+            return result, self.commit_now()
 
     def commit_now(self) -> str:
         """Commit what is pending right away, after an agent's write: one commit per write lets git (and the UI's

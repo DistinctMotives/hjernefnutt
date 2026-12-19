@@ -93,6 +93,34 @@ def test_each_agent_write_is_its_own_commit(tmp_path, monkeypatch):
     assert u["edits"] == 2 and {c["line"]: c["by"] for c in u["changed"]} == {1: "scout", 3: "planner"}
 
 
+def test_owner_cannot_interleave_with_mcp_or_approval(app, monkeypatch):  # noqa: F811
+    from concurrent.futures import ThreadPoolExecutor
+
+    v = app.shared
+    path = "commit-boundaries.md"
+    pid = app.chat.propose(app.private, path, "approved", "test", v, kind="append")
+    commit = v.commit_now
+    probes = []
+
+    def competing_writer():
+        if not v.lock.acquire(blocking=False):
+            return False
+        v.lock.release()
+        return True
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        def checked_commit():
+            # Probe outside commit_now's own lock, at both edges of the mutation.
+            probes.append(pool.submit(competing_writer).result(timeout=5))
+            return commit()
+
+        monkeypatch.setattr(v, "commit_now", checked_commit)
+        asyncio.run(mcp_server.build(v).call_tool("append_note", {"path": path, "text": "direct"}))
+        app.approve(pid)
+    assert probes == [False, False, False, False]
+    assert v.read(path).splitlines() == ["direct", "approved"]
+
+
 def test_activity_counts_from_the_audit_log(app, client):  # noqa: F811
     from datetime import datetime, timezone
     for p in (app.AUDIT, app.AUDIT.with_name(app.AUDIT.name + ".1")):  # only this test's records: other tests call the app's MCP

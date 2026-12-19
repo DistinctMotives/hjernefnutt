@@ -1079,9 +1079,7 @@ def _pid(pid: str) -> str:
 @app.post("/api/proposals/{pid}/approve")
 def approve(pid: str):
     _pid(pid)
-    shared.commit_now()  # the owner's pending edits in their own commit, so the agent isn't credited with them
-    chat.approve(private, shared, pid)
-    shared.commit_now()  # an approved proposal is one agent edit, like an MCP write
+    shared.agent_write(chat.approve, private, shared, pid)
     return {"ok": True}
 
 

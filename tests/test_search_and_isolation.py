@@ -114,7 +114,8 @@ def test_conflict_update_properties_backlinks(tmp_path):
     assert v.tags() == []
 
 
-def test_unseen_lines(tmp_path, monkeypatch):
+@pytest.fixture
+def git_vault(tmp_path, monkeypatch):
     import subprocess
     for k in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{k}_NAME", "tester")
@@ -122,6 +123,11 @@ def test_unseen_lines(tmp_path, monkeypatch):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     v = Vault("x", tmp_path, Client("http://unused"), tmp_path / "f")
     v.index_text = v.unindex = lambda *a, **k: None
+    return v
+
+
+def test_unseen_lines(git_vault):
+    v = git_vault
     v.write("n.md", "a\nb\nc\nd\n", "owner (web UI)"); v.git_sync()
     assert v.unseen("n.md", "1 day ago") is None  # only the owner wrote it
     v.write("n.md", "a\nB\nc\nd\n", "scout"); v.git_sync()   # committed edit
@@ -134,16 +140,31 @@ def test_unseen_lines(tmp_path, monkeypatch):
     assert [(w["text"], w["by"]) for w in v.unseen("n.md", "1 day ago")["was"]] == [("b\nc", "coder, scout")]  # b+c became B
 
 
-def test_agent_write_is_not_credited_with_the_owners_pending_edit(tmp_path, monkeypatch):
+def test_unseen_excludes_owner_lines_inside_a_replacement(git_vault):
+    v = git_vault
+    for body, author in [("abc", "owner"), ("Abc", "scout"), ("ABc", "owner"), ("ABC", "coder")]:
+        v.write("n.md", "\n".join(body), author)
+        v.commit_now()
+    u = v.unseen("n.md", "1 day ago")
+    assert [(c["line"], c["by"]) for c in u["changed"]] == [(1, "scout"), (3, "coder")]
+    assert [(w["line"], w["text"], w["by"]) for w in u["was"]] == [(1, "a", "scout"), (3, "c", "coder")]
+
+
+def test_noop_save_does_not_claim_the_next_owner_edit(git_vault):
+    v = git_vault
+    v.write("n.md", "one", "owner")
+    mcp = mcp_server.build(v)
+    asyncio.run(mcp.call_tool("edit_note", {"path": "n.md", "old": "one", "new": "one"}))
+    assert not v.pending_authors("n.md")
+    v.write("n.md", "two", "owner")
+    v.commit_now()
+    assert v.unseen("n.md", "1 day ago") is None
+
+
+def test_agent_write_is_not_credited_with_the_owners_pending_edit(git_vault):
     """The owner's edits wait for the periodic commit; an agent writing the same note meanwhile must not sweep them
     into its own commit, or the whole note shows as the agent's (a big table all green for a one-row edit)."""
-    import subprocess
-    for k in ("AUTHOR", "COMMITTER"):
-        monkeypatch.setenv(f"GIT_{k}_NAME", "tester")
-        monkeypatch.setenv(f"GIT_{k}_EMAIL", "t@t")
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    v = Vault("x", tmp_path, Client("http://unused"), tmp_path / "f")
-    v.index_text = v.unindex = lambda *a, **k: None
+    v = git_vault
     rows = [f"| h{i} | up |" for i in range(10)]
     v.write("t.md", "| host | state |\n| --- | --- |\n" + "\n".join(rows) + "\n", "owner (web UI)")  # not committed yet
     mcp = mcp_server.build(v)

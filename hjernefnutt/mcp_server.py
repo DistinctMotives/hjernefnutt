@@ -305,7 +305,7 @@ def _error_message(e: Exception) -> str:
     return msg if len(msg) <= 200 else msg[:200] + "…"
 
 
-_commit: contextvars.ContextVar[str] = contextvars.ContextVar("commit", default="")
+_audit_record: contextvars.ContextVar[dict | None] = contextvars.ContextVar("audit_record", default=None)
 
 
 # Argument names agents often use by mistake (seen in the audit log), mapped to the real ones. Only applied when the
@@ -351,11 +351,9 @@ def _audited(call_tool, path: Path):
     async def run(name, arguments, context=None):
         arguments = fix_arguments(name, arguments)  # logged under the real names (a wrong one would hide the path)
         when, start, rec = datetime.now(timezone.utc).isoformat(timespec="seconds"), time.monotonic(), {}
-        _commit.set("")
+        token = _audit_record.set(rec)
         try:
             res = await call_tool(name, arguments, context)
-            if _commit.get():
-                rec["commit"] = _commit.get()[:12]
             sc = getattr(res, "structured_content", None) or {}
             if isinstance(sc.get("result"), list):
                 rec["results"] = sum(1 for x in sc["result"] if not (isinstance(x, dict) and set(x) == {"note"}))  # not search's index note
@@ -369,6 +367,7 @@ def _audited(call_tool, path: Path):
             rec["message"] = _error_message(e)
             raise
         finally:
+            _audit_record.reset(token)
             try:
                 audit_write(path, {"time": when, "key": _key_name(context), "tool": name,
                                    "args": {k: short(arguments[k]) for k in AUDIT_ARGS if arguments.get(k) not in (None, "")}
@@ -418,14 +417,12 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     mcp = MCPServer("hjernefnutt", instructions=RULES)
     call, writes = mcp.call_tool, {"write_note", "edit_note", "append_note", "update_properties", "move_note"}
 
-    async def committing(name, arguments, context=None):  # each agent write its own commit: git knows who wrote what
-        if name in writes:  # the owner's pending edits first, in their own commit: else the agent is credited with them
-            await asyncio.to_thread(shared.commit_now)
-        res = await call(name, fix_arguments(name, arguments), context)
-        if name in writes:
-            _commit.set(await asyncio.to_thread(shared.commit_now))  # the audit record (outside this) notes it
-        return res
-    mcp.call_tool = committing
+    def mutate(operation, *args, **kwargs):
+        result, commit = shared.agent_write(operation, *args, **kwargs)
+        # The synchronous tool can run in a worker thread with a copy of the caller's context.
+        if commit and (record := _audit_record.get()) is not None:
+            record["commit"] = commit[:12]
+        return result
 
     reminded, checked = {}, {}  # key -> day it was reminded / when it was last found to have nothing due
 
@@ -446,7 +443,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
                 "Call list_tasks to see them.")
 
     async def reminding(name, arguments, context=None):
-        res = await committing(name, arguments, context)
+        res = await call(name, fix_arguments(name, arguments), context)
         who = _key_name(context)
         if name == "list_tasks":  # it has seen them
             reminded[who] = datetime.now().date().isoformat()
@@ -635,7 +632,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
                 raise ConflictError(path, now)
             return proposed(path, content, a, base=base)
         # "" = create-only, checked under the vault lock: two agents creating the same note can't overwrite each other
-        shared.write(path, content, a, base)
+        mutate(shared.write, path, content, a, base)
         return saved(f"saved {path} (revision {shared.revision(content)})", path)
 
     @tool(annotations=wo)
@@ -655,7 +652,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             if base_revision is not None and now != base_revision:
                 raise ConflictError(path, now)
             return proposed(path, edited(text, old, new), a, base=now)
-        rev = shared.edit(path, old, new, a, base_revision)
+        rev = mutate(shared.edit, path, old, new, a, base_revision)
         return saved(f"edited {path} (revision {rev})", path)
 
     @tool(annotations=add, description="\n".join([
@@ -677,7 +674,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         if path.startswith(CHANNELS):
             if review:
                 return proposed(path, text, a, kind="append")
-            return f"posted to {path} (revision {shared.post(path, text, a)})"
+            return f"posted to {path} (revision {mutate(shared.post, path, text, a)})"
         guard(path)
         placed = heading or position != "end"  # a plain append stays a plain append (and an "append" proposal)
         if review:
@@ -685,7 +682,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
                 old, now = current(path)
                 return proposed(path, appended_under(old, heading, text, position), a, base=now)
             return proposed(path, text, a, kind="append")
-        rev = shared.append_under(path, heading, text, a, position) if placed else shared.append(path, text, a)
+        rev = mutate(shared.append_under, path, heading, text, a, position) if placed else mutate(shared.append, path, text, a)
         return saved(f"appended to {path} (revision {rev})", path)
 
     @tool(annotations=add)
@@ -705,7 +702,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             if base_revision is not None and now != base_revision:
                 raise ConflictError(path, now)
             return proposed(path, with_properties(text, set, unset), a, base=now)
-        shared.update_properties(path, set or {}, unset or [], a, base_revision)
+        mutate(shared.update_properties, path, set or {}, unset or [], a, base_revision)
         return f"updated properties of {path}"
 
     @tool(annotations=wo)
@@ -722,7 +719,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         def protected(r: str, text: str) -> bool:  # a link update must not become a way to write into these
             return (r.startswith((CHANNELS, ARCHIVE, WEEKLY, TEMPLATES, *EXCLUDE)) or (r == GUIDE and bool(guide_review()))
                     or _frontmatter(text)[0].get("generated") is True)
-        changed = shared.move(path, new_path, a, skip=protected)
+        changed = mutate(shared.move, path, new_path, a, skip=protected)
         return {"moved": f"{path} → {new_path}", "links_updated_in": changed}
 
     @tool(annotations=ro)
