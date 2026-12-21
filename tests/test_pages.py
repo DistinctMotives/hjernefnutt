@@ -156,3 +156,22 @@ def test_move_stops_when_save_conflicts(server):
         }""")
         assert result == [False, 0, True, True, True]
         page.context.close()
+
+
+def test_new_note_opens_ready_to_type_without_changing_default(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        page.evaluate("""async () => {
+            settings.mode = 'preview';
+            await createNote('mcp', 'inbox/editor-start.md', 'Editor start');
+        }""")
+        assert page.evaluate("mode === 'editor' && cmView.hasFocus")
+        page.keyboard.type("First line")
+        assert page.evaluate(r"text().endsWith('# Editor start\n\nFirst line')")
+        page.evaluate("""async () => {
+            await save();
+            await createNote('mcp', 'inbox/editor-start.md', 'Editor start');
+        }""")
+        assert page.evaluate("mode === 'preview' && settings.mode === 'preview' && !cmView")
+        page.context.close()

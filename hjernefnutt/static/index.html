@@ -1227,7 +1227,7 @@ function markPreview(art, m, md) {  // top-level blocks ↔ marked's tokens, one
     const el = at(b, w.line); el.classList.add('was'); note(el, (w.by ? `Removed by ${markWho(w)}` : 'Removed') + ':\n' + w.text); }
 }
 let noteSeq = 0;  // the last note/channel asked for wins, however the responses arrive
-async function openNote(side, path, {keepMode} = {}) {
+async function openNote(side, path, {keepMode, created} = {}) {
   if (!await leaveOk()) return;
   if (side === 'mcp' && path.startsWith(DIR.channels)) return openChannel(path);
   const seq = ++noteSeq, key = side + ':' + path;
@@ -1246,7 +1246,14 @@ async function openNote(side, path, {keepMode} = {}) {
   if (isFile) $('#dlbtn').href = pdf ? `/api/attachment/${side}/${enc(path)}` : `/files/${side}/${encodeURIComponent(path.slice(6))}`;
   setCrumb(current); setSaved('');
   cmView?.destroy(); cmView = null; $('#ed').innerHTML = '';
-  await setMode(isFile ? 'preview' : keepMode ? mode : settings.mode || 'preview', true);
+  const initialMode = created ? 'editor' : keepMode ? mode : settings.mode || 'preview';
+  await setMode(isFile ? 'preview' : initialMode);
+  if (created && seq === noteSeq && cmView) {
+    // Start typing after the generated heading or template, away from frontmatter.
+    const end = cmView.textarea ? cmView.textarea.value.length : cmView.state.doc.length;
+    if (cmView.textarea) cmView.textarea.setSelectionRange(end, end);
+    else cmView.dispatch({selection: {anchor: end}, scrollIntoView: true});
+  }
   $$('#tree a.cur').forEach(a => a.classList.remove('cur'));
   $(`#tree a[data-side="${side}"][data-path="${CSS.escape(path)}"]`)?.classList.add('cur');
   renderPins(); loadRail(); watchNote();
@@ -1287,10 +1294,10 @@ async function applyRemote(side, path) {
   const who = n.last?.actor;  // the server knows the author before git commits it
   setCrumb(current); setSaved(!who ? 'Updated elsewhere' : isOwner(who) ? 'Updated in another tab' : `Updated by ${who}`);
 }
-async function setMode(m, opening) {
+async function setMode(m) {
   const isFile = isDoc(current?.path ?? '');
   if (isFile && m !== 'preview') return;
-  if (!opening) { mode = m; }
+  mode = m;
   $$('.seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
   $('#split').className = 'split mode-' + m;
   $('#mdbar').hidden = m === 'preview';
@@ -1410,12 +1417,14 @@ $('#mdbar').onclick = e => {
   v.focus();
 };
 async function createNote(side, path, title, tags, template) {
+  let created = false;
   try {
     const content = template ? (await api(`/api/template/${side}`, json('POST', {path: template, title}))).content : newNoteText(title, tags);
     await api(`/api/note/${side}/${enc(path)}`, json('PUT', {content, base_revision: ''}));
+    created = true;
   }
   catch (e) { if (e.status !== 409) return toast(e.message, 'bad'); }  // exists → just open it
-  await loadTree(); await openNote(side, path);
+  await loadTree(); await openNote(side, path, {created});
 }
 $('#newnote').onclick = async () => {
   const side0 = current?.side ?? 'mcp', dir = current && !current.path.startsWith('files/') ? split(current.path)[0] : DIR.inbox;
