@@ -4,6 +4,7 @@ import json
 import re
 import threading
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -154,7 +155,7 @@ class Chats:
                          "sources": sources})
         if not msgs:
             raise ValueError("no conversation found in this note")
-        cid = f"{int(time.time()):x}-{abs(hash(path)) % 16**8:08x}"
+        cid = uuid.uuid4().hex
         try:
             created = int(datetime.fromisoformat(meta.get("created", "")).timestamp())
         except ValueError:
@@ -163,5 +164,8 @@ class Chats:
         with self.lock:
             _write_private(self._p(cid), {"id": cid, "created": created, "pinned": False})
         self.save(cid, {"messages": msgs, "title": title, "model": None if model in (None, "default") else model})
-        private.delete(path, "owner (web UI)")
+        # Keep a transcript edited while the restored chat was being saved.
+        with private.lock:
+            if private.safe_path(path).is_file() and private.read(path) == text:
+                private.delete(path, "owner (web UI)")
         return cid

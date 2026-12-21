@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from array import array
@@ -700,13 +701,6 @@ class Vault:
         """An embedder that can't be reached fails the whole batch: those notes keep their previous version in the
         index (see _replace). When the newest indexing task failed, sync again: reindex finds the notes whose
         indexed hash is stale or missing and queues them once more."""
-        if self.stale:  # an index update failed outright (see _index_failed)
-            self.stale = False
-            try:
-                self.reindex()
-            except Exception:
-                self.stale = True
-                raise
         q = {"indexUids": [self.name], "types": ["documentAdditionOrUpdate"], "limit": 1}
         last = self.meili.get_tasks(q | {"statuses": ["succeeded", "failed"]}).results
         if last and last[0].status == "failed":
@@ -714,12 +708,20 @@ class Vault:
         elif self.semantic:
             self.embed_error = ""
         failed = self.meili.get_tasks(q | {"statuses": ["failed"]}).results
-        if failed and failed[0].uid > self.failed_seen:
-            self.failed_seen = failed[0].uid
+        retry = bool(failed) and failed[0].uid > self.failed_seen
+        if retry:
             if (failed[0].error or {}).get("code") == "invalid_vector_dimensions":  # the model behind the name changed
                 shutil.rmtree(self.vectors, ignore_errors=True)
             log.warning("%s: indexing task %d failed; syncing the index again", self.name, failed[0].uid)
-            self.reindex()
+        if retry or self.stale:  # also retry outright network failures (_index_failed)
+            self.stale = False
+            try:
+                self.reindex()
+            except Exception:
+                self.stale = True
+                raise
+            if retry:
+                self.failed_seen = failed[0].uid
 
     def _wait(self, task):
         done = self.meili.wait_for_task(task.task_uid, timeout_in_ms=600_000, interval_in_ms=100)
@@ -1035,8 +1037,9 @@ class Vault:
             return text
         if rel.startswith("files/"):
             p = (self.files_dir / (Path(rel).name + ".txt"))
-            if p.exists():
-                return p.read_text()
+            with self.lock:
+                if p.exists():
+                    return p.read_text()
         p = self.safe_path(rel)
         with self.lock:  # git_sync's rebase holds it: mid-rebase, notes made since the last push don't exist yet
             if not p.exists():
@@ -1233,13 +1236,30 @@ class Vault:
             out.append("links to notes that don't exist (yet): " + ", ".join(f"[[{t}]]" for t in missing[:10]))
         return out
 
+    def _checkpoint(self, paths):
+        """Under the writer lock, ensure Git can restore every file about to disappear."""
+        if self._rebasing() or not (self.root / ".git").exists():
+            raise PathError("cannot delete until vault Git history is available")
+        try:
+            self._commit_all()  # commit_now swallows errors for background retries
+            tracked = set(self._git("ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0"))
+        except (OSError, subprocess.SubprocessError) as e:
+            raise PathError("cannot delete because Git could not save a snapshot") from e
+        if not tracked.issuperset(paths):
+            raise PathError("cannot delete notes missing from Git history")
+
     def delete(self, rel: str, author: str):
-        p = self.safe_path(rel)
-        rel = self.rel(p)
         with self.lock:
-            p.unlink()
-            self.authors.setdefault(rel, set()).add(author)
-            self.unindex(rel)
+            path = self.canon(rel)
+            if not self.safe_path(path).is_file():
+                raise self.missing(path)
+            self._checkpoint([path])
+            self._unlink_note(path, author)
+
+    def _unlink_note(self, rel: str, author: str):
+        self.safe_path(rel).unlink()
+        self.authors.setdefault(rel, set()).add(author)
+        self.unindex(rel)
 
     def move(self, rel: str, new_rel: str, author: str, update_links: bool = True, skip=None) -> list[str]:
         """Rename/move a note inside this vault. Rewrites [[links]] to it (not in notes where skip(rel, text) is true);
@@ -1296,13 +1316,22 @@ class Vault:
                 if keep.strip():
                     new.append(keep)
             if new:
-                self.write(dst, b.rstrip("\n") + f"\n\n## Merged from {Path(src).stem}\n\n" + "\n\n".join(new) + "\n", author)
+                b = b.rstrip("\n") + f"\n\n## Merged from {Path(src).stem}\n\n" + "\n\n".join(new) + "\n"
             tl = lambda fm: [str(t) for t in (fm.get("tags") or [])] if isinstance(fm.get("tags") or [], list) else [str(fm["tags"])]
             if extra := [t for t in tl(fa) if t not in tl(fb)]:
-                self.update_properties(dst, {"tags": tl(fb) + extra}, [], author)
+                b = with_properties(b, {"tags": tl(fb) + extra}, [])
             arch = self.archive_path(src)
+            # Plan against the final merged text, including its tags and self-links.
+            edits = self._link_edits({src: dst}, merged=b)
+            if LINK_BREAKING.search(arch):
+                raise PathError(f"invalid archive path: {arch}")
+            merged = edits.pop(dst, b)
+            if len(merged.encode()) > MAX_NOTE:
+                raise PathError("the merged note would exceed the note size limit")
+            self.safe_path(arch).parent.mkdir(parents=True, exist_ok=True)
+            self.write(dst, merged, author)
             self.move(src, arch, author, update_links=False)
-            self._apply_link_edits(self._link_edits({src: dst}, ignore=arch), author)
+            self._apply_link_edits(edits, author)
         return arch
 
     def _dir(self, d: str) -> str:
@@ -1344,13 +1373,14 @@ class Vault:
             rels = [self.rel(p) for p in self.notes() if d and self.rel(p).startswith(d + "/")]
             if not rels:
                 raise FileNotFoundError(d + "/")
+            self._checkpoint(rels)
             for r in rels:
-                self.delete(r, author)
+                self._unlink_note(r, author)
             for r in sorted(rels, key=lambda r: -r.count("/")):  # deepest first, so nested empty folders go too
                 self._prune_dirs(self.safe_path(r).parent)
         return len(rels)
 
-    def _link_edits(self, moves: dict[str, str], ignore: str = "", skip=None) -> dict[str, str]:
+    def _link_edits(self, moves: dict[str, str], merged: str | None = None, skip=None) -> dict[str, str]:
         """Plan and validate all backlink edits before moving anything. Keys are post-move paths."""
         notes = {self.rel(p): p for p in self.notes()}
         for old, new in moves.items():
@@ -1359,7 +1389,7 @@ class Vault:
                 notes[new] = src
         by_path = {o.removesuffix(".md").lower(): n.removesuffix(".md") for o, n in moves.items()}
         # ponytail: name-only links are left alone if another note shares the old name (Obsidian would ask)
-        others = Counter(link_key(r) for r in notes.keys() - moves.values() - {ignore})
+        others = Counter(link_key(r) for r in notes.keys() - moves.values())
         names: dict[str, list[str]] = {}
         for o, n in moves.items():
             names.setdefault(link_key(o), []).append(Path(n).stem)
@@ -1372,7 +1402,7 @@ class Vault:
 
         edits = {}
         for r, p in notes.items():
-            text = p.read_text(errors="replace")
+            text = merged if merged is not None and r in moves.values() else p.read_text(errors="replace")
             if skip and skip(r, text):
                 continue
             new_text = LINK_PARTS.sub(fix, text)
@@ -1718,16 +1748,32 @@ class Vault:
             raise PathError("invalid filename")
         self.files_dir.mkdir(parents=True, exist_ok=True)
         dest, side = self.files_dir / name, self.files_dir / (name + ".txt")
-        # "x.txt" next to "x" is x's extracted text: refuse names that would be taken for one, or hide one
-        if (name.endswith(".txt") and (self.files_dir / name[:-4]).is_file()) or (side.is_file() and not dest.is_file()):
-            raise PathError(f"{name} clashes with another document's name; rename it")
         try:  # converted before anything is written: a failed re-upload leaves the old document intact
             text = to_markdown(data, Path(name).suffix)[0]
         except Exception:  # ConvertError, but also zip, xml and value errors from a broken file
             raise PathError(f"can't read {name}: supported are PDF, Word, PowerPoint, Excel, HTML and text files") from None
-        dest.write_bytes(data)
-        side.write_text(text)
-        self.index_text(f"files/{name}", text, source="file")
+        # Stage both files on the same filesystem. Conversion and staging can run in
+        # parallel, but publication, deletion and index updates must stay in order.
+        with tempfile.TemporaryDirectory(dir=self.files_dir) as tmp:
+            raw, extracted, backup = (Path(tmp) / n for n in ("raw", "text", "previous"))
+            raw.write_bytes(data)
+            extracted.write_text(text)
+            with self.lock:
+                # "x.txt" next to "x" is x's extracted text: refuse names that would be taken for one, or hide one
+                if (name.endswith(".txt") and (self.files_dir / name[:-4]).is_file()) or (side.is_file() and not dest.is_file()):
+                    raise PathError(f"{name} clashes with another document's name; rename it")
+                if dest.is_file():
+                    shutil.copyfile(dest, backup)
+                raw.replace(dest)
+                try:
+                    extracted.replace(side)
+                except OSError:
+                    if backup.exists():
+                        backup.replace(dest)
+                    else:
+                        dest.unlink()
+                    raise
+                self.index_text(f"files/{name}", text, source="file")
         return f"files/{name}"
 
     def _file(self, name: str) -> Path:
@@ -1739,20 +1785,22 @@ class Vault:
     def list_files(self) -> list[dict]:
         if not self.files_dir.is_dir():
             return []
-        return sorted(({"side": self.side, "name": f.name, "path": f"files/{f.name}", "size": f.stat().st_size,
-                        "mtime": int(f.stat().st_mtime)}
-                       for f in self.files_dir.iterdir()
-                       if f.is_file() and not (f.suffix == ".txt" and (self.files_dir / f.stem).exists())),
-                      key=lambda d: -d["mtime"])
+        with self.lock:
+            return sorted(({"side": self.side, "name": f.name, "path": f"files/{f.name}", "size": f.stat().st_size,
+                            "mtime": int(f.stat().st_mtime)}
+                           for f in self.files_dir.iterdir()
+                           if f.is_file() and not (f.suffix == ".txt" and (self.files_dir / f.stem).exists())),
+                          key=lambda d: -d["mtime"])
 
     def delete_file(self, name: str):
         """Permanent: documents are not in git. Removes original, extracted text and search entries."""
-        p = self._file(name)
-        if not p.is_file():
-            raise FileNotFoundError(f"files/{name}")
-        p.unlink()
-        (self.files_dir / (p.name + ".txt")).unlink(missing_ok=True)
-        self.unindex(f"files/{p.name}")
+        with self.lock:
+            p = self._file(name)
+            if not p.is_file():
+                raise FileNotFoundError(f"files/{name}")
+            p.unlink()
+            (self.files_dir / (p.name + ".txt")).unlink(missing_ok=True)
+            self.unindex(f"files/{p.name}")
 
     # ---------- git: sync, history, changes, undo ----------
     def _git(self, *a: str, env: dict | None = None) -> str:

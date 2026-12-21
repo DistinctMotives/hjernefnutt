@@ -133,3 +133,26 @@ def test_typing_while_opening_another_note_keeps_autosave(server):
         saved = page.evaluate("api('/api/note/mcp/resources/homelab/nas.md')")
         assert saved["content"].endswith("Late edit")
         page.context.close()
+
+
+def test_move_stops_when_save_conflicts(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        result = page.evaluate("""async () => {
+            const path = 'resources/homelab/nas.md';
+            await openNote('mcp', path);
+            await setMode('editor');
+            const request = window.api;
+            let moves = 0;
+            window.api = async (url, opt) => {
+                if (opt?.method === 'PUT') throw Object.assign(new Error('conflict'), {status: 409});
+                if (url === '/api/move') moves++;
+                return request(url, opt);
+            };
+            cmView.dispatch({changes: {from: 0, insert: 'Keep me'}});
+            const moved = await doMove({side: 'mcp', path, new_side: 'mcp', new_path: 'renamed.md'});
+            return [moved, moves, dirty, current.path === path, text().startsWith('Keep me')];
+        }""")
+        assert result == [False, 0, True, True, True]
+        page.context.close()

@@ -503,3 +503,36 @@ def test_list_notes_offset_and_layout_folder_resolution(tmp_path, monkeypatch):
     v.index_status = lambda: {"pending": 0, "embedder": "off"}
     res("search", {"query": "needle", "folder": "projects"})
     assert seen[0][0]["filter"] == 'path STARTS WITH "01-projects/"'
+
+
+def test_restore_preserves_concurrent_transcript_edit(tmp_path, monkeypatch):
+    private = _vault(tmp_path, "private")
+    chats = Chats(tmp_path / "saved")
+    path = "chats/example.md"
+    private.write(path, "# Chat\n**You**\nfirst", "o")
+    save = chats.save
+
+    def save_and_edit(*args):
+        save(*args)
+        private.append(path, "late edit", "o")
+
+    monkeypatch.setattr(chats, "save", save_and_edit)
+    cid = chats.restore(path, private)
+    assert chats.get(cid)["messages"][0]["content"] == "first"
+    assert "late edit" in private.read(path)
+
+
+def test_interrupted_approval_needs_fresh_review(tmp_path):
+    private, shared = _vault(tmp_path, "p"), _vault(tmp_path, "s")
+    pid = chat.propose(private, "log.md", "entry", "add entry", shared, kind="append")
+    claim = chat._proposal_file(private, pid).with_suffix(".approving")
+    chat._proposal_file(private, pid).rename(claim)
+    chat._apply(private, shared, pid, claim)  # crash before removing the claim
+    chat.recover_approvals(private)
+    chat.recover_approvals(private)
+    [recovered] = chat.list_proposals(private, shared)
+    assert recovered["id"] != pid and "Approval interrupted" in recovered["reason"]
+    with pytest.raises(FileNotFoundError):
+        chat.approve(private, shared, pid)
+    chat.reject(private, recovered["id"])
+    assert shared.read("log.md").count("entry") == 1

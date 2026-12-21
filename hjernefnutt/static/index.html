@@ -1442,7 +1442,7 @@ async function doMove(body) {
       !await ask({title: `Move ${body.path} to mcp?`, body: 'It leaves your private vault. All your AIs will be able to read it.', ok: 'Move to mcp', danger: true})) return false;
   const movingCurrent = current && !body.folder && current.side === body.side && current.path === body.path;
   const inFolder = current && body.folder && current.side === body.side && current.path.startsWith(body.path.replace(/\/?$/, '/'));
-  if ((movingCurrent || inFolder) && dirty) await save();
+  if ((movingCurrent || inFolder) && !await leaveOk()) return false;
   try {
     const r = await api('/api/move', json('POST', body));
     pins = pins.map(k => { const [s, p] = unpinKey(k); if (s !== body.side) return k;  // pins follow renames and moves
@@ -1489,6 +1489,7 @@ function openMove(side, path, kind = 'path') {
 $('#mvbtn').onclick = () => current && openMove(current.side, current.path);
 async function deleteNote(side, path) {
   if (!await ask({title: `Delete ${split(path)[1]}?`, body: `${side}/${path}\nIt stays recoverable from the vault's git history.`, ok: 'Delete', danger: true})) return;
+  if (current?.side === side && current.path === path && !await leaveOk()) return;
   try { await api(`/api/note/${side}/${enc(path)}`, {method: 'DELETE'}); } catch (err) { return toast(err.message, 'bad'); }
   if (current?.side === side && current.path === path) { dirty = false; current = null; await loadTree(); return goStart(); }
   loadTree();
@@ -1507,6 +1508,7 @@ function archiveFolder(side, folder) {
 async function deleteFolder(side, folder) {
   const n = paths[side].filter(p => p.startsWith(folder + '/')).length;
   if (!await ask({title: `Delete folder ${folder.split('/').pop()}?`, body: `${side}/${folder}/ and the ${n} note${n === 1 ? '' : 's'} in it.\nThey stay recoverable from the vault's git history. Archive keeps them searchable instead.`, ok: `Delete ${n} note${n === 1 ? '' : 's'}`, danger: true})) return;
+  if (current?.side === side && current.path.startsWith(folder + '/') && !await leaveOk()) return;
   try { await api(`/api/folder/${side}/${enc(folder)}`, {method: 'DELETE'}); } catch (err) { return toast(err.message, 'bad'); }
   toast(`Deleted ${n} note${n === 1 ? '' : 's'}.`);
   if (current?.side === side && current.path.startsWith(folder + '/')) { dirty = false; current = null; await loadTree(); return goStart(); }

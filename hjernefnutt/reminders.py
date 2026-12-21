@@ -12,6 +12,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
+from .vault import _day, _frontmatter
+
 log = logging.getLogger("hjernefnutt.reminders")
 MAX_LINES = 12  # one message, however many dates agents write
 WINDOW = 4  # hours after REMIND_HOUR it may still go out (a late start); after that the day is skipped, never sent at night
@@ -71,7 +73,11 @@ def push(v, x: dict, author: str, days: int = 7, today: date | None = None) -> s
     today = today or datetime.now().date()
     new = (max(today, date.fromisoformat(x["date"])) + timedelta(days=days)).isoformat()
     if x["kind"] in ("due", "review"):
-        v.update_properties(x["path"], {x["kind"]: new}, [], author)
+        with v.lock:
+            fm = _frontmatter(v.read(x["path"]))[0]
+            if _day(fm.get(x["kind"])) != x["date"]:
+                raise ValueError("that date changed in the note")
+            v.update_properties(x["path"], {x["kind"]: new}, [], author)
         return new
     text = v.read(x["path"])
     lines = text.split("\n")

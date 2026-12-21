@@ -718,3 +718,101 @@ def test_reindex_requires_all_chunks_to_match(tmp_path):
         v.index = SimpleNamespace(get_documents=lambda q: SimpleNamespace(results=rows))
         v.reindex()
     assert calls == [(["n.md"], [a, b])] * 4 + [([], [])]
+
+
+def test_delete_preserves_unsynced_versions_and_refuses_failed_backup(tmp_path, monkeypatch):
+    v = mk(tmp_path / "v")
+    v.write("new.md", "first", "owner")
+    v.delete("new.md", "owner")
+    assert git(v.root, "show", "HEAD:new.md") == "first"
+    v.write("d/n.md", "before", "owner")
+    v.commit_now()
+    v.write("d/n.md", "latest", "owner")
+    v.delete_folder("d", "owner")
+    assert git(v.root, "show", "HEAD:d/n.md") == "latest"
+    v.write("keep.md", "keep", "owner")
+    def fail():
+        raise OSError("disk full")
+    monkeypatch.setattr(v, "_commit_all", fail)
+    with pytest.raises(PathError):
+        v.delete("keep.md", "owner")
+    assert v.read("keep.md") == "keep"
+
+
+def test_merge_preflights_links_and_merged_text(tmp_path, monkeypatch):
+    v = mk(tmp_path / "v")
+    for name, body in [("a", "body"), ("long-destination", "dest"), ("ref", "x" * 92 + "[[a]]")]:
+        v.write(name + ".md", body, "o")
+    monkeypatch.setattr("hjernefnutt.vault.MAX_NOTE", 100)
+    with pytest.raises(PathError):
+        v.merge("a.md", "long-destination.md", "o")
+    assert v.read("a.md") == "body" and v.read("long-destination.md") == "dest"
+    v.write("ref.md", "[[a]]", "o")
+    v.write("a.md", "see [[a]]", "o")
+    v.merge("a.md", "long-destination.md", "o")
+    assert "see [[long-destination]]" in v.read("long-destination.md")
+
+
+@pytest.mark.parametrize("kind", ["due", "review"])
+def test_stale_date_push_is_rejected(tmp_path, kind):
+    from hjernefnutt import reminders
+    v = mk(tmp_path / "v")
+    v.write("n.md", f"---\n{kind}: 2027-04-01\n---\n", "o")
+    with pytest.raises(ValueError, match="date changed"):
+        reminders.push(v, dict(path="n.md", date="2026-12-21", kind=kind), "o")
+    assert "2027-04-01" in v.read("n.md")
+
+
+def test_upload_pair_rollback(tmp_path, monkeypatch):
+    v = mk(tmp_path / "v")
+    monkeypatch.setattr("hjernefnutt.convert.to_markdown", lambda data, ext: (data.decode(), ""))
+    v.add_file("report.txt", b"old")
+    replace = Path.replace
+    def fail_sidecar(self, target):
+        if target.name == "report.txt.txt":
+            raise OSError("disk full")
+        return replace(self, target)
+    monkeypatch.setattr(Path, "replace", fail_sidecar)
+    with pytest.raises(OSError):
+        v.add_file("report.txt", b"new")
+    assert (v.files_dir / "report.txt").read_bytes() == b"old"
+    assert v.read("files/report.txt") == "old"
+
+
+def test_retry_reindex_after_interruption(tmp_path, monkeypatch):
+    v = mk(tmp_path / "v")
+    failure = SimpleNamespace(uid=7, status="failed", error={})
+    monkeypatch.setattr(v.meili, "get_tasks", lambda q: SimpleNamespace(results=[failure]))
+    calls = []
+    def reindex():
+        calls.append(True)
+        if len(calls) == 1:
+            raise OSError("unreachable")
+    monkeypatch.setattr(v, "reindex", reindex)
+    with pytest.raises(OSError):
+        v.retry_failed()
+    assert v.stale and v.failed_seen < 7
+    v.retry_failed()
+    assert len(calls) == 2 and v.failed_seen == 7 and not v.stale
+
+
+def test_concurrent_uploads_keep_document_and_text_together(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    v = mk(tmp_path / "v")
+    ready = Barrier(2, timeout=5)
+    indexed = []
+
+    def convert(data, ext):
+        ready.wait()
+        return data.decode(), ""
+
+    def index(path, text, source):
+        indexed.append((text, (v.files_dir / "report.txt").read_text(), v.read(path)))
+
+    monkeypatch.setattr("hjernefnutt.convert.to_markdown", convert)
+    v.index_text = index
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda data: v.add_file("report.txt", data), [b"one", b"two"]))
+    assert sorted(indexed) == [("one",) * 3, ("two",) * 3]
+    assert v.read("files/report.txt") == indexed[-1][0]

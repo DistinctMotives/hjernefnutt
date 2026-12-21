@@ -116,9 +116,22 @@ def _load(private: Vault, pid: str, path=None) -> tuple[dict, str]:
     return fm, body
 
 
+def recover_approvals(private: Vault):
+    """Startup only. The shared write may already have happened, so never replay it.
+    A fresh id also invalidates buttons in tabs opened before the restart.
+    """
+    with private.lock:
+        for claim in (private.root / "outbox").glob("*.approving"):
+            if private.inside(claim) and claim.is_file() and not claim.is_symlink():
+                claim.rename(claim.with_name(f"check-{uuid.uuid4().hex}.md"))
+
+
 def get_proposal(private: Vault, shared: Vault, pid: str) -> dict:
     """One pending proposal with its diff against the mcp note. FileNotFoundError once approved or rejected."""
     fm, body = _load(private, pid)
+    if pid.startswith("check-"):
+        fm["reason"] = ("Approval interrupted. Check the target note first. If already applied, "
+                        "reject this proposal to avoid writing it twice. " + str(fm.get("reason", "")))
     current = _current(shared, fm["target"])
     if fm.get("kind") == "append":
         body = current + ("" if not current or current.endswith("\n") else "\n") + body

@@ -123,6 +123,7 @@ async def lifespan(_):
         await asyncio.to_thread(v.setup)
         git_loops.append(asyncio.create_task(v.git_loop(GIT_INTERVAL, PUSH_INTERVAL), name=f"{v.name} git"))
         tasks += [asyncio.create_task(index_then_watch(v), name=f"{v.name} index"), git_loops[-1]]
+    chat.recover_approvals(private)
     if meili_child:
         tasks.append(asyncio.create_task(meili_child.watch(recheck_index), name="meili"))
     tasks.append(asyncio.create_task(digest.loop(shared, lambda: digest_mode() == "auto"), name="digest"))  # last week's digest, checked hourly
@@ -836,7 +837,8 @@ def move(body: MoveIn):
             if copy.is_file():
                 if copy.read_bytes() != content.encode():
                     raise HTTPException(409, "both notes changed during the move; check the destination before retrying")
-                dst.delete(body.new_path, OWNER)
+                # This tentative copy should never be checkpointed into destination history.
+                dst._unlink_note(dst.rel(copy), OWNER)
         raise HTTPException(409, "the note changed while it was being moved; try again")
     return {"links_updated_in": []}
 
