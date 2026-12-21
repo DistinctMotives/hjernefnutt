@@ -2,6 +2,19 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.82 (2026-12-21)
+
+Eight fixes for notes, reminders, chats and search. No manual reindex is needed.
+
+- Deleting a note or folder saves the latest versions in Git first. If Git cannot preserve them, deletion stops.
+- Merges check the combined note and backlink edits against the size limit before changing any notes.
+- Moving, renaming or deleting an open note stops if the editor cannot save it.
+- Postponing a reminder from an outdated tab preserves a newer due or review date.
+- Reopening a chat keeps the transcript if someone edited it during the restore.
+- Interrupted approvals return to Proposals after restart. Check the target before approving again because the change may already be there.
+- Simultaneous document uploads keep the download, extracted text and search update together.
+- Search retries an interrupted index repair on the next sync.
+
 ## 0.0.81 (2026-12-19)
 
 A black theme, now the default in dark mode. No manual reindex is needed.
