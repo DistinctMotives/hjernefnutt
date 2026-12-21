@@ -2,6 +2,12 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.83 (2026-12-21)
+
+New notes open in Editor with the cursor after the heading or template, ready to type. Existing notes still open in your preferred view, including when you reopen today's journal.
+
+No manual reindex is needed.
+
 ## 0.0.82 (2026-12-21)
 
 Eight fixes for notes, reminders, chats and search. No manual reindex is needed.
