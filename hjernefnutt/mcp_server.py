@@ -157,19 +157,20 @@ def _who(ctx: Context, require_key: bool = False) -> tuple[str, bool]:
     return _key_name(ctx), review
 
 
-# Credentials an agent shouldn't push to the vault's git remote. Tuned to real token shapes (length, charset, a digit)
+# Credentials an agent shouldn't push to the vault's git remote. Tuned to token shapes (length and charset)
 # so prose ("the sk- prefix") and placeholders ("token=<redacted>", "password: see .env") pass.
 SECRETS = [(name, re.compile(rx)) for name, rx in [
     ("private key", r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"),
     ("GitHub token", r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})"),
-    ("sk- API key", r"\bsk-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,}"),
+    ("sk- API key", r"\bsk-[A-Za-z0-9_-]{20,}"),
     ("Hugging Face token", r"\bhf_[A-Za-z0-9]{30,}"),
     ("AWS access key id", r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
     ("Slack token", r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
     ("Bearer token", r"(?i)\bBearer\s+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{20,}"),
-    # a value of 8+ characters with a letter and a digit, not a path, variable or <placeholder>
-    ("password or secret", r"(?i)(?:password|passwd|pwd|secret(?:[_-]?key)?|token|api[_-]?key)\b\s*[:=]\s*[\"']?"
-                           r"(?=[^\s\"'`]*[A-Za-z])(?=[^\s\"'`]*\d)[A-Za-z0-9][^\s\"'`<>]{7,}"),
+    # Passwords of 7+ characters, other secrets of 8+, with a letter and a digit.
+    ("password or secret", r"(?i)(?:(?P<password>password|passwd|pwd)|secret(?:[_-]?key)?|token|api[_-]?key)"
+                           r"\b[\"']?\s*[:=]\s*[\"']?(?=[^\s\"'`]*[A-Za-z])(?=[^\s\"'`]*\d)"
+                           r"[A-Za-z0-9](?(password)[^\s\"'`<>]{6,}|[^\s\"'`<>]{7,})"),
 ]]
 
 
@@ -676,6 +677,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
                 return proposed(path, text, a, kind="append")
             return f"posted to {path} (revision {mutate(shared.post, path, text, a)})"
         guard(path)
+        if heading:  # a missing section creates a heading from this argument
+            no_secrets(heading, what="the heading")
         placed = heading or position != "end"  # a plain append stays a plain append (and an "append" proposal)
         if review:
             if placed:
