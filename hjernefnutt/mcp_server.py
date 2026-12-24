@@ -485,9 +485,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         for folder in (WEEKLY, TEMPLATES, *EXCLUDE) + (() if dest else (ARCHIVE,)):
             if path.startswith(folder):
                 raise PermissionError(f"{path} is in {folder}, which agents can't change. Ask the owner if it should.")
-        p = shared.safe_path(path)
-        if not dest and p.exists() and _frontmatter(p.read_text(errors="replace"))[0].get("generated") is True:
-            raise PermissionError(f"{path} is generated (generated: true) and rewritten automatically; don't edit it.")
+        if not dest:
+            shared.check_generated(path)
 
     def no_secrets(new: str, old: str = "", what: str = "your text"):
         """Refuse a write whose added lines look like a credential: git_sync pushes them with no secret scanning.
@@ -619,22 +618,24 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
           if someone changed it meanwhile you get a conflict and must re-read and merge.
         To change part of a note use edit_note; for log lines append_note; for frontmatter update_properties."""
         path = shared.canon(path)
-        guard(path)
-        p = shared.safe_path(path)
-        if p.exists() and base_revision is None:
-            raise ValueError(f"{path} already exists. Call read_note('{path}') first, merge your change into its "
-                             "content, and pass its revision as base_revision (or use edit_note for a small change).")
         a, review = who(ctx, path)
-        no_secrets(content, current(path)[0], "the note")
-        not_generated(content, current(path)[0])
         base = "" if base_revision is None else base_revision
-        if review:  # the same conflict check as a write, now; approving checks it again
-            if (now := current(path)[1]) != base:
+        # Hold the reentrant writer lock from the first content check through agent_write.
+        # Queue proposals after unlocking: that callback writes to the private vault.
+        with shared.lock:
+            guard(path)
+            old, now = current(path)
+            if now and base_revision is None:
+                raise ValueError(f"{path} already exists. Call read_note('{path}') first, merge your change into its "
+                                 "content, and pass its revision as base_revision (or use edit_note for a small change).")
+            no_secrets(content, old, "the note")
+            not_generated(content, old)
+            if not review:
+                mutate(shared.write, path, content, a, base)
+                return saved(f"saved {path} (revision {shared.revision(content)})", path)
+            if now != base:
                 raise ConflictError(path, now)
-            return proposed(path, content, a, base=base)
-        # "" = create-only, checked under the vault lock: two agents creating the same note can't overwrite each other
-        mutate(shared.write, path, content, a, base)
-        return saved(f"saved {path} (revision {shared.revision(content)})", path)
+        return proposed(path, content, a, base=base)
 
     @tool(annotations=wo)
     def edit_note(path: str, old: str, new: str, ctx: Context, base_revision: str | None = None) -> str:
@@ -642,19 +643,20 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         with enough context to be unique) with `new`. Cheaper and safer than rewriting the whole note.
         base_revision is optional: without it the edit applies as long as `old` is still there once."""
         path = shared.canon(path)
-        guard(path)
         a, review = who(ctx, path)
         no_secrets(new, old, "new")
-        if "generated" in new:
-            text = current(path)[0]
-            not_generated(edited(text, old, new), text)
-        if review:
-            text, now = current(path)
-            if base_revision is not None and now != base_revision:
-                raise ConflictError(path, now)
-            return proposed(path, edited(text, old, new), a, base=now)
-        rev = mutate(shared.edit, path, old, new, a, base_revision)
-        return saved(f"edited {path} (revision {rev})", path)
+        with shared.lock:
+            guard(path)
+            if review or "generated" in new:
+                text, now = current(path)
+                if base_revision is not None and now != base_revision:
+                    raise ConflictError(path, now)
+                content = edited(text, old, new)
+                not_generated(content, text)
+            if not review:
+                rev = mutate(shared.edit, path, old, new, a, base_revision)
+                return saved(f"edited {path} (revision {rev})", path)
+        return proposed(path, content, a, base=now)
 
     @tool(annotations=add, description="\n".join([
         "Append text to a note, creating it if missing. Use for log lines" + (", daily journal lines" if JOURNAL else "")
@@ -670,23 +672,26 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         path = shared.canon(path)
         a, review = who(ctx, path)
         no_secrets(text)
-        if not current(path)[1]:  # a new note: its frontmatter comes from this text
-            not_generated(text)
-        if path.startswith(CHANNELS):
-            if review:
-                return proposed(path, text, a, kind="append")
-            return f"posted to {path} (revision {mutate(shared.post, path, text, a)})"
-        guard(path)
-        if heading:  # a missing section creates a heading from this argument
+        channel = path.startswith(CHANNELS)
+        if heading and not channel:  # a missing section creates a heading from this argument
             no_secrets(heading, what="the heading")
-        placed = heading or position != "end"  # a plain append stays a plain append (and an "append" proposal)
-        if review:
-            if placed:
-                old, now = current(path)
-                return proposed(path, appended_under(old, heading, text, position), a, base=now)
-            return proposed(path, text, a, kind="append")
-        rev = mutate(shared.append_under, path, heading, text, a, position) if placed else mutate(shared.append, path, text, a)
-        return saved(f"appended to {path} (revision {rev})", path)
+        placed = not channel and (heading or position != "end")
+        with shared.lock:
+            if channel:
+                shared.check_generated(path)
+            else:
+                guard(path)
+            old, now = current(path)
+            if not old:  # a new or empty note: its frontmatter comes from this text
+                not_generated(text)
+            if not review:
+                if channel:
+                    return f"posted to {path} (revision {mutate(shared.post, path, text, a)})"
+                rev = mutate(shared.append_under, path, heading, text, a, position) if placed else mutate(shared.append, path, text, a)
+                return saved(f"appended to {path} (revision {rev})", path)
+        if placed:
+            return proposed(path, appended_under(old, heading, text, position), a, base=now)
+        return proposed(path, text, a, kind="append")
 
     @tool(annotations=add)
     def update_properties(path: str, ctx: Context, set: dict | None = None, unset: list[str] | None = None,
@@ -694,27 +699,27 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         """Set or remove frontmatter keys (e.g. tags, status) without touching the body. Other keys keep their
         formatting and comments."""
         path = shared.canon(path)
-        guard(path)
         a, review = who(ctx, path)
-        old = current(path)[0]
-        no_secrets(with_properties(old, set, unset), old, "the note")
-        not_generated(with_properties(old, set, unset), old)
-        if review:
-            text = shared.read(path)
-            now = shared.revision(text)
+        with shared.lock:
+            guard(path)
+            old, now = current(path)
+            if not now:
+                raise shared.missing(path)
+            changed = with_properties(old, set, unset)
+            no_secrets(changed, old, "the note")
+            not_generated(changed, old)
+            if not review:
+                mutate(shared.update_properties, path, set or {}, unset or [], a, base_revision)
+                return f"updated properties of {path}"
             if base_revision is not None and now != base_revision:
                 raise ConflictError(path, now)
-            return proposed(path, with_properties(text, set, unset), a, base=now)
-        mutate(shared.update_properties, path, set or {}, unset or [], a, base_revision)
-        return f"updated properties of {path}"
+        return proposed(path, changed, a, base=now)
 
     @tool(annotations=wo)
     def move_note(path: str, new_path: str, ctx: Context) -> dict:
         """Rename or move a note (e.g. file an inbox note into its folder, or retire it to the archive folder).
         [[links]] to it in other notes are updated. Fails if new_path exists. Use this instead of deleting."""
         path, new_path = shared.canon(path), shared.canon(new_path)
-        guard(path)
-        guard(new_path, dest=True)
         a, review = who(ctx, path, new_path)
         if review:
             raise PermissionError(f"moving the agent guide ({GUIDE}) needs the owner. Ask them to move it." if GUIDE in (path, new_path)
@@ -722,7 +727,10 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         def protected(r: str, text: str) -> bool:  # a link update must not become a way to write into these
             return (r.startswith((CHANNELS, ARCHIVE, WEEKLY, TEMPLATES, *EXCLUDE)) or (r == GUIDE and bool(guide_review()))
                     or _frontmatter(text)[0].get("generated") is True)
-        changed = mutate(shared.move, path, new_path, a, skip=protected)
+        with shared.lock:
+            guard(path)
+            guard(new_path, dest=True)
+            changed = mutate(shared.move, path, new_path, a, skip=protected)
         return {"moved": f"{path} → {new_path}", "links_updated_in": changed}
 
     @tool(annotations=ro)

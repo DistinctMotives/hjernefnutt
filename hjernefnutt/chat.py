@@ -177,13 +177,15 @@ def _apply(private: Vault, shared: Vault, pid: str, claim):
     by = fm.get("by") if isinstance(fm.get("by"), str) else "hjernefnutt-chat"  # older proposals: the chat's
     author, kind = f"{by} (approved by owner)", fm.get("kind")
     target = _target(shared, fm["target"], kind)
-    if kind == "append" and target.startswith(CHANNELS):
-        shared.post(target, body, by)
-    elif kind == "append":
-        shared.append(target, body, author)
-    else:
-        base = fm.get("base")  # proposals from before "base" was recorded: None, no conflict check
-        shared.write(target, body, author, base if isinstance(base, str) else None)
+    with shared.lock:
+        shared.check_generated(target)  # ordinary appends have no base revision
+        if kind == "append" and target.startswith(CHANNELS):
+            shared.post(target, body, by)
+        elif kind == "append":
+            shared.append(target, body, author)
+        else:
+            base = fm.get("base")  # proposals from before "base" was recorded: None, no conflict check
+            shared.write(target, body, author, base if isinstance(base, str) else None)
 
 
 def reject(private: Vault, pid: str):
