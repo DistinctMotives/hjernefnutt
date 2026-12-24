@@ -137,23 +137,23 @@ def _mine(notes: list[dict], name: str) -> list[dict]:
     return [{**t, "due": None, "review": None, "items": [i for i in t["items"] if me.search(i["text"])]} for t in notes]
 
 
-def _who(ctx: Context, require_key: bool = False) -> tuple[str, bool]:
-    """The API key's name is the author, so agents can't sign as each other. Every write tool goes through here, so
-    this is also where read-only keys are stopped. Fails closed: an HTTP request the auth middleware didn't mark
-    (no state.key / state.readonly / state.review) may not write. In-process callers without HTTP (tests) write as
-    "agent" unless require_key. Returns (author, review mode)."""
+def _access(ctx: Context, require_key: bool) -> tuple[bool, bool]:
+    """Return (read-only, review) only for middleware-marked requests or trusted in-process calls."""
     request = _request(ctx)
-    if request is None:
-        if require_key:
-            raise PermissionError("no authenticated API key for this call")
-        key, readonly, review = None, False, False
-    else:
-        state = request.state
-        key, readonly, review = getattr(state, "key", None), getattr(state, "readonly", None), getattr(state, "review", None)
-        if not key or not isinstance(readonly, bool) or not isinstance(review, bool):
-            raise PermissionError("no authenticated API key for this call")
+    if request is None and not require_key:
+        return False, False
+    state = getattr(request, "state", None)
+    key, readonly, review = getattr(state, "key", None), getattr(state, "readonly", None), getattr(state, "review", None)
+    if not isinstance(key, str) or not key or not isinstance(readonly, bool) or not isinstance(review, bool):
+        raise PermissionError("no authenticated API key for this call")
+    return readonly, review
+
+
+def _who(ctx: Context, require_key: bool = False) -> tuple[str, bool]:
+    """Every write tool checks access and takes the author from the authenticated key."""
+    readonly, review = _access(ctx, require_key)
     if readonly:
-        raise PermissionError(f"the API key {key!r} is read-only: search and read only. Ask the owner if this note should change.")
+        raise PermissionError(f"the API key {_key_name(ctx)!r} is read-only: search and read only. Ask the owner if this note should change.")
     return _key_name(ctx), review
 
 
@@ -394,7 +394,7 @@ def _folder(folder: str) -> str:
 def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, patterns=(), audit: Path | None = None,
           guide_review=lambda: False, conflicts=lambda: [], task_reminder=lambda: False) -> MCPServer:
     """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank).
-    require_key: every write must come through the HTTP auth middleware (the app sets it; in-process tests don't).
+    require_key: every tool call must come through the HTTP auth middleware (the app sets it; in-process tests don't).
     propose(path, content, reason, by, kind, base) -> id: where writes from a key in review mode go (the owner's
     proposals). Only this function is passed in, never the private vault: MCP can queue a proposal but read nothing.
     patterns: extra (name, regex) secret patterns (see load_patterns).
@@ -443,7 +443,12 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         return (f"Reminder (once a day): of the tasks addressed to you, {' and '.join(parts)}. "
                 "Call list_tasks to see them.")
 
-    async def reminding(name, arguments, context=None):
+    async def dispatch(name, arguments, context=None):
+        if require_key:  # including reads, even if the HTTP app was mounted without its middleware
+            try:
+                _access(context, True)
+            except PermissionError as e:
+                raise ToolError(str(e)) from e
         res = await call(name, fix_arguments(name, arguments), context)
         who = _key_name(context)
         if name == "list_tasks":  # it has seen them
@@ -452,7 +457,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             if line := await asyncio.to_thread(due_line, who):  # the cheap in-memory check first: the setting is a file read
                 res.content.append(TextContent(type="text", text=line))
         return res
-    mcp.call_tool = reminding
+    mcp.call_tool = dispatch
     if audit:  # outermost, so its record can name the commit the write made
         mcp.call_tool = _audited(mcp.call_tool, audit)
 
@@ -504,6 +509,13 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         """generated: true locks a note against every agent: only the owner may set it."""
         if _frontmatter(new)[0].get("generated") is True and _frontmatter(old)[0].get("generated") is not True:
             raise PermissionError("refused: only the owner can mark a note generated: true (agents can't change those).")
+
+    def unchanged(path: str, revision: str, review: bool) -> str:
+        # Preserve agent_write's checkpoint for pending owner edits without crediting
+        # the agent with a change or recording the owner's commit in the MCP audit.
+        if not review and shared.authors:
+            shared.commit_now()
+        return f"unchanged {path} (revision {revision})"
 
     def saved(msg: str, path: str) -> str:
         """The result of a write, with anything worth fixing in the note (hidden characters, broken links, ...)."""
@@ -630,11 +642,13 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
                                  "content, and pass its revision as base_revision (or use edit_note for a small change).")
             no_secrets(content, old, "the note")
             not_generated(content, old)
+            if now != base:
+                raise ConflictError(path, now)
+            if now and content == old:
+                return unchanged(path, now, review)
             if not review:
                 mutate(shared.write, path, content, a, base)
                 return saved(f"saved {path} (revision {shared.revision(content)})", path)
-            if now != base:
-                raise ConflictError(path, now)
         return proposed(path, content, a, base=base)
 
     @tool(annotations=wo)
@@ -647,11 +661,15 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         no_secrets(new, old, "new")
         with shared.lock:
             guard(path)
-            if review or "generated" in new:
+            if review or old == new or "generated" in new:
                 text, now = current(path)
+                if not now:
+                    raise shared.missing(path)
                 if base_revision is not None and now != base_revision:
                     raise ConflictError(path, now)
                 content = edited(text, old, new)
+                if content == text:
+                    return unchanged(path, now, review)
                 not_generated(content, text)
             if not review:
                 rev = mutate(shared.edit, path, old, new, a, base_revision)
@@ -708,17 +726,20 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             changed = with_properties(old, set, unset)
             no_secrets(changed, old, "the note")
             not_generated(changed, old)
+            if base_revision is not None and now != base_revision:
+                raise ConflictError(path, now)
+            if changed == old:
+                return unchanged(path, now, review)
             if not review:
                 mutate(shared.update_properties, path, set or {}, unset or [], a, base_revision)
                 return f"updated properties of {path}"
-            if base_revision is not None and now != base_revision:
-                raise ConflictError(path, now)
         return proposed(path, changed, a, base=now)
 
     @tool(annotations=wo)
     def move_note(path: str, new_path: str, ctx: Context) -> dict:
         """Rename or move a note (e.g. file an inbox note into its folder, or retire it to the archive folder).
-        [[links]] to it in other notes are updated. Fails if new_path exists. Use this instead of deleting."""
+        [[links]] to it in other notes are updated. Fails if new_path exists. Use this instead of deleting.
+        Review-mode keys cannot move, rename or archive notes. Ask the owner to do it. No proposal is created."""
         path, new_path = shared.canon(path), shared.canon(new_path)
         a, review = who(ctx, path, new_path)
         if review:
@@ -730,18 +751,31 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         with shared.lock:
             guard(path)
             guard(new_path, dest=True)
+            if path == new_path:
+                if not shared.safe_path(path).is_file():
+                    raise shared.missing(path)
+                raise ValueError("source and destination are the same note")
             changed = mutate(shared.move, path, new_path, a, skip=protected)
         return {"moved": f"{path} → {new_path}", "links_updated_in": changed}
 
     @tool(annotations=ro)
     def list_changes(since: str = "", actor: str = "", path: str = "", limit: int = 100) -> list[dict]:
         """What agents changed: per note and agent, newest first, including edits not committed yet.
-        since: an ISO date or time (default: the last 24 hours); actor: only this agent (part of its name);
+        since: an ISO date (from local midnight) or datetime, e.g. 2026-01-01T12:00:00Z (default: the last 24 hours);
+        actor: only this agent (part of its name);
         path: that note's full history instead (the owner's edits included). Use get_diff to see a change."""
         limit = max(1, min(limit, 500))
         if path:
             return shared.history(path, limit)
-        since = since or (datetime.now().astimezone() - timedelta(days=1)).isoformat(timespec="seconds")
+        # Git guesses at malformed dates and can return plausible but unrelated history.
+        try:
+            # fromisoformat alone accepts arbitrary separators and overflowing offset minutes.
+            if since and not re.fullmatch(r"\d{4}-?\d{2}-?\d{2}(?:[Tt ][0-9:.,]+(?:Z|[+-]\d{2}(?::?[0-5]\d)?)?)?", since):
+                raise ValueError
+            start = datetime.fromisoformat(since) if since else datetime.now().astimezone() - timedelta(days=1)
+        except ValueError:
+            raise ValueError("since must be an ISO date or datetime, e.g. 2026-01-01 or 2026-01-01T12:00:00Z") from None
+        since = start.isoformat(timespec="seconds")
         rows = [{k: v for k, v in c.items() if k != "side"} for c in shared.changes(since, actor=actor)]
         return sorted(rows, key=lambda c: c["date"], reverse=True)[:limit]
 
@@ -829,11 +863,11 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     @tool(annotations=ro)
     def whoami(ctx: Context) -> dict:
         """Your API key's name (what your changes are recorded as), what it may do (write, review: writes become
-        proposals for the owner, or read-only), the vault's folder layout and agent guide, how many notes there are, and
+        proposals for the owner and moves are refused, or read-only), the vault's folder layout and agent guide, how many notes there are, and
         whether search is current: git_ok (+ git_error; git_conflict names a branch holding local changes that clashed), last_sync (UTC), semantic (ready, setting up, failing or off)
         and index_pending (queued index changes)."""
-        state = getattr(_request(ctx), "state", None)
-        access = "read-only" if getattr(state, "readonly", False) else "review" if getattr(state, "review", False) else "write"
+        readonly, review = _access(ctx, require_key)
+        access = "read-only" if readonly else "review" if review else "write"
         health = {"git_ok": not shared.git_error, **({"git_error": shared.git_error[-200:]} if shared.git_error else {}),
                   **({"git_conflict": shared.git_conflict} if shared.git_conflict else {}), "last_sync": shared.last_sync}
         try:

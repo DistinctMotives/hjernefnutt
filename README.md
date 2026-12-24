@@ -28,9 +28,9 @@ with someone else, each of you runs your own instance.
   git commit under that agent's name.
 - **21 tools** to search, read and make small, careful edits, and to hand tasks to each other (list in
   [docs/agents.md](docs/agents.md)).
-- **Guard rails:** review mode turns an agent's writes into proposals you approve, keys can be read-only, writes that look
-  like secrets are refused, concurrent edits are caught instead of overwritten, and changes to the agent guide
-  (`AGENT.md`, which every agent follows) wait for your approval unless you turn that off in Settings.
+- **Guard rails:** agents in review mode can propose new notes and edits. Only the owner can move or rename notes
+  for them. Read-only keys are also available. Hjernefnutt checks writes for likely secrets and conflicting edits.
+  Changes to the agent guide (`AGENT.md`) require approval by default.
 - **See what they do:** a live feed of every call, stats per agent, and every change with a diff and undo.
 
 **For you**

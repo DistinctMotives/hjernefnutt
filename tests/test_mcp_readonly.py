@@ -1,7 +1,9 @@
 """#31: hide write tools and write-only rules from read-only keys; add ToolAnnotations everywhere."""
 import asyncio
 import json
+from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
@@ -81,12 +83,29 @@ def test_readonly_key_hides_write_tools_and_rules_over_mcp(tmp_path):
 
     with TestClient(app) as client:
         ro_inst, ro_tools, ro_hdrs = session(client, ro)
-        rw_inst, rw_tools, _ = session(client, rw)
+        rw_inst, rw_tools, rw_hdrs = session(client, rw)
+        for headers, expected in [(ro_hdrs, "read-only"), (rw_hdrs, "write")]:
+            identity = _sse_json(client.post("/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                "params": {"name": "whoami", "arguments": {}},
+            }))["result"]
+            assert json.loads(identity["content"][0]["text"])["access"] == expected
         blocked = _sse_json(client.post("/mcp", headers=ro_hdrs, json={
             "jsonrpc": "2.0", "id": 3, "method": "tools/call",
             "params": {"name": "write_note", "arguments": {"path": "x.md", "content": "hi"}},
         }))
         assert blocked["result"]["isError"] is True and "read-only" in blocked["result"]["content"][0]["text"]
+
+    # A standalone transport has no application middleware marking the request.
+    _, bare_app, _, _ = _mcp_app(tmp_path / "standalone")
+    bare_app.user_middleware.clear()
+    with TestClient(bare_app) as client:
+        _, _, headers = session(client, "")
+        blocked = _sse_json(client.post("/mcp", headers=headers, json={
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": {"name": "list_notes", "arguments": {}},
+        }))
+        assert blocked["result"]["isError"] and "no authenticated API key" in blocked["result"]["content"][0]["text"]
 
     ro_names = {t["name"] for t in ro_tools}
     rw_names = {t["name"] for t in rw_tools}
@@ -100,3 +119,27 @@ def test_readonly_key_hides_write_tools_and_rules_over_mcp(tmp_path):
     assert by_name["append_note"]["destructiveHint"] is False
     assert by_name["update_properties"]["destructiveHint"] is False
     assert by_name["search"]["readOnlyHint"] is True
+
+
+def test_required_key_guards_reads_and_identity(tmp_path):
+    v = Vault("s", tmp_path / "v", Client("http://unused"), tmp_path / "f")
+    v.index_status = lambda: {"embedder": "off", "pending": 0}
+    (v.root / "n.md").write_text("body")
+    m = mcp_server.build(v, require_key=True)
+
+    def ctx(**flags):
+        return SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(state=SimpleNamespace(**flags))))
+
+    for context in (None, ctx(), ctx(key="reader", readonly=True), ctx(key="reader", readonly="no", review=False)):
+        for name, args in (("read_note", {"path": "n.md"}), ("whoami", {})):
+            with pytest.raises(mcp_server.ToolError, match="no authenticated API key"):
+                asyncio.run(m.call_tool(name, args, context))
+
+    for readonly, review, expected in [(True, False, "read-only"), (False, True, "review"), (False, False, "write")]:
+        context = ctx(key="reader", readonly=readonly, review=review)
+        info = json.loads(asyncio.run(m.call_tool("whoami", {}, context)).content[0].text)
+        assert info["access"] == expected and info["name"] == "reader"
+        assert "body" in asyncio.run(m.call_tool("read_note", {"path": "n.md"}, context)).content[0].text
+
+    trusted = json.loads(asyncio.run(mcp_server.build(v).call_tool("whoami", {})).content[0].text)
+    assert trusted["name"] == "agent" and trusted["access"] == "write"

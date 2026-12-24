@@ -413,10 +413,14 @@ def test_combine_scan_keeps_only_conflicts_quoted_from_the_notes(app, client, mo
         ("mcp", "hosts/db.md", "runs on host beta now", "hosts/web.md", "the web server runs on host alpha"),
         ("private", "own/x.md", "Backups run at 02:00", "own/y.md", "Backups run at 04:00")]
     # agents see the shared one only: a private conflict never reaches MCP
-    r = json.loads(asyncio.run(app.mcp.call_tool("brain_health", {})).content[0].text)["conflicts"]
+    from types import SimpleNamespace
+    state = SimpleNamespace(key="reader", readonly=True, review=False)
+    ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(state=state)))
+    response = asyncio.run(app.mcp.call_tool("brain_health", {}, ctx)).content[0].text
+    r = json.loads(response)["conflicts"]
     assert r == {"total": 1, "items": [{"path": "hosts/db.md", "says": "runs on host beta now", "other": "hosts/web.md",
                                         "other_says": "the web server runs on host alpha"}]}
-    assert "02:00" not in json.dumps(asyncio.run(app.mcp.call_tool("brain_health", {})).content[0].text)
+    assert "02:00" not in response
     # fixing one of the quoted lines clears it
     app.shared.write("hosts/web.md", "# Web\n\nThe web server runs on host beta.\n", "t")
     assert [x["side"] for x in client.get("/api/health").json()["combine"]["conflicts"]] == ["private"]

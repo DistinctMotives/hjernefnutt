@@ -55,14 +55,14 @@ Gemini CLI):
 Each key has one of three levels, set on the API keys page:
 
 - **Can write:** changes go straight into the vault, each one a git commit under the key's name.
-- **Review writes:** every write becomes a proposal that waits in your Inbox until you approve it, with a diff. Use it
-  for agents that read untrusted content (web pages, email, other people's documents): text planted there can't make
-  them change the brain behind your back.
+- **Review writes:** new notes, edits, appends and property changes wait in your Inbox for approval. You can
+  inspect the diff first. The server refuses `move_note` without creating a proposal. The owner handles moves,
+  renames and archiving. Use this mode for agents that read untrusted web pages, email or documents.
 - **Read-only:** search and read, nothing else.
 
-Whatever the level, an agent's change to `AGENT.md` waits for your approval (Settings → "Approve changes to the agent
-guide"), since every agent follows it. Everything agents do shows in the Live feed, Agent stats and Changes, where you can
-undo any edit.
+With Settings → "Approve changes to the agent guide" enabled, even agents with write access need approval to
+edit `AGENT.md`. Only the owner can move the guide while this setting is on. You can follow calls in Live and
+Agent stats, and undo edits in Changes.
 
 ## Agents working together
 
