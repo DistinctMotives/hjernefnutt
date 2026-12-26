@@ -1221,17 +1221,6 @@ class Vault:
                 raise self.missing(rel)
             self.write(rel, with_properties(text, set_, unset), author, base_revision)
 
-    def edit(self, rel: str, old: str, new: str, author: str, base_revision: str | None = None) -> str:
-        """Replace one exact piece of a note (it must occur once). Returns the new revision."""
-        p = self.safe_path(rel)
-        rel = self.rel(p)
-        with self.lock:
-            if not p.exists():
-                raise self.missing(rel)
-            text = edited(p.read_text(), old, new)
-            self.write(rel, text, author, base_revision)
-            return self.revision(text)
-
     def append_under(self, rel: str, heading: str, text: str, author: str, position: str = "end") -> str:
         """Add to a section (created at the end of the note if missing); see appended_under. Returns the new revision."""
         p = self.safe_path(rel)
