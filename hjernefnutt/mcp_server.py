@@ -223,7 +223,7 @@ def _expose(fn):
 
 
 # Identifiers only: note bodies and write content (content, old, new, text, set) never go in the audit log
-AUDIT_ARGS = ("query", "path", "paths", "new_path", "folder", "tag", "section", "lines", "limit", "offset", "since", "actor", "mine")
+AUDIT_ARGS = ("query", "path", "paths", "new_path", "folder", "tag", "section", "before", "lines", "limit", "offset", "since", "actor", "mine")
 AUDIT_MAX = 5_000_000  # bytes; then the file moves to .1 (one old file kept)
 _audit_lock = threading.Lock()
 log = logging.getLogger("hjernefnutt")
@@ -334,7 +334,7 @@ ALIASES = {
                   "find": "old", "replace": "new", "search": "old", "replacement": "new"},
     "write_note": {**_PATH, "text": "content", "body": "content"},
     "read_note": dict(_PATH), "update_properties": dict(_PATH), "get_backlinks": dict(_PATH),
-    "related_notes": dict(_PATH), "get_diff": dict(_PATH),
+    "related_notes": dict(_PATH), "get_diff": dict(_PATH), "roll_over_log": dict(_PATH),
     "move_note": {**_PATH, "new": "new_path", "to": "new_path", "destination": "new_path", "target": "new_path"},
     "read_notes": {"path": "paths", "notes": "paths", "files": "paths"},
 }
@@ -431,7 +431,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         return (f"Saved as proposal {pid} for the owner to review; it is not in the brain until approved. "
                 "Don't retry or write it again.")
     mcp = MCPServer("hjernefnutt", instructions=RULES)
-    call, writes = mcp.call_tool, {"write_note", "edit_note", "append_note", "update_properties", "move_note"}
+    call, writes = mcp.call_tool, {"write_note", "edit_note", "append_note", "update_properties", "move_note", "roll_over_log"}
 
     def mutate(operation, *args, **kwargs):
         result, commit = shared.agent_write(operation, *args, client=_client.get(), **kwargs)
@@ -777,6 +777,20 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             changed = mutate(shared.move, path, new_path, a, skip=protected)
         return {"moved": f"{path} → {new_path}", "links_updated_in": changed}
 
+    @tool(annotations=wo)
+    def roll_over_log(path: str, before: str, ctx: Context, heading: str = "Log") -> dict:
+        """Shorten a long log: move the entries dated before `before` (YYYY-MM-DD) from the section under `heading` to
+        <note>-log-YYYY-MM.md in the same folder, word for word, and link the two notes. Use it on a note brain_health
+        lists as large. An entry is a list item, paragraph or sub-heading that starts with a date; the rest stays.
+        Keep the entries still in use, e.g. the last month. Review-mode keys can't do this: ask the owner."""
+        path = shared.canon(path)
+        a, review = who(ctx, path)
+        if review:
+            raise PermissionError("moving log entries needs the owner. Ask them to do it from Brain health.")
+        with shared.lock:
+            guard(path)
+            return mutate(shared.roll_over, path, before, a, heading)
+
     @tool(annotations=ro)
     def list_changes(since: str = "", actor: str = "", path: str = "", limit: int = 100) -> list[dict]:
         """What agents changed: per note and agent, newest first, including edits not committed yet.
@@ -827,6 +841,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         broken: [[links]] to notes that don't exist (fix the link or create the note);
         orphans: notes no other note links to; journal days and digests don't count (link them from their topic's MOC); no_status: projects without `status:`;
         archivable: notes that look finished (status done or similar, or a due: date long past): archive them with move_note to archive/, or tell the owner;
+        large: notes over 100,000 characters, with their largest section: if it's a log, move old entries out with roll_over_log;
         stale: notes untouched for 180 days (check they're still true); thin: near-empty notes;
         duplicates: notes mostly repeating another (merge, then move the leftover to archive/);
         hidden: notes with invisible characters that can hide text (tell the owner; don't just strip them);

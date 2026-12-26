@@ -26,7 +26,7 @@ with someone else, each of you runs your own instance.
 
 - **One brain for all of them.** Every MCP client connects to the same vault with its own API key, and every change is a
   git commit under that agent's name.
-- **21 tools** to search, read and make small, careful edits, and to hand tasks to each other (list in
+- **22 tools** to search, read and make small, careful edits, and to hand tasks to each other (list in
   [docs/agents.md](docs/agents.md)).
 - **Guard rails:** agents in review mode can propose new notes and edits. Only the owner can move or rename notes
   for them. Read-only keys are also available. Hjernefnutt checks writes for likely secrets and conflicting edits.

@@ -13,7 +13,7 @@ from hjernefnutt import mcp_server
 from hjernefnutt.auth import ApiKeys
 from hjernefnutt.vault import Vault
 
-WRITES = {"write_note", "edit_note", "append_note", "update_properties", "move_note"}
+WRITES = {"write_note", "edit_note", "append_note", "update_properties", "move_note", "roll_over_log"}
 
 
 def _sse_json(resp) -> dict:

@@ -456,7 +456,7 @@ def live_diff(commit: str, path: str):
 
 
 SEARCH_TOOLS = {"search", "grep_notes", "list_notes", "related_notes"}
-WRITE_TOOLS = {"write_note", "edit_note", "append_note", "update_properties", "move_note"}
+WRITE_TOOLS = {"write_note", "edit_note", "append_note", "update_properties", "move_note", "roll_over_log"}
 READ_TOOLS = {"read_note", "read_notes", "get_backlinks", "get_diff", "list_changes", "list_recent", "list_tags", "brain_health"}
 
 
@@ -1446,9 +1446,9 @@ def _fix_options(v: Vault, kind: str, path: str, target: str) -> list[str]:
 
 
 class FixIn(NoteRef):
-    kind: str  # orphan | broken | status | stale | readstale | thin | archivable | duplicate | combine | verify (apply only)
-    target: str = ""  # broken: the missing link target; duplicate, combine: the other note
-    choice: str = ""  # apply only
+    kind: str  # orphan | broken | status | stale | readstale | thin | archivable | duplicate | combine | verify, large (apply only)
+    target: str = ""  # broken: the missing link target; duplicate, combine: the other note; large: the log's heading
+    choice: str = ""  # apply only; large: move entries dated before this day
 
 
 @app.post("/api/health/suggest")
@@ -1503,6 +1503,9 @@ def health_apply(body: FixIn):
     if body.kind == "verify":  # checked against the live system today
         v.update_properties(body.path, {"verified": date.today().isoformat()}, [], OWNER)
         return {"done": "verified today"}
+    if body.kind == "large":
+        r = v.roll_over(body.path, c, OWNER, body.target)
+        return {"done": f"moved {r['moved']} entr{'y' if r['moved'] == 1 else 'ies'} to {r['to']}"}
     if body.kind == "combine" and c == "keep":  # "could be combined", keep both: remembered for later scans; the notes stay as they are
         _set_aside(_pair_key({"side": body.side, "path": v.canon(body.path), "other": v.canon(body.target)}))
         return {"done": "kept both"}

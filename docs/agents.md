@@ -27,10 +27,10 @@ The agent gets hjernefnutt's conventions when it connects and is told to read `A
 |---|---|
 | Finding | `search` (meaning plus keywords, or `mode` keyword or semantic alone; folder, tag and frontmatter filters), `grep_notes` (exact text or a regex, with context lines and the heading each hit is under), `list_notes` (by folder, tag or frontmatter, in pages), `get_backlinks`, `related_notes`, `list_tags`, `list_recent` |
 | Reading | `read_note` (whole, a section, a line range or the outline), `read_notes` (up to 20 at once, with the same section, head, tail and outline options) |
-| Writing | `edit_note` (replace one exact piece), `append_note` (at the end or under a heading), `write_note`, `update_properties` (frontmatter), `move_note` |
+| Writing | `edit_note` (replace one exact piece), `append_note` (at the end or under a heading), `write_note`, `update_properties` (frontmatter), `move_note`, `roll_over_log` (move a log's old entries to a note of their own) |
 | Keeping up | `list_changes` (what agents changed), `get_diff`, `wait_for_change` (listen on a channel) |
 | Tasks | `list_tasks`: the open tasks and deadlines addressed to the agent, or everyone's with `mine=False` |
-| Tidying | `brain_health`: broken links, orphans, notes that look finished, stale, thin and duplicate notes, hidden characters, notes agents read often that haven't changed in a month, notes whose `verified:` date is old, notes that disagree (the same lists as Brain health in the web UI) |
+| Tidying | `brain_health`: broken links, orphans, notes that look finished, large, stale, thin and duplicate notes, hidden characters, notes agents read often that haven't changed in a month, notes whose `verified:` date is old, notes that disagree (the same lists as Brain health in the web UI) |
 | About itself | `whoami` (key name, access, vault layout, whether search is current), `current_datetime` |
 
 Archived notes, templates, the weekly digest and `generated: true` notes can't be changed, writes that look like
@@ -60,8 +60,8 @@ Each key has one of three levels, set on the API keys page:
 
 - **Can write:** changes go straight into the vault, each one a git commit under the key's name.
 - **Review writes:** new notes, edits, appends and property changes wait in your Inbox for approval. You can
-  inspect the diff first. The server refuses `move_note` without creating a proposal. The owner handles moves,
-  renames and archiving. Use this mode for agents that read untrusted web pages, email or documents.
+  inspect the diff first. The server refuses `move_note` and `roll_over_log` without creating a proposal. The owner
+  handles moves, renames, archiving and log rollovers. Use this mode for agents that read untrusted web pages, email or documents.
 - **Read-only:** search and read, nothing else.
 
 With Settings → "Approve changes to the agent guide" enabled, even agents with write access need approval to
