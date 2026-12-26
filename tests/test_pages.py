@@ -110,6 +110,25 @@ def test_every_page_opens_without_errors(server):
     assert problems == []
 
 
+def test_mermaid_renders_multiple_diagrams_in_note(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        path = "inbox/diagram-test.md"
+        diagrams = ["flowchart LR\n  Start --> Finish", "sequenceDiagram\n  Alice->>Bob: Hello"]
+        content = "\n\n".join(f"```mermaid\n{diagram}\n```" for diagram in diagrams)
+        page.evaluate("""async ([path, content]) => {
+            await api('/api/note/mcp/' + path, json('PUT', {content, base_revision: ''}));
+            await openNote('mcp', path);
+        }""", [path, content])
+        svgs = page.locator("#pv .mermaid svg")
+        sync_api.expect(svgs).to_have_count(2)
+        for i, label in enumerate(["Finish", "Hello"]):
+            sync_api.expect(svgs.nth(i)).to_be_visible()
+            sync_api.expect(svgs.nth(i)).to_contain_text(label)
+        page.context.close()
+
+
 def test_typing_while_opening_another_note_keeps_autosave(server):
     with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
         page = browser.new_page()
