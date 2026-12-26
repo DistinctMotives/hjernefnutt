@@ -2,6 +2,12 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.86 (2026-12-26)
+
+- Brain health now flags notes over 100,000 characters and shows their largest section. Use **Move old entries…** or the MCP tool `roll_over_log` to move older dated entries into a linked monthly note. Review-mode keys must ask the owner to do this. Links to individual moved headings and blocks still point to the original note.
+- Changes, History and Live show which client used a shared MCP key. Clients can set `X-Agent-Label` or use their reported client name. Labels are unverified. Permissions and edit attribution still follow the key.
+- Updated Mermaid to 13.0.0 and added browser coverage for flowcharts and sequence diagrams.
+
 ## 0.0.85 (2026-12-24)
 
 MCP write safeguards and clearer feedback for agents. No manual reindex is needed.
