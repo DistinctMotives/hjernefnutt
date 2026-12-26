@@ -137,39 +137,40 @@ def _mine(notes: list[dict], name: str) -> list[dict]:
     return [{**t, "due": None, "review": None, "items": [i for i in t["items"] if me.search(i["text"])]} for t in notes]
 
 
-def _who(ctx: Context, require_key: bool = False) -> tuple[str, bool]:
-    """The API key's name is the author, so agents can't sign as each other. Every write tool goes through here, so
-    this is also where read-only keys are stopped. Fails closed: an HTTP request the auth middleware didn't mark
-    (no state.key / state.readonly / state.review) may not write. In-process callers without HTTP (tests) write as
-    "agent" unless require_key. Returns (author, review mode)."""
+def _access(ctx: Context, require_key: bool) -> tuple[bool, bool]:
+    """Return (read-only, review) only for middleware-marked requests or trusted in-process calls."""
     request = _request(ctx)
-    if request is None:
-        if require_key:
-            raise PermissionError("no authenticated API key for this call")
-        key, readonly, review = None, False, False
-    else:
-        state = request.state
-        key, readonly, review = getattr(state, "key", None), getattr(state, "readonly", None), getattr(state, "review", None)
-        if not key or not isinstance(readonly, bool) or not isinstance(review, bool):
-            raise PermissionError("no authenticated API key for this call")
+    if request is None and not require_key:
+        return False, False
+    state = getattr(request, "state", None)
+    key, readonly, review = getattr(state, "key", None), getattr(state, "readonly", None), getattr(state, "review", None)
+    if not isinstance(key, str) or not key or not isinstance(readonly, bool) or not isinstance(review, bool):
+        raise PermissionError("no authenticated API key for this call")
+    return readonly, review
+
+
+def _who(ctx: Context, require_key: bool = False) -> tuple[str, bool]:
+    """Every write tool checks access and takes the author from the authenticated key."""
+    readonly, review = _access(ctx, require_key)
     if readonly:
-        raise PermissionError(f"the API key {key!r} is read-only: search and read only. Ask the owner if this note should change.")
+        raise PermissionError(f"the API key {_key_name(ctx)!r} is read-only: search and read only. Ask the owner if this note should change.")
     return _key_name(ctx), review
 
 
-# Credentials an agent shouldn't push to the vault's git remote. Tuned to real token shapes (length, charset, a digit)
+# Credentials an agent shouldn't push to the vault's git remote. Tuned to token shapes (length and charset)
 # so prose ("the sk- prefix") and placeholders ("token=<redacted>", "password: see .env") pass.
 SECRETS = [(name, re.compile(rx)) for name, rx in [
     ("private key", r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"),
     ("GitHub token", r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})"),
-    ("sk- API key", r"\bsk-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,}"),
+    ("sk- API key", r"\bsk-[A-Za-z0-9_-]{20,}"),
     ("Hugging Face token", r"\bhf_[A-Za-z0-9]{30,}"),
     ("AWS access key id", r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
     ("Slack token", r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
     ("Bearer token", r"(?i)\bBearer\s+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{20,}"),
-    # a value of 8+ characters with a letter and a digit, not a path, variable or <placeholder>
-    ("password or secret", r"(?i)(?:password|passwd|pwd|secret(?:[_-]?key)?|token|api[_-]?key)\b\s*[:=]\s*[\"']?"
-                           r"(?=[^\s\"'`]*[A-Za-z])(?=[^\s\"'`]*\d)[A-Za-z0-9][^\s\"'`<>]{7,}"),
+    # Passwords of 7+ characters, other secrets of 8+, with a letter and a digit.
+    ("password or secret", r"(?i)(?:(?P<password>password|passwd|pwd)|secret(?:[_-]?key)?|token|api[_-]?key)"
+                           r"\b[\"']?\s*[:=]\s*[\"']?(?=[^\s\"'`]*[A-Za-z])(?=[^\s\"'`]*\d)"
+                           r"[A-Za-z0-9](?(password)[^\s\"'`<>]{6,}|[^\s\"'`<>]{7,})"),
 ]]
 
 
@@ -393,7 +394,7 @@ def _folder(folder: str) -> str:
 def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, patterns=(), audit: Path | None = None,
           guide_review=lambda: False, conflicts=lambda: [], task_reminder=lambda: False) -> MCPServer:
     """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank).
-    require_key: every write must come through the HTTP auth middleware (the app sets it; in-process tests don't).
+    require_key: every tool call must come through the HTTP auth middleware (the app sets it; in-process tests don't).
     propose(path, content, reason, by, kind, base) -> id: where writes from a key in review mode go (the owner's
     proposals). Only this function is passed in, never the private vault: MCP can queue a proposal but read nothing.
     patterns: extra (name, regex) secret patterns (see load_patterns).
@@ -442,7 +443,12 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         return (f"Reminder (once a day): of the tasks addressed to you, {' and '.join(parts)}. "
                 "Call list_tasks to see them.")
 
-    async def reminding(name, arguments, context=None):
+    async def dispatch(name, arguments, context=None):
+        if require_key:  # including reads, even if the HTTP app was mounted without its middleware
+            try:
+                _access(context, True)
+            except PermissionError as e:
+                raise ToolError(str(e)) from e
         res = await call(name, fix_arguments(name, arguments), context)
         who = _key_name(context)
         if name == "list_tasks":  # it has seen them
@@ -451,7 +457,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             if line := await asyncio.to_thread(due_line, who):  # the cheap in-memory check first: the setting is a file read
                 res.content.append(TextContent(type="text", text=line))
         return res
-    mcp.call_tool = reminding
+    mcp.call_tool = dispatch
     if audit:  # outermost, so its record can name the commit the write made
         mcp.call_tool = _audited(mcp.call_tool, audit)
 
@@ -484,9 +490,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         for folder in (WEEKLY, TEMPLATES, *EXCLUDE) + (() if dest else (ARCHIVE,)):
             if path.startswith(folder):
                 raise PermissionError(f"{path} is in {folder}, which agents can't change. Ask the owner if it should.")
-        p = shared.safe_path(path)
-        if not dest and p.exists() and _frontmatter(p.read_text(errors="replace"))[0].get("generated") is True:
-            raise PermissionError(f"{path} is generated (generated: true) and rewritten automatically; don't edit it.")
+        if not dest:
+            shared.check_generated(path)
 
     def no_secrets(new: str, old: str = "", what: str = "your text"):
         """Refuse a write whose added lines look like a credential: git_sync pushes them with no secret scanning.
@@ -504,6 +509,13 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         """generated: true locks a note against every agent: only the owner may set it."""
         if _frontmatter(new)[0].get("generated") is True and _frontmatter(old)[0].get("generated") is not True:
             raise PermissionError("refused: only the owner can mark a note generated: true (agents can't change those).")
+
+    def unchanged(path: str, revision: str, review: bool) -> str:
+        # Preserve agent_write's checkpoint for pending owner edits without crediting
+        # the agent with a change or recording the owner's commit in the MCP audit.
+        if not review and shared.authors:
+            shared.commit_now()
+        return f"unchanged {path} (revision {revision})"
 
     def saved(msg: str, path: str) -> str:
         """The result of a write, with anything worth fixing in the note (hidden characters, broken links, ...)."""
@@ -618,22 +630,26 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
           if someone changed it meanwhile you get a conflict and must re-read and merge.
         To change part of a note use edit_note; for log lines append_note; for frontmatter update_properties."""
         path = shared.canon(path)
-        guard(path)
-        p = shared.safe_path(path)
-        if p.exists() and base_revision is None:
-            raise ValueError(f"{path} already exists. Call read_note('{path}') first, merge your change into its "
-                             "content, and pass its revision as base_revision (or use edit_note for a small change).")
         a, review = who(ctx, path)
-        no_secrets(content, current(path)[0], "the note")
-        not_generated(content, current(path)[0])
         base = "" if base_revision is None else base_revision
-        if review:  # the same conflict check as a write, now; approving checks it again
-            if (now := current(path)[1]) != base:
+        # Hold the reentrant writer lock from the first content check through agent_write.
+        # Queue proposals after unlocking: that callback writes to the private vault.
+        with shared.lock:
+            guard(path)
+            old, now = current(path)
+            if now and base_revision is None:
+                raise ValueError(f"{path} already exists. Call read_note('{path}') first, merge your change into its "
+                                 "content, and pass its revision as base_revision (or use edit_note for a small change).")
+            no_secrets(content, old, "the note")
+            not_generated(content, old)
+            if now != base:
                 raise ConflictError(path, now)
-            return proposed(path, content, a, base=base)
-        # "" = create-only, checked under the vault lock: two agents creating the same note can't overwrite each other
-        mutate(shared.write, path, content, a, base)
-        return saved(f"saved {path} (revision {shared.revision(content)})", path)
+            if now and content == old:
+                return unchanged(path, now, review)
+            if not review:
+                mutate(shared.write, path, content, a, base)
+                return saved(f"saved {path} (revision {shared.revision(content)})", path)
+        return proposed(path, content, a, base=base)
 
     @tool(annotations=wo)
     def edit_note(path: str, old: str, new: str, ctx: Context, base_revision: str | None = None) -> str:
@@ -641,19 +657,24 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         with enough context to be unique) with `new`. Cheaper and safer than rewriting the whole note.
         base_revision is optional: without it the edit applies as long as `old` is still there once."""
         path = shared.canon(path)
-        guard(path)
         a, review = who(ctx, path)
         no_secrets(new, old, "new")
-        if "generated" in new:
-            text = current(path)[0]
-            not_generated(edited(text, old, new), text)
-        if review:
-            text, now = current(path)
-            if base_revision is not None and now != base_revision:
-                raise ConflictError(path, now)
-            return proposed(path, edited(text, old, new), a, base=now)
-        rev = mutate(shared.edit, path, old, new, a, base_revision)
-        return saved(f"edited {path} (revision {rev})", path)
+        with shared.lock:
+            guard(path)
+            if review or old == new or "generated" in new:
+                text, now = current(path)
+                if not now:
+                    raise shared.missing(path)
+                if base_revision is not None and now != base_revision:
+                    raise ConflictError(path, now)
+                content = edited(text, old, new)
+                if content == text:
+                    return unchanged(path, now, review)
+                not_generated(content, text)
+            if not review:
+                rev = mutate(shared.edit, path, old, new, a, base_revision)
+                return saved(f"edited {path} (revision {rev})", path)
+        return proposed(path, content, a, base=now)
 
     @tool(annotations=add, description="\n".join([
         "Append text to a note, creating it if missing. Use for log lines" + (", daily journal lines" if JOURNAL else "")
@@ -669,21 +690,26 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         path = shared.canon(path)
         a, review = who(ctx, path)
         no_secrets(text)
-        if not current(path)[1]:  # a new note: its frontmatter comes from this text
-            not_generated(text)
-        if path.startswith(CHANNELS):
-            if review:
-                return proposed(path, text, a, kind="append")
-            return f"posted to {path} (revision {mutate(shared.post, path, text, a)})"
-        guard(path)
-        placed = heading or position != "end"  # a plain append stays a plain append (and an "append" proposal)
-        if review:
-            if placed:
-                old, now = current(path)
-                return proposed(path, appended_under(old, heading, text, position), a, base=now)
-            return proposed(path, text, a, kind="append")
-        rev = mutate(shared.append_under, path, heading, text, a, position) if placed else mutate(shared.append, path, text, a)
-        return saved(f"appended to {path} (revision {rev})", path)
+        channel = path.startswith(CHANNELS)
+        if heading and not channel:  # a missing section creates a heading from this argument
+            no_secrets(heading, what="the heading")
+        placed = not channel and (heading or position != "end")
+        with shared.lock:
+            if channel:
+                shared.check_generated(path)
+            else:
+                guard(path)
+            old, now = current(path)
+            if not old:  # a new or empty note: its frontmatter comes from this text
+                not_generated(text)
+            if not review:
+                if channel:
+                    return f"posted to {path} (revision {mutate(shared.post, path, text, a)})"
+                rev = mutate(shared.append_under, path, heading, text, a, position) if placed else mutate(shared.append, path, text, a)
+                return saved(f"appended to {path} (revision {rev})", path)
+        if placed:
+            return proposed(path, appended_under(old, heading, text, position), a, base=now)
+        return proposed(path, text, a, kind="append")
 
     @tool(annotations=add)
     def update_properties(path: str, ctx: Context, set: dict | None = None, unset: list[str] | None = None,
@@ -691,27 +717,30 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         """Set or remove frontmatter keys (e.g. tags, status) without touching the body. Other keys keep their
         formatting and comments."""
         path = shared.canon(path)
-        guard(path)
         a, review = who(ctx, path)
-        old = current(path)[0]
-        no_secrets(with_properties(old, set, unset), old, "the note")
-        not_generated(with_properties(old, set, unset), old)
-        if review:
-            text = shared.read(path)
-            now = shared.revision(text)
+        with shared.lock:
+            guard(path)
+            old, now = current(path)
+            if not now:
+                raise shared.missing(path)
+            changed = with_properties(old, set, unset)
+            no_secrets(changed, old, "the note")
+            not_generated(changed, old)
             if base_revision is not None and now != base_revision:
                 raise ConflictError(path, now)
-            return proposed(path, with_properties(text, set, unset), a, base=now)
-        mutate(shared.update_properties, path, set or {}, unset or [], a, base_revision)
-        return f"updated properties of {path}"
+            if changed == old:
+                return unchanged(path, now, review)
+            if not review:
+                mutate(shared.update_properties, path, set or {}, unset or [], a, base_revision)
+                return f"updated properties of {path}"
+        return proposed(path, changed, a, base=now)
 
     @tool(annotations=wo)
     def move_note(path: str, new_path: str, ctx: Context) -> dict:
         """Rename or move a note (e.g. file an inbox note into its folder, or retire it to the archive folder).
-        [[links]] to it in other notes are updated. Fails if new_path exists. Use this instead of deleting."""
+        [[links]] to it in other notes are updated. Fails if new_path exists. Use this instead of deleting.
+        Review-mode keys cannot move, rename or archive notes. Ask the owner to do it. No proposal is created."""
         path, new_path = shared.canon(path), shared.canon(new_path)
-        guard(path)
-        guard(new_path, dest=True)
         a, review = who(ctx, path, new_path)
         if review:
             raise PermissionError(f"moving the agent guide ({GUIDE}) needs the owner. Ask them to move it." if GUIDE in (path, new_path)
@@ -719,18 +748,34 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         def protected(r: str, text: str) -> bool:  # a link update must not become a way to write into these
             return (r.startswith((CHANNELS, ARCHIVE, WEEKLY, TEMPLATES, *EXCLUDE)) or (r == GUIDE and bool(guide_review()))
                     or _frontmatter(text)[0].get("generated") is True)
-        changed = mutate(shared.move, path, new_path, a, skip=protected)
+        with shared.lock:
+            guard(path)
+            guard(new_path, dest=True)
+            if path == new_path:
+                if not shared.safe_path(path).is_file():
+                    raise shared.missing(path)
+                raise ValueError("source and destination are the same note")
+            changed = mutate(shared.move, path, new_path, a, skip=protected)
         return {"moved": f"{path} → {new_path}", "links_updated_in": changed}
 
     @tool(annotations=ro)
     def list_changes(since: str = "", actor: str = "", path: str = "", limit: int = 100) -> list[dict]:
         """What agents changed: per note and agent, newest first, including edits not committed yet.
-        since: an ISO date or time (default: the last 24 hours); actor: only this agent (part of its name);
+        since: an ISO date (from local midnight) or datetime, e.g. 2026-01-01T12:00:00Z (default: the last 24 hours);
+        actor: only this agent (part of its name);
         path: that note's full history instead (the owner's edits included). Use get_diff to see a change."""
         limit = max(1, min(limit, 500))
         if path:
             return shared.history(path, limit)
-        since = since or (datetime.now().astimezone() - timedelta(days=1)).isoformat(timespec="seconds")
+        # Git guesses at malformed dates and can return plausible but unrelated history.
+        try:
+            # fromisoformat alone accepts arbitrary separators and overflowing offset minutes.
+            if since and not re.fullmatch(r"\d{4}-?\d{2}-?\d{2}(?:[Tt ][0-9:.,]+(?:Z|[+-]\d{2}(?::?[0-5]\d)?)?)?", since):
+                raise ValueError
+            start = datetime.fromisoformat(since) if since else datetime.now().astimezone() - timedelta(days=1)
+        except ValueError:
+            raise ValueError("since must be an ISO date or datetime, e.g. 2026-01-01 or 2026-01-01T12:00:00Z") from None
+        since = start.isoformat(timespec="seconds")
         rows = [{k: v for k, v in c.items() if k != "side"} for c in shared.changes(since, actor=actor)]
         return sorted(rows, key=lambda c: c["date"], reverse=True)[:limit]
 
@@ -818,11 +863,11 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     @tool(annotations=ro)
     def whoami(ctx: Context) -> dict:
         """Your API key's name (what your changes are recorded as), what it may do (write, review: writes become
-        proposals for the owner, or read-only), the vault's folder layout and agent guide, how many notes there are, and
+        proposals for the owner and moves are refused, or read-only), the vault's folder layout and agent guide, how many notes there are, and
         whether search is current: git_ok (+ git_error; git_conflict names a branch holding local changes that clashed), last_sync (UTC), semantic (ready, setting up, failing or off)
         and index_pending (queued index changes)."""
-        state = getattr(_request(ctx), "state", None)
-        access = "read-only" if getattr(state, "readonly", False) else "review" if getattr(state, "review", False) else "write"
+        readonly, review = _access(ctx, require_key)
+        access = "read-only" if readonly else "review" if review else "write"
         health = {"git_ok": not shared.git_error, **({"git_error": shared.git_error[-200:]} if shared.git_error else {}),
                   **({"git_conflict": shared.git_conflict} if shared.git_conflict else {}), "last_sync": shared.last_sync}
         try:

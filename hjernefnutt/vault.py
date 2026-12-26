@@ -1994,6 +1994,12 @@ class Vault:
         self.authors.clear()  # clean index: no-op saves and reverted edits have no pending author
         return ""
 
+    def check_generated(self, rel: str):
+        """Call under the writer lock, including when applying a delayed approval."""
+        p = self.safe_path(rel)
+        if p.exists() and _frontmatter(p.read_text(errors="replace"))[0].get("generated") is True:
+            raise PathError(f"{rel} is generated (generated: true) and rewritten automatically; don't edit it.")
+
     def agent_write(self, operation, *args, **kwargs):
         """Keep pending owner edits, this mutation and its commit separate from concurrent writers."""
         with self.lock:

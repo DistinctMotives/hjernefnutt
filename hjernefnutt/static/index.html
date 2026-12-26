@@ -669,7 +669,7 @@ paintTheme(themeOf(themeWanted()));
     <section id="v-keys" class="view" hidden><div class="page"><h1>API keys</h1>
       <div class="sub">One key per AI agent or tool, so you can see who did what and switch one off without touching the others. Keys reach the mcp vault only, never private.</div>
       <div class="klegend"><div><b>Can write</b> changes notes directly; every edit shows under its name in Changes and History.</div>
-        <div><b>Review writes</b> turns every write into a proposal you approve. Use it for agents that read the web or other text you don't control.</div>
+        <div><b>Review writes</b> lets agents propose new notes and edits for your approval. You handle moves, renames and archiving.</div>
         <div><b>Read-only</b> can search and read, nothing else.</div></div>
       <div style="display:flex;justify-content:flex-end;margin:6px 0 4px"><button type="button" class="btn p" id="key-new">New key</button></div>
       <div id="key-fresh" hidden></div><div id="key-list"></div></div></section>
@@ -1899,7 +1899,7 @@ async function loadKeys() {
       <span class="kwarn">Agents using it can call themselves anything. Give each agent its own key above, then remove MCP_TOKEN from .env.</span></span></div>` : '') +
     (ks.length ? '' : '<p class="note-msg">No keys yet. Make one per agent with New key.</p>') +
     ks.map(k => `<div class="krow${old(k) ? ' kold' : ''}">${badge(k.name)}<code>${esc(k.prefix)}…</code><span class="r">created ${ago(k.created)} · last used ${when(k.last_used)}${w(k)}${links(k.name)}${old(k) ? `<br><span class="kwarn">Unused for over 60 days: revoke it if that agent is gone.</span>` : ''}</span>
-      <select class="ro" data-ro="${esc(k.id)}" aria-label="What ${esc(k.name)} may do" title="Review writes: every write becomes a proposal you approve under Proposals. For agents that read the web or other untrusted text.">
+      <select class="ro" data-ro="${esc(k.id)}" aria-label="What ${esc(k.name)} may do" title="In review mode, you approve new notes and edits in Proposals and handle moves and renames yourself.">
         ${[['write', 'Can write'], ['review', 'Review writes'], ['read', 'Read-only']].map(([v, t]) =>
           `<option value="${v}" ${(k.readonly ? 'read' : k.review ? 'review' : 'write') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <button type="button" class="lnk" data-rename="${esc(k.id)}" data-name="${esc(k.name)}">Rename</button>

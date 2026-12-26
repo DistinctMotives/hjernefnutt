@@ -536,3 +536,53 @@ def test_interrupted_approval_needs_fresh_review(tmp_path):
         chat.approve(private, shared, pid)
     chat.reject(private, recovered["id"])
     assert shared.read("log.md").count("entry") == 1
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("append_note", {"text": "line"}),
+    ("append_note", {"text": "line", "heading": "Log"}),
+    ("edit_note", {"old": "body", "new": "updated"}),
+    ("update_properties", {"set": {"status": "done"}}),
+    ("move_note", {"new_path": "moved.md"}),
+    ("write_note", {"content": "replacement", "base_revision": Vault.revision("body")}),
+])
+def test_mcp_writer_cannot_lose_protection_before_mutation(tmp_path, monkeypatch, tool, args):
+    v = _vault(tmp_path, "s")
+    v.write("n.md", "body", "owner")
+    m = mcp_server.build(v)
+    agent_write = v.agent_write
+    slipped_in = threading.Event()
+
+    def mark_generated():
+        if v.lock.acquire(blocking=False):
+            try:
+                slipped_in.set()
+                v.update_properties("n.md", {"generated": True}, [], "owner")
+            finally:
+                v.lock.release()
+
+    def competing_writer(*args, **kwargs):
+        # Exactly after the tool's guard, before agent_write takes its own lock.
+        owner = threading.Thread(target=mark_generated)
+        owner.start()
+        owner.join()
+        return agent_write(*args, **kwargs)
+
+    monkeypatch.setattr(v, "agent_write", competing_writer)
+    asyncio.run(m.call_tool(tool, {"path": "n.md", **args}))
+    assert not slipped_in.is_set()
+
+
+def test_review_append_rechecks_generated_on_approval(tmp_path, monkeypatch):
+    shared, private = _vault(tmp_path, "s"), _vault(tmp_path, "p")
+    shared.write("n.md", "body", "owner")
+    monkeypatch.setattr(mcp_server, "_who", lambda ctx, require_key=False: ("scout", True))
+    m = mcp_server.build(shared, propose=lambda path, content, reason, by, kind, base:
+                         chat.propose(private, path, content, reason, shared, by=by, kind=kind, base=base))
+    asyncio.run(m.call_tool("append_note", {"path": "n.md", "text": "new line"}))
+    [proposal] = chat.list_proposals(private, shared)
+    shared.update_properties("n.md", {"generated": True}, [], "owner")
+    with pytest.raises(PathError, match="generated"):
+        chat.approve(private, shared, proposal["id"])
+    assert "new line" not in shared.read("n.md")
+    assert chat.get_proposal(private, shared, proposal["id"])

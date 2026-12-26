@@ -2,6 +2,21 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.85 (2026-12-24)
+
+MCP write safeguards and clearer feedback for agents. No manual reindex is needed.
+
+- Credential checks now cover section headings, quoted fields and letter-only API keys.
+- Agents check note protections under the same lock used to save changes. Approving a proposal rechecks whether the note is generated.
+- Unchanged writes report that nothing changed and skip unnecessary proposals. Moves to the same path return an error.
+- History queries reject invalid dates. All MCP tools, including reads and identity checks, require authenticated request state when key checks are enabled.
+- The API key screen and agent guide explain that the owner handles moves, renames and archiving for review-mode keys.
+- Updated Python dependencies.
+
+## 0.0.84 (2026-12-23)
+
+Automated frontend dependency update. The container build failed before publication. Version 0.0.85 includes these updates.
+
 ## 0.0.83 (2026-12-21)
 
 New notes open in Editor with the cursor after the heading or template, ready to type. Existing notes still open in your preferred view, including when you reopen today's journal.

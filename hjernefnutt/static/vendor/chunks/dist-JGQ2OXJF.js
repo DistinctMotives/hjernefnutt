@@ -1,0 +1,1 @@
+import{a,b,c,d,e}from"./chunk-AE3ZTVGK.js";import"./chunk-FYK7A65V.js";import"./chunk-CITJ5JHH.js";import"./chunk-KI5JDV2Q.js";import"./chunk-HVU5NLP2.js";import"./chunk-VC46IEJQ.js";export{e as autoCloseTags,d as html,a as htmlCompletionSource,b as htmlCompletionSourceWith,c as htmlLanguage};

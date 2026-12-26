@@ -32,8 +32,8 @@ somewhere, Save to note turns it into a short note.
 **Your documents, searchable.** Drop PDFs, Word, PowerPoint, Excel or HTML files on the window to upload them: they're searched with your notes,
 and the chat can cite them. PDFs in `attachments/` (from Obsidian, say) count too.
 
-**Letting a new or untrusted agent help.** Give it a key in review mode and everything it writes waits for your
-approval, with a diff. Or make it read-only: it can still answer questions from the brain.
+**Letting a new or untrusted agent help.** In review mode, you approve new notes and edits after inspecting a
+diff. You handle moves, renames and archiving yourself. A read-only agent can still answer questions from the brain.
 
 **Keeping Obsidian.** The vaults are plain Markdown in git. Point Obsidian at a clone of the same repo and use both;
 hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅` dates.

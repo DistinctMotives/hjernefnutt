@@ -29,6 +29,31 @@ def test_append_with_token_is_refused_and_file_unchanged(tmp_path):
         call("append_note", {"path": "channels/ops.md", "text": GHP})
 
 
+@pytest.mark.parametrize("text", [
+    "sk-" + "AbCd" * 6,
+    '{"password": "Sample7"}',
+    "'passwd': 'Sample7'",
+    "pwd=Sample7",
+    "'api_key': 'Example123'",
+])
+def test_letter_only_tokens_and_quoted_keys_are_refused(tmp_path, text):
+    v, call = setup(tmp_path)
+    with pytest.raises(Exception, match="looks like a credential"):
+        call("write_note", {"path": "n.md", "content": text})
+    assert not v.safe_path("n.md").exists()
+
+
+@pytest.mark.parametrize("review", [False, True])
+def test_heading_checked_before_write_or_proposal(tmp_path, monkeypatch, review):
+    monkeypatch.setattr(mcp_server, "_who", lambda ctx, require_key=False: ("scout", review))
+    proposals = []
+    v, call = setup(tmp_path, propose=lambda *args: proposals.append(args) or "p1")
+    with pytest.raises(Exception, match="the heading looks like a credential") as e:
+        call("append_note", {"path": "n.md", "heading": f"## {GHP}", "text": "update"})
+    assert GHP not in str(e.value)
+    assert not proposals and not v.safe_path("n.md").exists()
+
+
 def test_other_write_tools_and_review_mode(tmp_path, monkeypatch):
     v, call = setup(tmp_path)
     call("write_note", {"path": "n.md", "content": "a\n"})
@@ -63,6 +88,8 @@ def test_existing_secret_does_not_block_later_edits(tmp_path):
 @pytest.mark.parametrize("text", [
     "# Normal note\nWe moved the router to 10.0.0.1 and updated [[net]].",
     "password: see .env in ~/x",
+    '{"password": "<redacted>", "api_key": "${API_KEY}"}',
+    '{"token": "Sample7"}',
     "token=<redacted>",
     "secret: ${API_SECRET}",
     "The OpenAI keys use the sk- prefix; GitHub uses ghp_ and hf_ is Hugging Face.",
