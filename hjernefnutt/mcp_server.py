@@ -130,6 +130,19 @@ def _key_name(ctx) -> str:
     return {None: "agent", "MCP_TOKEN": "mcp-token"}.get(key, key)
 
 
+def _client_label(ctx) -> str:
+    """Which agent is calling, for telling apart agents that share a key: the X-Agent-Label header, else the name the
+    client gave when it connected. The client picks it, so it's only ever shown, never used for access or credit.
+    One line of at most 60 printable characters: it goes into a commit trailer."""
+    label = getattr(_request(ctx), "headers", {}).get("x-agent-label") or ""
+    if not label.strip():
+        try:
+            label = ctx.session.client_params.client_info.name
+        except (ValueError, AttributeError):  # no session (in-process calls), or a client that didn't say
+            return ""
+    return " ".join("".join(c if c.isprintable() else " " for c in str(label)).split())[:60].strip()
+
+
 def _mine(notes: list[dict], name: str) -> list[dict]:
     """Vault.tasks() cut down to the task lines that mention @name (a space in the name may be written as -); a note's
     own due:/review: belongs to no one in particular."""
@@ -307,6 +320,7 @@ def _error_message(e: Exception) -> str:
 
 
 _audit_record: contextvars.ContextVar[dict | None] = contextvars.ContextVar("audit_record", default=None)
+_client: contextvars.ContextVar[str] = contextvars.ContextVar("client", default="")  # _client_label of the current call
 
 
 # Argument names agents often use by mistake (seen in the audit log), mapped to the real ones. Only applied when the
@@ -370,7 +384,8 @@ def _audited(call_tool, path: Path):
         finally:
             _audit_record.reset(token)
             try:
-                audit_write(path, {"time": when, "key": _key_name(context), "tool": name,
+                client = _client_label(context)
+                audit_write(path, {"time": when, "key": _key_name(context), **({"client": client} if client else {}), "tool": name,
                                    "args": {k: short(arguments[k]) for k in AUDIT_ARGS if arguments.get(k) not in (None, "")}
                                    | ({"query": short(arguments["text"])} if name == "grep_notes" and arguments.get("text") else {}),  # its search text; `text` elsewhere is note content
                                    **rec, "ms": round((time.monotonic() - start) * 1000)})
@@ -419,7 +434,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     call, writes = mcp.call_tool, {"write_note", "edit_note", "append_note", "update_properties", "move_note"}
 
     def mutate(operation, *args, **kwargs):
-        result, commit = shared.agent_write(operation, *args, **kwargs)
+        result, commit = shared.agent_write(operation, *args, client=_client.get(), **kwargs)
         # The synchronous tool can run in a worker thread with a copy of the caller's context.
         if commit and (record := _audit_record.get()) is not None:
             record["commit"] = commit[:12]
@@ -449,7 +464,11 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
                 _access(context, True)
             except PermissionError as e:
                 raise ToolError(str(e)) from e
-        res = await call(name, fix_arguments(name, arguments), context)
+        token = _client.set(_client_label(context))
+        try:
+            res = await call(name, fix_arguments(name, arguments), context)
+        finally:
+            _client.reset(token)
         who = _key_name(context)
         if name == "list_tasks":  # it has seen them
             reminded[who] = datetime.now().date().isoformat()
@@ -762,7 +781,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     def list_changes(since: str = "", actor: str = "", path: str = "", limit: int = 100) -> list[dict]:
         """What agents changed: per note and agent, newest first, including edits not committed yet.
         since: an ISO date (from local midnight) or datetime, e.g. 2026-01-01T12:00:00Z (default: the last 24 hours);
-        actor: only this agent (part of its name);
+        actor: only this agent (part of its name); client in a row is what that agent's client calls itself, unverified;
         path: that note's full history instead (the owner's edits included). Use get_diff to see a change."""
         limit = max(1, min(limit, 500))
         if path:

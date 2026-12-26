@@ -199,8 +199,8 @@ sync. What isn't in git lives in `FILES_DIR`:
   on top of the built-in token and key patterns. Read at startup.
 - `shared/.vectors/` and `private/.vectors/`: a copy of each chunk's embedding, so a lost `meili/` is rebuilt without
   embedding everything again. Safe to delete.
-- `mcp-audit.jsonl` (and `.1`, the previous 5 MB): one line per MCP tool call (key, tool, paths and queries, result
-  size, time taken; never note text). Settings counts each key's reads and searches from it.
+- `mcp-audit.jsonl` (and `.1`, the previous 5 MB): one line per MCP tool call (key, the client's own label, tool, paths
+  and queries, result size, time taken; never note text). Settings counts each key's reads and searches from it.
 - `meili/`: the search index and embedding model. No need to back this up: it's rebuilt from the vaults.
   When a new image brings another Meilisearch version, the index is first copied to `meili/data.ms.pre-<old version>`
   and the copy removed once the upgrade succeeded. If it failed, going back to the previous image restores the copy.

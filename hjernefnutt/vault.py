@@ -185,6 +185,10 @@ def link_key(target: str) -> str:
 REPLAY = 50  # change marks credit the newest 50 edits one by one; older ones jointly
 
 
+def _with_client(label: str | None) -> dict:
+    return {"client": label} if label else {}
+
+
 def _commit(c: str) -> str:
     if not re.fullmatch(r"[0-9a-f]{7,40}", c):
         raise PathError(f"invalid commit id: {c!r}")
@@ -549,6 +553,8 @@ class Vault:
         self.sync_lock = threading.Lock()  # one git_sync at a time (fetch/push run outside self.lock)
         self.hashes: dict[str, str] = {}
         self.authors: dict[str, set[str]] = {}  # path -> actors since last commit
+        self.clients: dict[tuple[str, str], set[str]] = {}  # (path, actor) -> what the actor's client calls itself, same
+        self._client = ""  # that label during an agent_write
         self.git_error = ""
         self.git_conflict = ""  # the last conflict parked on a side branch: "<branch>: <files>" (see _park)
         self.git_fails = 0  # sync rounds failed in a row
@@ -1067,9 +1073,14 @@ class Vault:
             tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")  # then rename: a full disk or crash can't leave half a note
             tmp.write_text(content)
             os.replace(tmp, p)
-            self.authors.setdefault(rel, set()).add(author)
+            self._credit(rel, author)
             if not self.skipped(rel):  # under the lock: index updates queue in write order
                 self.index_text(rel, content)
+
+    def _credit(self, rel: str, author: str):
+        self.authors.setdefault(rel, set()).add(author)
+        if self._client:
+            self.clients.setdefault((rel, author), set()).add(self._client)
 
     def append(self, rel: str, text: str, author: str) -> str:
         """Returns the note's new revision (taken under the lock, so a concurrent write can't slip in)."""
@@ -1258,7 +1269,7 @@ class Vault:
 
     def _unlink_note(self, rel: str, author: str):
         self.safe_path(rel).unlink()
-        self.authors.setdefault(rel, set()).add(author)
+        self._credit(rel, author)
         self.unindex(rel)
 
     def move(self, rel: str, new_rel: str, author: str, update_links: bool = True, skip=None) -> list[str]:
@@ -1279,7 +1290,7 @@ class Vault:
             dst.parent.mkdir(parents=True, exist_ok=True)
             src.rename(dst)
             for r in (rel, new_rel):
-                self.authors.setdefault(r, set()).add(author)
+                self._credit(r, author)
             changed = self._apply_link_edits(edits, author)
             self._prune_dirs(src.parent)
             self.unindex(rel)
@@ -1361,7 +1372,7 @@ class Vault:
                     (self.root / new).parent.mkdir(parents=True, exist_ok=True)
                     (self.root / old).rename(self.root / new)
                     for r in (old, new):
-                        self.authors.setdefault(r, set()).add(author)
+                        self._credit(r, author)
                     self._prune_dirs((self.root / old).parent)
             changed = self._apply_link_edits(edits, author)
         return sorted(changed)
@@ -1809,7 +1820,7 @@ class Vault:
                               capture_output=True, text=True, timeout=120, env=env).stdout
 
     def _log(self, *a: str) -> list[dict]:
-        """Commits as {commit, date, author, subject, actors{path: [actor, ...]}, files[(status, path)]}."""
+        """Commits as {commit, date, author, subject, actors{path: [actor, ...]}, clients{(path, actor): label}, files[(status, path)]}."""
         if not (self.root / ".git").exists():
             return []
         try:
@@ -1825,8 +1836,9 @@ class Vault:
             actors = {}  # several actors can edit one path between two commits: keep them all
             for m in re.finditer(r"^Changed-by: (.+?)\t(.+)$", body, re.M):
                 actors.setdefault(m.group(1), []).append(m.group(2))
+            clients = {(m[1], m[2]): m[3] for m in re.finditer(r"^Changed-with: (.+?)\t(.+?)\t(.+)$", body, re.M)}
             commits.append({"commit": h, "date": date, "author": author, "subject": body.split("\n")[0],
-                            "actors": actors,
+                            "actors": actors, "clients": clients,
                             "files": [tuple(l.split("\t", 1)) for l in files.strip().splitlines() if "\t" in l]})
         return commits
 
@@ -1838,16 +1850,18 @@ class Vault:
     def history(self, rel: str, limit: int = 50) -> list[dict]:
         rel = self.canon(rel)
         return [{"commit": c["commit"], "date": c["date"], "subject": c["subject"],
-                 "actor": ", ".join(c["actors"].get(rel) or [c["author"]])}
+                 "actor": ", ".join(c["actors"].get(rel) or [c["author"]]),
+                 **_with_client(", ".join(x for (path, _), x in c["clients"].items() if path == rel))}
                 for c in self._log(f"-n{limit}", "--", rel)]
 
     def changes(self, since: str, limit: int = 3000, actor: str = "", path: str = "") -> list[dict]:
         """Per-file edits since an ISO date, excluding the owner's own web edits. Edits git hasn't committed yet come
-        first, with an empty commit. actor: only edits whose actor name contains it (any case). path: one note only.
+        first, with an empty commit. client: what the agent's client calls itself, if it said (unverified). actor: only edits whose actor name contains it (any case). path: one note only.
         limit counts commits: each agent write is one, so it's sized for a busy week."""
         out = []
         with self.lock:
             pending = sorted(self.authors.items())
+            clients = {k: ", ".join(sorted(x)) for k, x in self.clients.items()}
         for rel, actors in pending:  # not `path`: that's the filter argument, used again below
             if not rel.endswith(".md") or self.skipped(rel) or (path and rel != path):
                 continue
@@ -1855,7 +1869,7 @@ class Vault:
             status = "deleted" if not p.exists() else "created" if self.content_at("HEAD", rel) is None else "edited"
             date = datetime.fromtimestamp(p.stat().st_mtime if p.exists() else time.time()).astimezone().isoformat()
             out += [{"side": self.side, "commit": "", "date": date, "path": rel, "status": status,
-                     "actor": a, "subject": "not committed yet"} for a in sorted(actors) if not a.startswith("owner")]
+                     "actor": a, "subject": "not committed yet", **_with_client(clients.get((rel, a)))} for a in sorted(actors) if not a.startswith("owner")]
         for c in self._log(f"--since={since}", f"-n{limit}", *(["--", path] if path else [])):
             for status, rel in c["files"]:
                 if not rel.endswith(".md") or self.skipped(rel):
@@ -1864,7 +1878,7 @@ class Vault:
                     if not who.startswith("owner"):
                         out.append({"side": self.side, "commit": c["commit"], "date": c["date"], "path": rel,
                                     "status": {"A": "created", "D": "deleted"}.get(status, "edited"),
-                                    "actor": who, "subject": c["subject"]})
+                                    "actor": who, "subject": c["subject"], **_with_client(c["clients"].get((rel, who)))})
         return [c for c in out if actor.lower() in c["actor"].lower()] if actor else out
 
     def diff(self, commit: str, rel: str) -> str:
@@ -1984,14 +1998,18 @@ class Vault:
         if subprocess.run(["git", "-C", str(self.root), "diff", "--cached", "--quiet"]).returncode:
             trailers = "\n".join(f"Changed-by: {path}\t{a}"
                                   for path, actors in sorted(self.authors.items()) for a in sorted(actors))
+            trailers += "".join(f"\nChanged-with: {path}\t{a}\t{', '.join(sorted(labels))}"
+                                for (path, a), labels in sorted(self.clients.items()))
             self._git("commit", "-q", "-m", f"hjernefnutt: {time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n\n{trailers}")
             authors = dict(self.authors)
             self.authors.clear()
+            self.clients.clear()
             commit = self._git("rev-parse", "HEAD").strip()
             if self.on_commit:
                 self.on_commit(commit, authors)
             return commit
         self.authors.clear()  # clean index: no-op saves and reverted edits have no pending author
+        self.clients.clear()
         return ""
 
     def check_generated(self, rel: str):
@@ -2000,11 +2018,16 @@ class Vault:
         if p.exists() and _frontmatter(p.read_text(errors="replace"))[0].get("generated") is True:
             raise PathError(f"{rel} is generated (generated: true) and rewritten automatically; don't edit it.")
 
-    def agent_write(self, operation, *args, **kwargs):
-        """Keep pending owner edits, this mutation and its commit separate from concurrent writers."""
+    def agent_write(self, operation, *args, client: str = "", **kwargs):
+        """Keep pending owner edits, this mutation and its commit separate from concurrent writers.
+        client: a label the agent's client chose, recorded next to the author."""
         with self.lock:
             self.commit_now()
-            result = operation(*args, **kwargs)
+            self._client = client
+            try:
+                result = operation(*args, **kwargs)
+            finally:
+                self._client = ""
             return result, self.commit_now()
 
     def commit_now(self) -> str:
