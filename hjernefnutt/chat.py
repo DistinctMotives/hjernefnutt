@@ -8,6 +8,7 @@ import logging
 import re
 import time
 import uuid
+from datetime import datetime
 
 import httpx
 from PIL import Image
@@ -99,7 +100,7 @@ def propose(private: Vault, path: str, content: str, reason: str, shared: Vault,
             base = ""  # approving then fails if someone creates the note meanwhile
     ns = time.time_ns()  # ids sort in the order proposals were made, also within one second
     pid = time.strftime("%Y%m%d-%H%M%S-", time.localtime(ns // 10**9)) + f"{ns % 10**9:09d}-" + uuid.uuid4().hex[:4]
-    fm = json.dumps({"target": target, "reason": reason, "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "base": base,
+    fm = json.dumps({"target": target, "reason": reason, "created": datetime.now().astimezone().isoformat(timespec="seconds"), "base": base,
                      "by": by, "kind": kind}, ensure_ascii=False)  # YAML reads "\ud83d\ude80" back as two broken halves
     private.write(f"outbox/{pid}.md", f"---\n{fm}\n---\n{content}", by)
     if shared.notify:  # who and which mcp note only: no content, nothing from the private vault

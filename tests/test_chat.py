@@ -4,6 +4,7 @@ import http.server
 import json
 import socket
 import threading
+from datetime import datetime
 from types import SimpleNamespace
 
 import httpx
@@ -33,6 +34,7 @@ def test_proposals_conflict_channels_and_broken_files(tmp_path):
         chat.propose(private, "./x/../channels/ops.md", "overwrite", "r", shared)
     shared.write("a.md", "one\n", "scout")
     pid = chat.propose(private, "./a.md", "two\n", "r", shared)
+    assert datetime.fromisoformat(chat._load(private, pid)[0]["created"]).tzinfo  # the browser may be in another time zone
     assert chat.get_proposal(private, shared, pid)["target"] == "a.md"
     shared.write("a.md", "one, edited meanwhile\n", "scout")
     with pytest.raises(ConflictError):  # approving must not clobber the edit made after proposing
