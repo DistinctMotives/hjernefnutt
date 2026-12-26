@@ -2,6 +2,12 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.93 (2026-12-26)
+
+- Turn **Requestable** on for all secrets, a folder or one secret from the right-click menu in the sidebar. The closest setting wins, so you can turn it on for everything and make exceptions. A secret you turned it off for earlier counts as an exception; the list shows "not requestable".
+- While Bitwarden is connected, agents with their own key are told when they connect to use the secrets tools instead of asking for a credential in chat. Reconnect your agents to get this.
+- The Secrets page links to Bitwarden, where you add secrets and change their values.
+
 ## 0.0.92 (2026-12-26)
 
 - Delete secrets in the web UI: right-click one, or select several and choose **Delete selected**. They go to Bitwarden's trash, where you can restore them for 30 days. Agents can't delete secrets.
