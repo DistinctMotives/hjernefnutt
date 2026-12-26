@@ -456,14 +456,14 @@
   .bw-row > summary::-webkit-details-marker { display:none; } .bw-row > summary:hover { background:var(--hover); }
   .bw-row > summary .chev { width:12px; height:12px; color:var(--mut); transition:transform .12s; } .bw-row[open] > summary .chev { transform:rotate(90deg); }
   .bw-row > summary svg.i:not(.chev) { color:var(--mut); } .bw-row .badge, .bw-line .badge { white-space:nowrap; flex:none; }
-  .bw-row .nm { overflow-wrap:anywhere; } .bw-group > .bw-row .nm, .bw-none { font-weight:600; } .bw-none { padding:6px 8px 6px 29px; }
-  .bw-row summary .mut, .bw-none .mut { font-size:12.5px; font-weight:400; }
+  .bw-row .nm { overflow-wrap:anywhere; } .bw-fold > summary .nm { font-weight:600; } .bw-fold > summary a { color:inherit; text-decoration:none; } .bw-fold > summary a:hover { text-decoration:underline; }
+  .bw-row summary .mut { font-size:12.5px; font-weight:400; }
   .bw-who { margin-left:auto; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 6px; }
   .bw-body { margin:2px 0 12px 13px; padding:2px 8px 4px 16px; border-left:1px solid var(--line); }
   .bw-list { display:grid; grid-template-columns:fit-content(40%) auto auto 1fr; column-gap:22px; margin-bottom:10px; }
   .bw-line { display:grid; grid-column:1/-1; grid-template-columns:subgrid; align-items:center; min-height:40px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
   .bw-line .badge { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; } .bw-line .lnk { justify-self:end; color:var(--acc); padding-right:0; }
-  .bw-line small { font-size:12.5px; color:var(--mut); } .bw-row[open] > summary .bw-who { display:none; } .bw-del { margin:12px 0 6px; }
+  .bw-line small { font-size:12.5px; color:var(--mut); } .bw-row[open]:not(.bw-fold) > summary .bw-who { display:none; } .bw-del { margin:12px 0 6px; }
   .bw-opt { display:flex; gap:10px; margin:12px 0 8px; cursor:pointer; } .bw-opt input { flex:none; width:16px; height:16px; margin:2px 0 0; accent-color:var(--acc); }
   .bw-opt small, .bw-id { display:block; color:var(--mut); font-size:12.5px; } .bw-id { font-family:var(--mono); overflow-wrap:anywhere; }
   .bw-foot { display:flex; flex-wrap:wrap; align-items:center; gap:0 6px; margin:34px 0 0; padding-top:14px; border-top:1px solid var(--line); color:var(--mut); } .bw-foot .lnk { color:var(--acc); }
@@ -1945,7 +1945,7 @@ $('#key-list').addEventListener('click', e => { const a = e.target.closest('[dat
 // ---------- secrets: names from Bitwarden, grouped in folders kept here, and which agents may use them ----------
 let bw = null, bwQuery = '', bwLoad = 0, bwAt = '', bwSel = '';  // bw: the last catalog; bwAt: the open folder ('' = all); bwSel: the open secret
 let bwNames = null;  // id → name of secrets, folders and keys, for the live feed
-const bwOpen = new Set();
+const bwOpen = new Set(), bwFolded = new Set(parse(store.bwFolded, []));  // folders fold here apart from the sidebar: they start open
 $('#bw-setup input[name=url]').oninput = e => {
   const m = e.target.value.match(/^https:\/\/vault\.bitwarden\.(com|eu)\//i);
   if (m) e.target.form.elements.region.value = m[1].toLowerCase() === 'com' ? 'us' : 'eu';
@@ -2138,22 +2138,23 @@ function bwRender(focus = '') {
         : keys.length ? '' : '<p class="note-msg">Give each agent its own key under <a href="#/keys" style="color:var(--acc)">API keys</a> first.</p>'}
       ${r === creation ? '' : bwOpt(r)}${secret ? `<span class="bw-id">${esc(r.id)}</span><button class="btn danger bw-del" data-remove="${esc(r.id)}">Delete secret…</button>` : ''}`;
   };
-  const panel = r => {
-    const folder = folders.includes(r), n = folder && secrets.filter(s => s.folder === r.id).length;
-    return `<details class="bw-row" data-row="${esc(r.id)}" ${bwOpen.has(r.id) ? 'open' : ''}>
-      <summary>${I.chev}${folder ? folderIcon(bwDirId(r.id)) : ''}<span class="nm">${r === creation ? 'Agents that may add secrets' : esc(r.name)}</span>${folder ? `<span class="mut">${n}</span>` : ''}${r === creation ? '' : r.visible === false && bwInherits(bwParent(r)) ? '<span class="mut">not requestable</span>' : r.visible ? '<span class="mut">requestable</span>' : ''}
-        <span class="bw-who">${keys.filter(k => bwAllowed(r, k)).map(k => badge(k.name)).join('') || '<span class="mut">No agents</span>'}</span></summary>
+  const about = r => `${r === creation ? '' : r.visible === false && bwInherits(bwParent(r)) ? '<span class="mut">not requestable</span>' : r.visible ? '<span class="mut">requestable</span>' : ''}
+        <span class="bw-who">${keys.filter(k => bwAllowed(r, k)).map(k => badge(k.name)).join('') || '<span class="mut">No agents</span>'}</span>`;
+  const panel = r => `<details class="bw-row" data-row="${esc(r.id)}" ${bwOpen.has(r.id) ? 'open' : ''}>
+      <summary>${I.chev}<span class="nm">${r === creation ? 'Agents that may add secrets' : esc(r.name)}</span>${about(r)}</summary>
       <div class="bw-body">${body(r)}</div></details>`;
-  };
   const items = fid => secrets.filter(s => (bwParent(s)?.id || '') === fid).map(s => `<div class="bw-item" data-name="${esc(s.name)}">
     <input type="checkbox" aria-label="Select ${esc(s.name)}" value="${esc(s.id)}">${panel(s)}</div>`).join('');
+  // the arrow folds a folder's secrets, its name opens the folder: the same as in the sidebar
+  const group = f => `<details class="bw-group bw-row bw-fold" data-fold="${esc(f?.id || '')}" data-name="${esc(f?.name || '')}" ${bwFolded.has(f?.id || '') ? '' : 'open'}>
+      <summary>${I.chev}${f ? `${folderIcon(bwDirId(f.id))}<a class="nm" href="#/secrets/${esc(f.id.slice(7))}">${esc(f.name)}</a>` : '<span class="nm">No folder</span>'}<span class="mut">${secrets.filter(s => (bwParent(s)?.id || '') === (f?.id || '')).length}</span>${f ? about(f) : ''}</summary>
+      ${items(f?.id || '')}</details>`;
   const loose = items(''), shown = at ? secrets.filter(s => s.folder === at.id) : secrets;
   const requests = !at && pending.length ? `<p><a href="#/inbox" style="color:var(--acc)">${pending.length} request${pending.length === 1 ? '' : 's'} waiting in your Inbox</a></p>` : '';
   box.innerHTML = `${requests}${at || !secrets.length ? '' : bwOpt(creation)}${at ? `<div class="glabel" style="margin-top:0">Access to the folder</div>${body(at)}<div class="glabel">Secrets</div>` : ''}
     <div class="bw-tools" ${shown.length || !at ? '' : 'hidden'}><input class="txt" type="search" aria-label="Find a secret" placeholder="Find a secret…" id="bw-search">
       ${at ? '' : '<button class="btn" data-new>New folder…</button>'}<button class="btn" data-move disabled>Move selected</button><button class="btn danger" data-remove-sel hidden>Delete selected</button></div>
-    <div id="bw-items">${at ? `<div class="bw-group">${items(at.id)}</div>` : `${folders.map(f => `<div class="bw-group" data-name="${esc(f.name)}">${panel(f)}${items(f.id)}</div>`).join('')}
-      ${loose ? `<div class="bw-group">${folders.length ? '<div class="bw-none">No folder</div>' : ''}${loose}</div>` : ''}`}</div>
+    <div id="bw-items">${at ? `<div class="bw-group">${items(at.id)}</div>` : folders.map(group).join('') + (!loose ? '' : folders.length ? group() : `<div class="bw-group">${loose}</div>`)}</div>
     <p class="note-msg" data-empty hidden>${shown.length ? 'No secret with that name.' : at ? 'This folder is empty. Drag secrets here in the sidebar, or select them on the Secrets page and move them.' : 'No secrets in the Bitwarden project yet. Add one there, then refresh.'}</p>
     ${at ? '' : `<div class="glabel">New secrets</div>${panel(creation)}
     <div class="bw-foot"><span>Your secrets are stored in <a href="https://vault.bitwarden.${region === 'us' ? 'com' : 'eu'}/#/sm" target="_blank" rel="noopener" style="color:var(--acc)">Bitwarden ${esc(region.toUpperCase())}</a>. To add one or change its value, do it there, then refresh this page.</span><button class="lnk" data-refresh>Refresh</button></div>`}`;
@@ -2165,6 +2166,7 @@ function bwRender(focus = '') {
       const all = (g.dataset.name || '').toLowerCase().includes(q);  // a folder's name brings up everything in it
       for (const i of g.querySelectorAll('.bw-item')) i.hidden = !all && !i.dataset.name.toLowerCase().includes(q);
       g.hidden = !!q && !all && !g.querySelector('.bw-item:not([hidden])');
+      if (g.dataset.fold !== undefined) g.open = !!q || !bwFolded.has(g.dataset.fold);  // a search looks inside folded folders too
     }
     box.querySelector('[data-empty]').hidden = q ? !!box.querySelector('.bw-group:not([hidden])') : !!shown.length;
     const n = checked().length; move.disabled = !n; move.textContent = n ? `Move ${n} selected` : 'Move selected';
@@ -2172,7 +2174,10 @@ function bwRender(focus = '') {
   };
   search.value = bwQuery; search.oninput = filter; $('#bw-items').onchange = filter; filter();
   for (const d of box.querySelectorAll('[data-row]')) d.ontoggle = () => d.open ? bwOpen.add(d.dataset.row) : bwOpen.delete(d.dataset.row);
-  if (focus) ([...box.querySelectorAll('[data-row]')].find(d => d.dataset.row === focus)?.querySelector('summary') || [...box.querySelectorAll('[data-visible]')].find(x => x.dataset.visible === focus))?.focus();  // the list was redrawn: keep the keyboard's place
+  for (const d of box.querySelectorAll('[data-fold]')) d.ontoggle = () => { if (bwQuery.trim()) return;
+    d.open ? bwFolded.delete(d.dataset.fold) : bwFolded.add(d.dataset.fold); store.bwFolded = JSON.stringify([...bwFolded]); };
+  const last = focus && ([...box.querySelectorAll('[data-row], [data-fold]')].find(d => (d.dataset.row ?? d.dataset.fold) === focus)?.querySelector('summary') || [...box.querySelectorAll('[data-visible]')].find(x => x.dataset.visible === focus));
+  if (last) { const g = last.closest('.bw-item')?.closest('[data-fold]'); if (g) g.open = true; last.focus(); }  // the list was redrawn: keep the keyboard's place
   if (!at) { box.querySelector('[data-refresh]').onclick = () => bwRefresh(); box.querySelector('[data-new]').onclick = bwNewFolder; }
   move.onclick = () => bwMove(checked()); remove.onclick = () => bwRemove(checked());
   for (const el of box.querySelectorAll('[data-remove]')) el.onclick = () => bwRemove([el.dataset.remove]);

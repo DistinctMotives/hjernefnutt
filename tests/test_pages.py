@@ -322,9 +322,16 @@ def test_secret_folders_on_phone(server):
         page.locator("#ask-ok").click()
         sync_api.expect(page.locator("#ask-b")).to_contain_text("Agent (Read, permanent)")
         page.locator("#ask-ok").click()
-        group = page.locator(".bw-group", has=page.locator(f'[data-row="{fid}"]'))
+        group = page.locator(".bw-group", has=page.get_by_role("link", name="Servers"))
         sync_api.expect(group.locator(".bw-item")).to_have_count(2)
-        page.locator("#bw-search").fill("deploy")
+        chevron, names = group.locator("> summary .chev"), page.locator(".bw-item:visible")
+        with page.expect_response(lambda r: r.url.endswith("/api/prefs") and "bwFolded" in (r.request.post_data or "")):
+            chevron.click()
+        sync_api.expect(names).to_have_count(0)
+        page.reload()
+        sync_api.expect(group).to_be_visible()
+        sync_api.expect(names).to_have_count(0)  # stays folded
+        page.locator("#bw-search").fill("deploy")  # but a search looks inside
         sync_api.expect(page.locator(".bw-item:visible")).to_have_count(1)
         page.locator(".bw-item:visible summary").click()
         sync_api.expect(page.locator(".bw-item:visible .bw-line > span")).to_have_text(["Agent", "Read from Servers", "Permanent"])
