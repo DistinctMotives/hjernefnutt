@@ -89,7 +89,17 @@ rename, color or delete it.
 4. To make an exception, open a secret, choose **Change** next to the agent and then **Block**. **Use folder access** removes the exception. Exceptions follow secrets when moved.
 5. Dragging a secret onto **secrets**, or deleting its folder, removes inherited access. Hjernefnutt stores this grouping locally and leaves the Bitwarden project unchanged.
 
-Agents can put new secrets in folders and make new folders, if you allow it (step 5 below). Only you can move secrets, or rename and delete folders. Requestable names and permission to create credentials are managed separately.
+Agents can put new secrets in folders and make new folders, if you allow it (step 5 below). Only you can move secrets, or rename and delete folders. Permission to create credentials is managed separately.
+
+**Requestable** lets every agent with its own key see a secret's name and ID and ask you for it. The value stays closed until you approve.
+Turn it on for one secret, for a folder (open it), or for everything (**All secrets requestable** at the top of the Secrets page). On a folder or on
+everything it also covers secrets added later.
+
+## Delete secrets
+
+Right-click a secret and choose **Delete secret…**, or select several on the Secrets page and choose **Delete selected**. Only you can delete; agents have no tool for it.
+Deleted secrets go to **Trash** in Bitwarden Secrets Manager, where you can restore them for 30 days. A restored secret comes back outside any folder, with no agents.
+Deleting doesn't revoke the credential: an agent that already read it can still use it until you rotate it with the service that issued it.
 
 ## Try the approval flow
 
@@ -104,7 +114,7 @@ Agents can put new secrets in folders and make new folders, if you allow it (ste
 5. To add credentials, call `request_create_secret(folder="Media")`, or leave out `folder`. Repeat to check approval.
    The owner can allow one creation within an hour, a duration, or permanent creation. After approval call
    `create_secret(name, value, folder="Media")`. The single-use grant is spent before the outbound request, even if it fails.
-   Check Bitwarden before retrying. A secret outside any folder starts hidden with no grants, even for its creator.
+   Check Bitwarden before retrying. A secret outside any folder starts with no grants, even for its creator, and hidden unless all secrets are requestable.
    Only direct writers can create or update credentials. Review and read-only keys can request read access.
 
 How folders work for agents that add secrets:
@@ -120,4 +130,4 @@ How folders work for agents that add secrets:
 Revocation and expiration block future calls. They cannot recall copies already made or cancel in-flight calls.
 Never put credentials in notes, requests, labels or secret names. Live and the audit log record operations
 and IDs. The secret tools omit values and provider error details. `update_secret(secret_id, value)` replaces the
-stored value only. Rotate the actual credential with the issuing service separately. Delete secrets in Bitwarden.
+stored value only. Rotate the actual credential with the issuing service separately.

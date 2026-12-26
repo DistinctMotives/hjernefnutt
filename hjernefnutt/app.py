@@ -15,13 +15,14 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 import httpx
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from meilisearch import Client
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import bitwarden, chat, clip, digest, mcp_server, reminders
 from . import meili as bundled_meili
@@ -391,12 +392,25 @@ def secret_folder(body: SecretFolder):
     return {"id": fid}
 
 
-@app.post("/api/bitwarden/access")
-def secret_access(body: SecretGrant):
-    from uuid import UUID
+class SecretDelete(BaseModel):
+    ids: list[UUID] = Field(min_length=1)
+
+
+@app.post("/api/bitwarden/delete")
+def secret_delete(body: SecretDelete):
     if not secrets_access:
         raise HTTPException(404)
-    sid = body.sid if body.sid == "create" or body.sid.startswith("folder:") else str(UUID(body.sid))
+    gone = secrets_access.delete([str(i) for i in body.ids])
+    mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
+                                  "tool": "secret_delete", "args": {"ids": gone}, "ms": 0})
+    return {"deleted": gone}
+
+
+@app.post("/api/bitwarden/access")
+def secret_access(body: SecretGrant):
+    if not secrets_access:
+        raise HTTPException(404)
+    sid = body.sid if body.sid in ("create", "all") or body.sid.startswith("folder:") else str(UUID(body.sid))
     if not 0 <= body.minutes <= 525600:
         raise HTTPException(400, "Choose a duration of up to one year or permanent access")
     try:

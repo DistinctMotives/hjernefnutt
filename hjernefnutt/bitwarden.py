@@ -69,6 +69,14 @@ class Bitwarden:
         api.update(org, secret.id, secret.key, value, secret.note, [project])
         return {"updated": True}
 
+    def delete(self, ids):
+        """Move secrets to Bitwarden's trash. Returns the ones it took; it can refuse some and delete the rest."""
+        api, org, project = self.connect()
+        mine = {str(s.id) for s in api.list(org).data.data if s.organization_id == org and s.project_ids == [project]}
+        if not set(ids) <= mine:
+            raise Unavailable()
+        return [str(r.id) for r in api.delete([UUID(i) for i in ids]).data.data if not r.error]
+
 
 def remote(fn, *args):
     try:
@@ -148,6 +156,16 @@ class Access:
             _write_private(self.path, state)
             return fid
 
+    def delete(self, ids):
+        """The owner deletes secrets. Their access rules go too, so one restored in Bitwarden comes back with no agents."""
+        gone = remote(self.provider.delete, ids)
+        with self.lock:
+            state = self._state()
+            for sid in gone:
+                state.pop(sid, None)
+            _write_private(self.path, state)
+        return gone
+
     @staticmethod
     def revision(state):
         return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
@@ -158,6 +176,11 @@ class Access:
         if direct:
             return {} if direct["mode"] == "block" else direct
         return cls._grant(state.get(row.get("folder"), {}), key)
+
+    @staticmethod
+    def _visible(state, row):
+        """Requestable: set on the secret, on its folder, or on everything ("all")."""
+        return any(r.get("visible") for r in (row, state.get(row.get("folder"), {}), state.get("all", {})))
 
     def pending(self):
         """How many requests wait for the owner. Local only: polled every minute, so it never calls Bitwarden."""
@@ -177,7 +200,7 @@ class Access:
                     for row in gone:
                         del row["requests"]
                     _write_private(self.path, state)
-                create = {"id": "create", "name": "Create new secrets", **state.get("create", {})}
+                create = {"id": "create", "name": "Create new secrets", **state.get("create", {}), "all": bool(state.get("all", {}).get("visible"))}
                 folders = [{"id": fid, **r} for fid, r in state.items() if fid.startswith("folder:")]
                 create["revision"] = self.revision(state)
                 return [create, *folders] + [{"id": sid, "name": name, **state.get(sid, {})} for sid, name in names.items()]
@@ -186,7 +209,7 @@ class Access:
             for sid, name in names.items():
                 row = state.get(sid, {})
                 grant = self._effective(state, row, key)
-                if grant or row.get("visible"):
+                if grant or self._visible(state, row):
                     folder = state.get(row.get("folder"), {}).get("name") if grant else None
                     result.append({"id": sid, "name": name, "mode": "request", **grant, **({"folder": folder} if folder else {}),
                                    "pending": row.get("requests", {}).get(kid)})
@@ -203,21 +226,25 @@ class Access:
         folder_mode: the key's access to that folder if creating a secret makes it (read, write or none)."""
         extra = {"folder": self._folder_name(folder), "folder_mode": folder_mode} if folder and sid == "create" else {}
         is_folder = sid.startswith("folder:")
-        if not is_folder and mode not in ("hide", "deny", "dismiss", "block", "inherit") and sid != "create" and sid not in remote(self.provider.catalog):
+        if not is_folder and mode not in ("hide", "deny", "dismiss", "block", "inherit") and sid not in ("create", "all") and sid not in remote(self.provider.catalog):
             raise ValueError("Refresh the secret list")
         with self.lock:
             state = self._state()
-            if is_folder and (sid not in state or mode not in ("read", "write", "deny")):
+            if is_folder and (sid not in state or mode not in ("read", "write", "deny", "show", "hide")):
                 raise ValueError("Invalid folder permission")
+            if sid == "all" and mode not in ("show", "hide"):
+                raise ValueError("Invalid permission")
             if sid == "create" and mode in ("block", "inherit"):
                 raise ValueError("Invalid permission")
             row = state.setdefault(sid, {})
             if mode in ("show", "hide"):
                 if sid == "create":
                     raise ValueError("Invalid permission")
+                before = [r for r in state.values() if self._visible(state, r)]
                 row["visible"] = mode == "show"
-                if mode == "hide":
-                    row.pop("requests", None)
+                for r in before:  # no longer requestable: drop what was asked. "create" is never on or off here
+                    if r is not state.get("create") and not self._visible(state, r):
+                        r.pop("requests", None)
             else:
                 key = self._key(kid)
                 if mode in ("once", "write") and (key["readonly"] or key["review"]):
@@ -254,7 +281,9 @@ class Access:
                 _write_private(self.path, state)
                 return {"pending": True}
             if action == "request":
-                if not (row.get("visible") or grant) or mode == "write" and (key["readonly"] or key["review"]):
+                if not row and self._visible(state, row) and sid not in remote(self.provider.catalog):
+                    raise PermissionError("Access denied")  # everything is requestable, but this isn't a secret
+                if not (self._visible(state, row) or grant) or mode == "write" and (key["readonly"] or key["review"]):
                     raise PermissionError("Access denied")
                 row.setdefault("requests", {})[kid] = mode
                 _write_private(self.path, state)

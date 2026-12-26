@@ -347,6 +347,20 @@ def test_secrets_sidebar(server):
             secret["folder"] = route.request.post_data_json["fid"]
             route.fulfill(json={"id": secret["folder"]})
 
+        def access(route):
+            sent = route.request.post_data_json
+            assert (sent["sid"], sent["mode"]) == ("all", "show")
+            rows[0]["all"] = True
+            route.fulfill(json={"ok": True})
+
+        def delete(route):
+            deleted.extend(route.request.post_data_json["ids"])
+            rows.remove(secret)
+            route.fulfill(json={"deleted": deleted})
+
+        deleted = []
+        page.route("**/api/bitwarden/access", access)
+        page.route("**/api/bitwarden/delete", delete)
         page.route("**/api/bitwarden/folder", move)
         page.locator("#secret-nav").click()
         sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Secrets")
@@ -361,4 +375,14 @@ def test_secrets_sidebar(server):
         assert page.url.endswith("#/secrets/" + fid[7:])
         page.go_back()
         sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Secrets")
+        page.locator('[data-visible="all"]').check()
+        inherited = page.locator(f'[data-visible="{sid}"]')
+        sync_api.expect(inherited).to_be_disabled()
+        sync_api.expect(inherited).to_be_checked()
+        page.locator(f'[data-row="{sid}"] > summary').click()
+        page.locator(f'[data-remove="{sid}"]').click()
+        sync_api.expect(page.locator("#ask-b")).to_contain_text("Agents that lose access: Agent.")
+        page.locator("#ask-ok").click()
+        sync_api.expect(page.locator(f'[data-sid="{sid}"]')).to_have_count(0)
+        assert deleted == [sid]
         page.context.close()

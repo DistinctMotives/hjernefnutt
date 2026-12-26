@@ -134,6 +134,7 @@ def test_provider_with_sdk_wire_format(tmp_path, monkeypatch, region, domain):
                   creationDate="2026-01-01T00:00:00Z", revisionDate="2026-01-01T00:00:00Z")
     config = tmp_path / "config.json"
     config.write_text(json.dumps(dict(organization=org, project=project, token="fixture", region=region)))
+    refuse = False
     class Transport:
         def __init__(self, settings):
             s = json.loads(settings)
@@ -149,6 +150,8 @@ def test_provider_with_sdk_wire_format(tmp_path, monkeypatch, region, domain):
                 if op.get("list"):
                     result = {"data": [dict(organizationId=org, id=sid, key="Test", projectIds=[project]),
                                        dict(organizationId=org, id=str(uuid4()), key="Other", projectIds=[str(uuid4())])]}
+                elif op.get("delete"):
+                    result = {"data": [{"id": i, "error": "no access" if refuse else None} for i in op["delete"]["ids"]]}
                 else:
                     if op.get("update"):
                         assert op["update"]["note"] == "keep me" and op["update"]["projectIds"] == [project]
@@ -161,6 +164,11 @@ def test_provider_with_sdk_wire_format(tmp_path, monkeypatch, region, domain):
     assert eu.perform("read", sid, "", "") == {"value": "example"}
     assert eu.perform("update", sid, "fresh", "") == {"updated": True}
     assert eu.perform("create", "create", "test", "Test") == {"id": sid}
+    assert eu.delete([sid]) == [sid]
+    refuse = True
+    assert eu.delete([sid]) == []
+    with pytest.raises(bitwarden.Unavailable):
+        eu.delete([str(uuid4())])  # not in this project
     secret["projectId"] = str(uuid4())
     with pytest.raises(bitwarden.Unavailable):
         eu.perform("read", sid, "", "")
@@ -222,6 +230,49 @@ def test_agent_adds_to_folders(setup):
     for bad in ("x" * 81, "a\nb"):
         with pytest.raises(bitwarden.Refused):
             a.call(k, "request_create", "create", folder=bad)
+
+
+def test_owner_deletes_secrets(setup):
+    a, k, sid = setup
+    kept = str(uuid4())
+    a.set_access(sid, k, "read", 0)
+    state = a._state() | {kept: {"visible": True}}
+    a.path.write_text(json.dumps(state))
+    a.provider.delete = lambda ids: [i for i in ids if i != kept]  # Bitwarden refuses one of them
+    assert a.delete([sid, kept]) == [sid]
+    assert a._state() == {kept: {"visible": True}}  # restored in Bitwarden later: back with no agents
+    a.provider.delete = lambda ids: 1 / 0
+    with pytest.raises(bitwarden.Unavailable):
+        a.delete([kept])
+    assert kept in a._state()
+
+
+def test_requestable_folder_and_everything(setup):
+    a, k, sid = setup
+    fid = a.folder("new", name="Media", revision=a.catalog()[0]["revision"])
+    a.folder("move", fid=fid, ids=[sid], revision=a.catalog()[0]["revision"])
+    ask = lambda s=sid: a.call(k, "request", s, mode="read")  # noqa: E731
+    a.call(k, "request_create", "create")
+    for where in (fid, "all"):
+        with pytest.raises(PermissionError):
+            ask()
+        a.set_access(where, "", "show", 0)
+        assert [r["mode"] for r in a.catalog(k)] == ["request"] and "folder" not in a.catalog(k)[0]
+        with pytest.raises(PermissionError):
+            a.call(k, "read", sid)  # the name, not the value
+        with pytest.raises(PermissionError):
+            ask(str(uuid4()))  # not a secret: leaves nothing in the Inbox
+        ask()
+        assert a.pending() == 2
+        a.set_access(where, "", "hide", 0)
+        assert a.pending() == 1 and not a.catalog(k)  # the request to add a secret stays
+    a.set_access("all", "", "show", 0)
+    a.set_access(sid, "", "show", 0)
+    ask()
+    a.set_access(sid, "", "hide", 0)
+    assert a.pending() == 2  # still requestable through "all"
+    with pytest.raises(ValueError):
+        a.set_access("all", k, "read", 0)
 
 
 def test_pending_counts_without_calling_bitwarden(setup, monkeypatch):
