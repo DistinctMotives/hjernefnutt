@@ -1,5 +1,6 @@
 """Owner-managed grants. Only opaque IDs, permissions and pending requests persist locally."""
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -19,17 +20,29 @@ class EU:
         self.org, self.project = UUID(settings["organization"]), UUID(settings["project"])
         self.scope = f"{self.org}-{self.project}"
 
-    def connect(self):
+    @staticmethod
+    def login(settings):
         from bitwarden_sdk import BitwardenClient, ClientSettings, DeviceType
-        settings = json.loads(self.config.read_text())
-        if (UUID(settings["organization"]), UUID(settings["project"])) != (self.org, self.project):
-            raise Unavailable()
         client = BitwardenClient(ClientSettings(api_url="https://api.bitwarden.eu",
                                                 identity_url="https://identity.bitwarden.eu",
                                                 device_type=DeviceType.SDK, user_agent="hjernefnutt"))
         if not client.auth().login_access_token(settings["token"]).data.authenticated:
             raise Unavailable()
-        return client.secrets(), self.org, self.project
+        return client
+
+    def connect(self):
+        settings = json.loads(self.config.read_text())
+        if (UUID(settings["organization"]), UUID(settings["project"])) != (self.org, self.project):
+            raise Unavailable()
+        return self.login(settings).secrets(), self.org, self.project
+
+    @classmethod
+    def verify(cls, settings):
+        client = cls.login(settings)
+        project = client.projects().get(UUID(settings["project"])).data
+        if str(project.id) != settings["project"] or str(project.organization_id) != settings["organization"]:
+            raise Unavailable()
+        return project.name
 
     def catalog(self):
         api, org, project = self.connect()
@@ -161,3 +174,15 @@ class Access:
                 del row["grants"][kid]
                 _write_private(self.path, state)
             return remote(self.provider.perform, action, sid, value, name)
+
+
+def configure(path, keys, url, token):
+    match = re.fullmatch(r"https://vault\.bitwarden\.eu/#/sm/([a-fA-F0-9-]{36})/projects/([a-fA-F0-9-]{36})(?:/secrets)?/?", url.strip())
+    if not match or not token.strip() or len(token) > 8192:
+        raise ValueError("Enter the Bitwarden EU project URL and a machine account access token")
+    org, project = (str(UUID(x)) for x in match.groups())
+    settings = {"organization": org, "project": project, "token": token.strip()}
+    name = remote(EU.verify, settings)
+    _write_private(path, settings)
+    provider = EU(path)
+    return name, Access(provider, path.parent / f"bitwarden-{provider.scope}.json", keys)

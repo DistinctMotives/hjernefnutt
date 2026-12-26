@@ -527,6 +527,12 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     if secrets_access:
         writes.update({"create_secret", "update_secret", "request_create_secret"})
 
+        def connected():
+            access = secrets_access() if callable(secrets_access) else secrets_access
+            if not access:
+                raise PermissionError("Bitwarden is not configured")
+            return access
+
         def principal(ctx, sid=None):
             _access(ctx, True)
             kid = getattr(_request(ctx).state, "kid", "") or ""
@@ -539,32 +545,32 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         @tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
         def list_secrets(ctx: Context) -> list[dict]:
             """Bitwarden names and IDs available to this key, permissions, pending requests and expiry (Unix seconds). No values."""
-            return secrets_access.catalog(principal(ctx))
+            return connected().catalog(principal(ctx))
 
         @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True))
         def request_secret(secret_id: UUID, ctx: Context, mode: Literal["read", "write"] = "read") -> dict:
             """Ask the owner for read or read/write access to a listed Bitwarden secret. Check list_secrets later."""
-            return secrets_access.call(principal(ctx, secret_id), "request", str(secret_id), mode=mode)
+            return connected().call(principal(ctx, secret_id), "request", str(secret_id), mode=mode)
 
         @tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
         def read_secret(secret_id: UUID, ctx: Context) -> dict:
             """Return a granted Bitwarden value to this client. It may enter chat history. Never copy it into notes."""
-            return secrets_access.call(principal(ctx, secret_id), "read", str(secret_id))
+            return connected().call(principal(ctx, secret_id), "read", str(secret_id))
 
         @tool(annotations=ToolAnnotations(openWorldHint=True))
         def update_secret(secret_id: UUID, value: str, ctx: Context) -> dict:
             """Replace only the stored value. Requires read/write. This does not rotate the upstream credential."""
-            return secrets_access.call(principal(ctx, secret_id), "update", str(secret_id), value=value)
+            return connected().call(principal(ctx, secret_id), "update", str(secret_id), value=value)
 
         @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True))
         def request_create_secret(ctx: Context) -> dict:
             """Ask the owner to allow creation before supplying a credential. Repeat to check approval. No secret data."""
-            return secrets_access.call(principal(ctx), "request_create", "create")
+            return connected().call(principal(ctx), "request_create", "create")
 
         @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True))
         def create_secret(name: str, value: str, ctx: Context) -> dict:
             """Store a new Bitwarden secret. Requires creation permission. No key automatically gets access."""
-            result = secrets_access.call(principal(ctx), "create", "create", value=value, name=name)
+            result = connected().call(principal(ctx), "create", "create", value=value, name=name)
             if (rec := _audit_record.get()) is not None:
                 rec["secret_id"] = result["id"]
             return result

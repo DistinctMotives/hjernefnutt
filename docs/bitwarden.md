@@ -11,30 +11,33 @@ Use a separate named key for each trust boundary. Client labels have no effect o
 2. Create a [machine account](https://bitwarden.com/help/machine-accounts/) and grant **Can read, write**
    on just this project. Keep other credentials outside it. The server can access everything the machine
    account can reach. The per-agent checks run in Hjernefnutt.
-3. Copy the organization and project UUIDs and generate a machine account access token.
-   Store the following JSON in a private file outside the repository, vaults and uploaded files.
-   Give only the app user read access (UID 1000 in Docker). Keep the token out of chat and command lines.
+3. Open the project and copy its full browser URL. Generate a machine account access token.
+   Keep the token out of chat and command lines.
 
-```json
-{
-  "organization": "<organization UUID>",
-  "project": "<project UUID>",
-  "token": "<machine account access token>"
-}
-```
-
-## Enable the optional SDK
+## Connect in the web UI
 
 The standard images omit the Bitwarden SDK. Review the [SDK license](https://github.com/bitwarden/sdk-sm/blob/main/LICENSE)
 before enabling it. For a private installation build locally with
 `docker build --build-arg BITWARDEN_EXTRA=1 -t hjernefnutt:bitwarden .`.
-Mount the file read-only at `/run/secrets/bitwarden.json`, set `BITWARDEN_CONFIG=/run/secrets/bitwarden.json`
-and restart. For a source checkout use `uv sync --extra bitwarden` and set `BITWARDEN_CONFIG` to the absolute
-path of the file. Reconnect MCP clients after enabling. Leave the variable unset to disable the integration.
+For a source checkout use `uv sync --extra bitwarden`. Reconnect MCP clients after enabling the SDK.
+
+1. Sign in as owner over HTTPS. Open **API keys → Connect Bitwarden EU**.
+2. Paste the project URL and machine account token. Select **Test and save**.
+3. The server checks project access using Bitwarden EU and saves the connection only on success.
+   Use **Change Bitwarden EU connection** to replace the token. The test checks read access to the project.
+   Test writes separately with a dummy secret.
+
+The token is stored in plaintext in `FILES_DIR/bitwarden-connection.json` with mode 0600.
+Protect that directory and its backups. The UI never returns the saved token.
+Changing projects switches to a separate grants file. Returning to an earlier project reuses its grants.
+
+For externally managed configuration, set `BITWARDEN_CONFIG` to a read-only JSON file with
+`organization` and `project` UUIDs and a `token` string. Restart to apply it. This disables the setup form.
+Keep that file outside the repository, vaults and uploaded files.
 
 API keys, grants and pending requests must be backed up together. The file in `FILES_DIR` named
 `bitwarden-<organization>-<project>.json` contains IDs and access rules. It contains no secret values.
-Changing projects requires restarting and uses a separate grants file.
+
 
 ## Try the approval flow
 

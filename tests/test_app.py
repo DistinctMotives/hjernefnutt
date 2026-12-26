@@ -763,3 +763,31 @@ def test_bitwarden_owner_only(app, client, tmp_path, monkeypatch):
     assert provider.value not in catalog.text and provider.sid in catalog.text
     assert access.call(user["id"], "read", provider.sid)["value"] == provider.value
     app.keys.revoke(user["id"])
+
+
+def test_bitwarden_setup(app, client, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from uuid import uuid4
+    path = tmp_path / "connection.json"
+    for k, v in dict(bw_path=path, bw_sdk=True, bw_managed=True, secrets_access=None).items():
+        monkeypatch.setattr(app, k, v)
+    org, project = str(uuid4()), str(uuid4())
+    url = f"https://vault.bitwarden.eu/#/sm/{org}/projects/{project}/secrets"
+    route = "/api/bitwarden/setup"
+    def verify(data):
+        if data["token"] != "dummy":
+            raise ValueError(data["token"])
+        assert data["organization"] == org and data["project"] == project
+        return "demo"
+    monkeypatch.setattr(app.bitwarden.EU, "verify", staticmethod(verify))
+    assert TestClient(app.app).post(route, json={}).status_code == 401
+    assert client.post(route, json={"url": "https://example.org", "token": "dummy"}).status_code == 400
+    assert not path.exists()
+    ok = client.post(route, json={"url": url, "token": "dummy"})
+    assert ok.json() == {"project": "demo"} and app.secrets_access.provider.project.hex == project.replace("-", "")
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    failure = client.post(route, json={"url": url, "token": "failed-token"})
+    assert failure.status_code == 400 and "failed-token" not in failure.text
+    assert json.loads(path.read_text())["token"] == "dummy"
+    monkeypatch.setattr(app, "bw_managed", False)
+    assert client.post(route, json={}).status_code == 404

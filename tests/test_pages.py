@@ -247,3 +247,27 @@ def test_bitwarden_approval_dialog(server):
                          {"sid": sid, "kid": "key1", "mode": "write", "minutes": 0},
                          {"sid": "create", "kid": "key1", "mode": "once", "minutes": 60}]
         page.context.close()
+
+
+def test_bitwarden_setup_form(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        saved = []
+        page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={
+            "enabled": bool(saved), "setup": True, "rows": [], "keys": []}))
+        def setup(route):
+            saved.append(route.request.post_data_json)
+            route.fulfill(json={"project": "demo"})
+        page.route("**/api/bitwarden/setup", setup)
+        page.goto(server + "/#/keys")
+        page.reload()
+        page.get_by_text("Connect Bitwarden EU", exact=True).click()
+        url = f"https://vault.bitwarden.eu/#/sm/{uuid.uuid4()}/projects/{uuid.uuid4()}/secrets"
+        page.get_by_label("Project URL").fill(url)
+        page.get_by_label("Machine account access token").fill("dummy-token")
+        page.get_by_text("Test and save", exact=True).click()
+        sync_api.expect(page.get_by_text("Change Bitwarden EU connection")).to_be_visible()
+        assert saved == [{"url": url, "token": "dummy-token"}]
+        assert page.locator('#bw-setup input[type=password]').input_value() == ""
+        page.context.close()

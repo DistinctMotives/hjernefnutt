@@ -446,6 +446,10 @@
   .krow code { font:12.5px var(--mono); color:var(--mut); } .krow .r a { color:var(--acc); text-decoration:none; } .kerr { color:var(--bad); }
   .kwarn { color:var(--warn); } .krow.kold > :first-child { opacity:.55; }
   .klegend { display:grid; gap:4px; font-size:13.5px; color:var(--mut); margin:10px 0 6px; padding:10px 14px; border:1px solid var(--line); border-radius:10px; } .klegend b { color:var(--fg); }
+  #bw-setup { margin:20px 0; }
+  #bw-setup summary { cursor:pointer; font-weight:600; }
+  #bw-setup form { padding:16px; border-radius:12px; background:var(--panel); margin-top:10px; border:1px solid var(--line2); }
+  #bw-setup input { display:block; width:100%; margin:6px 0 14px; padding:10px; font:13px var(--mono); }
   #bw { border-top:1px solid var(--line2); margin-top:24px; padding-top:14px; }
   #bw th, #bw td { text-align:left; padding:10px; border-bottom:1px solid var(--line); white-space:nowrap; }
   #bw th { font-size:13px; color:var(--mut); }
@@ -676,7 +680,15 @@ paintTheme(themeOf(themeWanted()));
         <div><b>Review writes</b> lets agents propose new notes and edits for your approval. You handle moves, renames and archiving.</div>
         <div><b>Read-only</b> can search and read, nothing else.</div></div>
       <div style="display:flex;justify-content:flex-end;margin:6px 0 4px"><button type="button" class="btn p" id="key-new">New key</button></div>
-      <div id="key-fresh" hidden></div><div id="key-list"></div><div id="bw" hidden></div></div></section>
+      <div id="key-fresh" hidden></div><div id="key-list"></div><details id="bw-setup" hidden>
+        <summary>Connect Bitwarden EU</summary>
+        <form autocomplete="off">
+          <label>Project URL<input type="url" name="url" required placeholder="https://vault.bitwarden.eu/#/sm/…/projects/…/secrets"></label>
+          <label>Machine account access token<input type="password" name="token" required autocomplete="new-password" spellcheck="false"></label>
+          <p class="mut">Use a machine account limited to one project. The server checks project access before saving the token in a private file. Reconnecting replaces the existing connection.</p>
+          <button class="btn p" type="submit">Test and save</button> <span role="status"></span>
+        </form>
+      </details><div id="bw" hidden></div></div></section>
     <section id="v-table" class="view" hidden></section>
     <section id="v-folder" class="view" hidden></section>
     <section id="v-clip" class="view" hidden></section>
@@ -1894,13 +1906,34 @@ function openSettings() {
 function openKeys() { $('#key-fresh').hidden = true; $('#key-fresh').innerHTML = ''; loadKeys(); }
 $('#key-list').addEventListener('click', e => { const a = e.target.closest('[data-watch]'); if (!a) return;
   e.preventDefault(); live.key = a.dataset.watch; show('live'); });
+$('#bw-setup form').onsubmit = async e => {
+  e.preventDefault();
+  const form = e.currentTarget, button = form.querySelector('button'), status = form.querySelector('[role=status]');
+  button.disabled = true;
+  status.textContent = 'Checking the project…';
+  try {
+    const body = json('POST', {url:form.elements.url.value, token:form.elements.token.value});
+    form.elements.token.value = '';
+    const result = await api('/api/bitwarden/setup', body);
+    form.reset();
+    status.textContent = '';
+    $('#bw-setup').open = false;
+    toast('Connected to ' + result.project);
+    await loadBitwarden();
+  } catch (err) { status.textContent = err.message; }
+  finally { button.disabled = false; }
+};
+$('#bw-setup').addEventListener('toggle', e => { if (!e.target.open) e.target.querySelector('form').reset(); });
 async function loadBitwarden() {
   const box = $('#bw');
   box.hidden = false;
   box.innerHTML = '<p class="mut">Loading Bitwarden EU…</p>';
   try {
-    const {enabled, rows, keys} = await api('/api/bitwarden/catalog', json('POST', {}));
-    if (!enabled) { box.hidden = true; return; }
+    const {enabled, rows, keys, setup, error} = await api('/api/bitwarden/catalog', json('POST', {}));
+    const settings = $('#bw-setup');
+    settings.hidden = !setup;
+    settings.querySelector('summary').textContent = enabled ? 'Change Bitwarden EU connection' : 'Connect Bitwarden EU';
+    if (!enabled) { box.hidden = !error; box.textContent = error || ''; return; }
     const now = Date.now()/1000;
     const pending = rows.flatMap(r => keys.filter(k => r.requests?.[k.id]).map(k => [r,k]));
     const level = (r,k) => {

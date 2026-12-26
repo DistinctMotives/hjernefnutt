@@ -1,5 +1,6 @@
 """hjernefnutt: "mcp" vault (what AIs see over MCP) + "private" vault (local only). Web UI/API for the owner."""
 import mimetypes
+from importlib.util import find_spec
 import asyncio
 import base64
 import contextlib
@@ -83,13 +84,17 @@ if shared.notify:
     reminders.watch_writes(vaults, WRITES, lambda: notify_writes())
 AUDIT = files / "mcp-audit.jsonl"  # one line per MCP tool call (key, tool, compact args; never note text)
 secrets_access = None
-if env.get("BITWARDEN_CONFIG"):
+bw_managed = not env.get("BITWARDEN_CONFIG")
+bw_path = files / "bitwarden-connection.json" if bw_managed else Path(env["BITWARDEN_CONFIG"])
+bw_sdk = find_spec("bitwarden_sdk") is not None
+bw_lock = threading.Lock()
+if bw_sdk and bw_path.exists():
     try:
-        provider = bitwarden.EU(Path(env["BITWARDEN_CONFIG"]))
+        provider = bitwarden.EU(bw_path)
         secrets_access = bitwarden.Access(provider, files / f"bitwarden-{provider.scope}.json", keys)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         logging.error("Bitwarden disabled. Check the configuration file and restart.")
-mcp = mcp_server.build(shared, rerank, secrets_access=secrets_access, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(),
+mcp = mcp_server.build(shared, rerank, secrets_access=(lambda: secrets_access) if bw_sdk else None, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(),
                        conflicts=lambda: _conflicts("mcp"),  # the last scan's conflicts between shared notes only
                        task_reminder=lambda: task_reminder(),
                        patterns=mcp_server.load_patterns(files / "secret-patterns.txt"),  # the mcp vault only, by construction; writes need a key
@@ -326,9 +331,38 @@ class SecretGrant(BaseModel):
 
 @app.post("/api/bitwarden/catalog")
 def secret_catalog():
-    if not secrets_access:
-        return {"enabled": False}
-    return {"enabled": True, "rows": secrets_access.catalog(), "keys": keys.list()}
+    access = secrets_access
+    status = {"setup": bw_sdk and bw_managed}
+    if not access:
+        return {"enabled": False, **status}
+    try:
+        rows = access.catalog()
+    except bitwarden.Unavailable as exc:
+        return {"enabled": False, "error": str(exc), **status}
+    return {"enabled": True, "rows": rows, "keys": keys.list(), **status}
+
+
+@app.post("/api/bitwarden/setup")
+async def setup_bitwarden(request: Request):
+    # Parse manually so validation errors never include the submitted token.
+    if not bw_managed or not bw_sdk:
+        raise HTTPException(404)
+    try:
+        data = await request.json()
+        url, token = data["url"], data["token"]
+        if not isinstance(url, str) or not isinstance(token, str):
+            raise TypeError
+    except (TypeError, ValueError, KeyError):
+        raise HTTPException(400, "Enter a project URL and access token") from None
+
+    def save():
+        global secrets_access
+        with bw_lock:
+            name, secrets_access = bitwarden.configure(bw_path, keys, url, token)
+            return name
+
+    name = await asyncio.to_thread(save)
+    return JSONResponse({"project": name}, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/bitwarden/access")
