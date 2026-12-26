@@ -210,7 +210,7 @@ def _expose(fn):
 
 
 # Identifiers only: note bodies and write content (content, old, new, text, set) never go in the audit log
-AUDIT_ARGS = ("query", "path", "paths", "new_path", "folder", "tag", "section", "heading", "before", "lines", "limit", "offset", "since", "actor", "mine")
+AUDIT_ARGS = ("query", "path", "paths", "new_path", "folder", "tag", "section", "before", "lines", "limit", "offset", "since", "actor", "mine")
 AUDIT_MAX = 5_000_000  # bytes; then the file moves to .1 (one old file kept)
 _audit_lock = threading.Lock()
 log = logging.getLogger("hjernefnutt")

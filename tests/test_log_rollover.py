@@ -123,3 +123,20 @@ def test_health_lists_large_notes(vault, monkeypatch):
     assert (x["path"], x["section"]) == ("projects/big.md", "## Log") and x["size"] > x["section_size"] >= len(log)
     vault.roll_over("projects/big.md", "2026-12-01", "o", x["section"])
     assert vault.health(set())["large"] == []  # nor the note it made
+
+
+@pytest.mark.parametrize("fence", ["~~~", "````"])
+def test_rollover_preserves_fenced_dates_headings_and_example_links(vault, fence):
+    example = f"{fence}md\n```\n- 2020-02-01: example\n- Older entries: [[fake]]\n## Next steps\n{fence}\n"
+    vault.write("p.md", HEAD + example + "\n- 2026-01-01: real\n" + TAIL, "o")
+    result = vault.roll_over("p.md", "2026-02-01", "o")
+    assert example in vault.read("p.md")
+    assert result["moved"] == 1 and "real" in vault.read(result["to"])
+    assert "fake" not in vault.read(result["to"])
+
+
+def test_rollover_keeps_impossible_dates_and_undated_tasks(vault):
+    vault.write("p.md", HEAD + "2026-01-01: old\n\n- [ ] still open\n- 2025-12-31: older\n- 2026-02-31: invalid\n", "o")
+    result = vault.roll_over("p.md", "2026-03-01", "o")
+    assert result["moved"] == 2
+    assert "still open" in vault.read("p.md") and "invalid" in vault.read("p.md")

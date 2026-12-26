@@ -342,13 +342,26 @@ def with_properties(text: str, set_: dict | None, unset: list[str] | None) -> st
 HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 
 
+def _markdown_lines(lines: list[str]):
+    """Pair each line with whether it can start a Markdown block outside a code fence."""
+    fence = ""
+    for line in lines:
+        if fence:
+            yield line, False
+            marker = line.strip()
+            if len(marker) >= len(fence) and not marker.strip(fence[0]):
+                fence = ""
+        else:
+            yield line, True
+            if match := re.match(r"(`{3,}|~{3,})", line.lstrip()):
+                fence = match[1]
+
+
 def outline(text: str) -> list[dict]:
     """Headings with their line ranges: [{heading, level, line, end}], 1-based, end = last line of the section."""
-    lines, out, fence = text.split("\n"), [], False
-    for i, line in enumerate(lines, 1):
-        if line.lstrip().startswith("```"):
-            fence = not fence
-        elif not fence and (m := HEADING.match(line.rstrip("\r"))):
+    lines, out = text.split("\n"), []
+    for i, (line, outside) in enumerate(_markdown_lines(lines), 1):
+        if outside and (m := HEADING.match(line.rstrip("\r"))):
             out.append({"heading": m.group(2), "level": len(m.group(1)), "line": i})
     n = len(lines) - (1 if text.endswith("\n") else 0)
     for j, h in enumerate(out):
@@ -420,13 +433,13 @@ def _log_entries(lines: list[str]) -> list[tuple[str, list[str]]]:
     """A log section's lines as [(date, lines)], in order; date is "" for text that belongs to no dated entry.
     An entry starts at an unindented list item, a paragraph or a sub-heading that begins with an ISO date. When it's
     unclear where one ends, the text stays together under its newest date, so nothing recent passes for old."""
-    out, fence, blank = [("", [])], False, True  # blank: this line can start a paragraph
+    out, blank = [("", [])], True  # blank: this line can start a paragraph
     kind = ctx = ""  # what the current entry started with; the date of the heading or paragraph we're under
     level = hold = 0  # level of the dated heading we're under; of an undated one, whose content stays put
-    for line in lines:
-        new, top = None, bool(line.strip()) and not line[0].isspace() and not fence
+    for line, outside in _markdown_lines(lines):
+        new, top = None, outside and bool(line.strip()) and not line[0].isspace()
         m = HEADING.match(line) if top else None
-        d = found[1] if top and (found := ENTRY_DATE.match(m[2] if m else line)) else ""
+        d = (_day(found[1]) or "") if top and (found := ENTRY_DATE.match(m[2] if m else line)) else ""
         if m:
             n = len(m[1])
             if not (hold and n > hold) and not (level and n > level and not d):
@@ -440,8 +453,12 @@ def _log_entries(lines: list[str]) -> list[tuple[str, list[str]]]:
                 new = (d, "item" if item else "paragraph")
                 if not item and not level:
                     ctx = d
-            elif not d and kind in ("item", "") and (item or blank):  # a sibling of the entry, not part of it
+            elif not d and kind in ("item", "") and (item or blank):
                 new = ("", "")
+            elif not d and kind == "paragraph" and item and not level:
+                # An unindented list after a dated paragraph starts a separate block.
+                new = ("", "")
+                ctx = ""
         if new:
             kind = new[1]
             out.append((new[0], [line]))
@@ -449,8 +466,6 @@ def _log_entries(lines: list[str]) -> list[tuple[str, list[str]]]:
             date_, text = out[-1]
             text.append(line)
             out[-1] = (max(date_, d) if date_ else "", text)
-        if line.lstrip().startswith("```"):
-            fence = not fence
         blank = not line.strip() or bool(m)
     return out
 
@@ -459,10 +474,12 @@ def _joined(*parts: list[str]) -> list[str]:
     """Blocks of lines with a blank line between them, except between two list items."""
     out = []
     for p in parts:
-        while p and not p[0].strip():
-            p = p[1:]
-        while p and not p[-1].strip():
-            p = p[:-1]
+        start, end = 0, len(p)
+        while start < end and not p[start].strip():
+            start += 1
+        while end > start and not p[end - 1].strip():
+            end -= 1
+        p = p[start:end]
         if out and p and not (LIST_ITEM.match(p[0]) and (out[-1][0].isspace() or LIST_ITEM.match(out[-1]))):
             out.append("")
         out += p
@@ -1240,7 +1257,7 @@ class Vault:
 
             kept = [line for d, x in entries if not (d and d < before) for line in x]
             link = f"- Older entries: [[{name}]]"
-            at = next((i for i, line in enumerate(kept) if OLDER.match(line)), None)
+            at = next((i for i, (line, outside) in enumerate(_markdown_lines(kept)) if outside and OLDER.match(line)), None)
             if at is not None:
                 if f"[[{name}]]" not in kept[at]:
                     kept[at] += f", [[{name}]]"

@@ -2851,7 +2851,7 @@ const agentTabs = () => '<h1 class="atitle">Agent stats</h1>';
 let liveTimer = 0;
 const live = {recs: [], key: '', kind: '', paused: false, unseen: 0, lastShown: null, ready: false};
 const LKIND = t => ['search', 'grep_notes', 'list_notes', 'related_notes'].includes(t) ? 'search'
-  : ['write_note', 'edit_note', 'append_note', 'update_properties', 'move_note'].includes(t) ? 'write' : 'read';
+  : ['write_note', 'edit_note', 'append_note', 'update_properties', 'move_note', 'roll_over_log'].includes(t) ? 'write' : 'read';
 function liveStop() { clearTimeout(liveTimer); }
 function liveText(r) {
   const a = r.args || {}, n = x => x ? `<a href="#mcp/${enc(x)}">${esc(x)}</a>` : '?', q = `“${esc(a.query || '')}”`;
@@ -2866,6 +2866,7 @@ function liveText(r) {
     write_note: () => `wrote ${n(a.path)}`, edit_note: () => `edited ${n(a.path)}`,
     append_note: () => a.path?.startsWith(DIR.channels) ? `posted in ${n(a.path)}` : `added to ${n(a.path)}`,
     update_properties: () => `updated the properties of ${n(a.path)}`, move_note: () => `moved ${esc(a.path || '')} → ${n(a.new_path)}`,
+    roll_over_log: () => `moved log entries before ${esc(a.before || '')} out of ${n(a.path)}`,
     wait_for_change: () => `listened for changes in ${n(a.path)}`, whoami: () => 'checked in', current_datetime: () => 'asked for the date and time'};
   const dl = !r.error && r.commit && a.path && r.tool !== 'move_note' ? ` <button class="lnk ldiff" data-path="${esc(a.path)}" data-commit="${esc(r.commit)}">(diff)</button>` : '';
   const t = (V[r.tool] || (() => esc(r.tool) + (a.path ? ' ' + n(a.path) : '')))() + dl;
