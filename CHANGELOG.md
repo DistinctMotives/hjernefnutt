@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.88 (2026-12-26)
+
+Fewer and faster MCP calls for agents. No manual reindex is needed.
+
+- `edit_note` can make several changes to a note in one call: pass `edits=[{"old": ..., "new": ...}, ...]`. They are saved as one commit, and if one fails, nothing is changed. Calls with `old` and `new` work as before.
+- `list_changes` returns one row per note, agent and client, so a busy note no longer fills the list. Rows for several changes show how many (`changes`) and when they began (`first`). `limit` now counts rows, not commits. Use `path` to list every change to a note.
+- Regex searches in `grep_notes` start much faster: 0.15 seconds instead of about 1.9 on one small server. They now need Linux or macOS, as in the container images.
+
 ## 0.0.87 (2026-12-26)
 
 - Updated bundled Meilisearch from 1.60.1 to [1.60.2](https://github.com/meilisearch/meilisearch/releases/tag/v1.60.2), a security update recommended for all users. The upgrade test preserved documents, keyword search and vector search without rebuilding the index.
