@@ -179,8 +179,8 @@ class Access:
 
     @staticmethod
     def _visible(state, row):
-        """Requestable: set on the secret, on its folder, or on everything ("all")."""
-        return any(r.get("visible") for r in (row, state.get(row.get("folder"), {}), state.get("all", {})))
+        """Requestable? The closest setting wins: the secret's own, then its folder's, then the one for everything ("all")."""
+        return next((r["visible"] for r in (row, state.get(row.get("folder"), {}), state.get("all", {})) if "visible" in r), False)
 
     def pending(self):
         """How many requests wait for the owner. Local only: polled every minute, so it never calls Bitwarden."""
@@ -241,7 +241,9 @@ class Access:
                 if sid == "create":
                     raise ValueError("Invalid permission")
                 before = [r for r in state.values() if self._visible(state, r)]
-                row["visible"] = mode == "show"
+                row.pop("visible", None)
+                if self._visible(state, row) != (mode == "show"):  # the same as what it's in: nothing to store, so it follows along
+                    row["visible"] = mode == "show"
                 for r in before:  # no longer requestable: drop what was asked. "create" is never on or off here
                     if r is not state.get("create") and not self._visible(state, r):
                         r.pop("requests", None)

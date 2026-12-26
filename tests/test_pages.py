@@ -349,8 +349,10 @@ def test_secrets_sidebar(server):
 
         def access(route):
             sent = route.request.post_data_json
-            assert (sent["sid"], sent["mode"]) == ("all", "show")
-            rows[0]["all"] = True
+            if sent["sid"] == "all":
+                rows[0]["all"] = sent["mode"] == "show"
+            else:
+                secret["visible"] = sent["mode"] == "show"
             route.fulfill(json={"ok": True})
 
         def delete(route):
@@ -377,8 +379,11 @@ def test_secrets_sidebar(server):
         sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Secrets")
         page.locator('[data-visible="all"]').check()
         inherited = page.locator(f'[data-visible="{sid}"]')
-        sync_api.expect(inherited).to_be_disabled()
         sync_api.expect(inherited).to_be_checked()
+        page.locator(f'#secret-tree [data-sid="{sid}"]').click(button="right")
+        page.get_by_role("menuitem", name="Requestable ✓").click()  # an exception, from the sidebar
+        sync_api.expect(inherited).not_to_be_checked()
+        sync_api.expect(page.locator(f'[data-row="{sid}"] > summary')).to_contain_text("not requestable")
         page.locator(f'[data-row="{sid}"] > summary').click()
         page.locator(f'[data-remove="{sid}"]').click()
         sync_api.expect(page.locator("#ask-b")).to_contain_text("Agents that lose access: Agent.")

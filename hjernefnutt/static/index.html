@@ -1989,12 +1989,17 @@ const bwAllowed = (r, k) => ['read', 'write'].includes(bwGrant(r, k)?.mode) && (
 const bwFolderNamed = name => bw.folders.find(f => f.name.toLowerCase() === name.toLowerCase());
 const bwWants = (r, k) => { const q = r.requests[k.id];  // what a waiting request asks for, in words
   return r !== bw.creation ? (q === 'write' ? 'read and write it' : 'read it') : !q.folder ? 'add a secret' : `add a secret in ${bwFolderNamed(q.folder) ? 'the folder' : 'a new folder,'} ${q.folder}`; };
-// requestable: set on a secret, on its folder or on everything (kept with the creation row)
+// requestable: the closest setting wins, from the secret to its folder to all secrets (kept with the creation row)
+const bwInherits = folder => folder ? bwVisible(folder) : !!bw.creation.all;
+const bwVisible = r => r === bw.creation ? !!r.all : r.visible ?? bwInherits(bwParent(r));
 const bwOpt = r => {
-  const all = r === bw.creation, folder = bw.folders.includes(r), up = !all && bw.creation.all ? 'every secret' : bwParent(r)?.visible ? `the folder ${bwParent(r).name}` : '';
-  return `<label class="bw-opt"><input type="checkbox" data-visible="${all ? 'all' : esc(r.id)}" ${up || (all ? r.all : r.visible) ? 'checked' : ''} ${up ? 'disabled' : ''}><span>${all ? 'All secrets requestable' : 'Requestable'}<small>${up ? `Turned on for ${esc(up)}.`
-    : `Every agent with its own key can see ${all ? 'every name, now and later,' : folder ? 'the names in this folder, now and later,' : 'the name'} and ask you for access.`}</small></span></label>`;
+  const all = r === bw.creation, folder = bw.folders.includes(r), on = bwVisible(r), up = !all && bwInherits(bwParent(r)), from = bwParent(r) ? `the folder ${esc(bwParent(r).name)}` : 'all secrets';
+  return `<label class="bw-opt"><input type="checkbox" data-visible="${all ? 'all' : esc(r.id)}" ${on ? 'checked' : ''}><span>${all ? 'All secrets requestable' : 'Requestable'}<small>${up && !on ? `An exception: it’s on for ${from}.`
+    : up && r.visible == null ? `On for ${from}. Clear it to make an exception.`
+    : `Every agent with its own key can see ${all ? 'every name, now and later,' : folder ? 'the names in this folder, now and later,' : 'the name'} and ask you for access.${all ? ' You can make exceptions for folders and secrets.' : ''}`}</small></span></label>`;
 };
+const bwOptItem = r => ({label: 'Requestable' + (bwVisible(r) ? ' ✓' : ''), run: async () => { const on = !bwVisible(r), all = r === bw.creation;
+  if (await bwSave({sid: all ? 'all' : r.id, mode: on ? 'show' : 'hide'})) toast(`Requestable is ${on ? 'on' : 'off'} for ${all ? 'all secrets' : r.name}`); }});
 const bwCells = (r, k) => {  // [what the agent may do, the folder that gives it, how long]
   const g = bwGrant(r, k);
   if (g.mode === 'block') return ['Blocked', '', ''];
@@ -2028,13 +2033,13 @@ $('#secret-tree').onclick = e => {
 };
 $('#secret-tree').oncontextmenu = e => {
   const a = e.target.closest('a[data-sid]'), d = e.target.closest('details'), s = a && bw.secrets.find(x => x.id === a.dataset.sid), f = d?.dataset.fid && bw.folders.find(x => x.id === d.dataset.fid);
-  if (s) return menu(e, s.name, [{label: 'Open', run: () => openSecrets(bwParent(s)?.id || '', s.id)}, {label: 'Move to…', run: () => bwMove([s.id])}, '-', {label: 'Delete secret…', danger: true, run: () => bwRemove([s.id])}]);
-  if (f) return menu(e, f.name, [{label: 'Open', run: () => openSecrets(f.id)},
+  if (s) return menu(e, s.name, [{label: 'Open', run: () => openSecrets(bwParent(s)?.id || '', s.id)}, {label: 'Move to…', run: () => bwMove([s.id])}, bwOptItem(s), '-', {label: 'Delete secret…', danger: true, run: () => bwRemove([s.id])}]);
+  if (f) return menu(e, f.name, [{label: 'Open', run: () => openSecrets(f.id)}, bwOptItem(f),
     {label: 'Folder color…', run: () => { const id = bwDirId(f.id), cur = fcolor(id);
       menu(e, `Color for ${f.name}`, [...FCOLORS.map(([n, c]) => ({label: n + (cur === c ? ' ✓' : ''), dot: c, run: () => setFcolor(id, c)})), '-',
         {label: 'No color' + (cur ? '' : ' ✓'), run: () => setFcolor(id, 'none')}, ...(fcolors[id] ? [{label: 'Default', run: () => setFcolor(id, null)}] : [])]); }}, '-',
     {label: 'Rename…', run: () => bwRename(f)}, '-', {label: 'Delete folder…', danger: true, run: () => bwDelete(f)}]);
-  if (d) menu(e, 'secrets', [{label: 'Open', run: () => openSecrets()}, ...(bw?.enabled ? [{label: 'New folder…', run: bwNewFolder}] : [])]);
+  if (d) menu(e, 'secrets', [{label: 'Open', run: () => openSecrets()}, ...(bw?.enabled ? [{label: 'New folder…', run: bwNewFolder}, bwOptItem(bw.creation)] : [])]);
 };
 $('#secret-tree').ondragstart = e => { const a = e.target.closest('a[data-sid]'); if (!a) return e.preventDefault();
   e.dataTransfer.setData('application/x-hjernefnutt-secret', a.dataset.sid); e.dataTransfer.effectAllowed = 'move'; };
@@ -2068,7 +2073,7 @@ async function bwRename(f) {
   if (name?.trim()) bwManage({action: 'rename', fid: f.id, name});
 }
 async function bwDelete(f) {
-  if (!await ask({title: `Delete folder ${f.name}?`, body: 'Its secrets stay, outside any folder. Agents lose the access they had through the folder. Nothing is deleted in Bitwarden.', danger: true, ok: 'Delete folder'})) return;
+  if (!await ask({title: `Delete folder ${f.name}?`, body: 'Its secrets stay, outside any folder. Agents lose the access they had through the folder. Nothing is deleted in Bitwarden.' + (f.visible === false && bw.creation.all ? '\n\nThe folder is an exception now. Without it, its secrets become requestable like the rest.' : ''), danger: true, ok: 'Delete folder'})) return;
   await bwManage({action: 'delete', fid: f.id});
 }
 async function bwRemove(ids) {
@@ -2091,7 +2096,7 @@ async function bwMove(ids, fid) {  // always says who gains access before it mov
   }
   const target = bw.folders.find(f => f.id === fid);
   const gain = target ? bw.keys.filter(k => bwAllowed(target, k)).map(k => `${k.name} (${bwLevel(target, k)})`).join('\n') : '';
-  if (await ask({title: target ? `Move ${what} to ${target.name}?` : `Take ${what} out of its folder?`, body: `${gain ? `These agents get access through the folder:\n${gain}` : 'No agent gets access through the move.'}${target?.visible && !bw.creation.all ? '\n\nThe folder is requestable: every agent with its own key can see the names in it.' : ''}\n\nAccess through the previous folder ends. Access set on a secret itself stays.`, ok: 'Move'})) bwManage({action: 'move', fid, ids});
+  if (await ask({title: target ? `Move ${what} to ${target.name}?` : `Take ${what} out of its folder?`, body: `${gain ? `These agents get access through the folder:\n${gain}` : 'No agent gets access through the move.'}${bwInherits(target) && ids.some(id => { const s = bw.secrets.find(x => x.id === id); return s.visible == null && !bwVisible(s); }) ? `\n\n${target ? 'The folder is' : 'All secrets are'} requestable: every agent with its own key will see the name.` : ''}\n\nAccess through the previous folder ends. Access set on a secret itself stays.`, ok: 'Move'})) bwManage({action: 'move', fid, ids});
 }
 async function loadBitwarden() {  // what we already know at once, then what Bitwarden says now
   const known = bw?.enabled && JSON.stringify(bw);
@@ -2136,7 +2141,7 @@ function bwRender(focus = '') {
   const panel = r => {
     const folder = folders.includes(r), n = folder && secrets.filter(s => s.folder === r.id).length;
     return `<details class="bw-row" data-row="${esc(r.id)}" ${bwOpen.has(r.id) ? 'open' : ''}>
-      <summary>${I.chev}${folder ? folderIcon(bwDirId(r.id)) : ''}<span class="nm">${r === creation ? 'Agents that may add secrets' : esc(r.name)}</span>${folder ? `<span class="mut">${n}</span>` : ''}${r.visible && !creation.all ? '<span class="mut">requestable</span>' : ''}
+      <summary>${I.chev}${folder ? folderIcon(bwDirId(r.id)) : ''}<span class="nm">${r === creation ? 'Agents that may add secrets' : esc(r.name)}</span>${folder ? `<span class="mut">${n}</span>` : ''}${r === creation ? '' : r.visible === false && bwInherits(bwParent(r)) ? '<span class="mut">not requestable</span>' : r.visible ? '<span class="mut">requestable</span>' : ''}
         <span class="bw-who">${keys.filter(k => bwAllowed(r, k)).map(k => badge(k.name)).join('') || '<span class="mut">No agents</span>'}</span></summary>
       <div class="bw-body">${body(r)}</div></details>`;
   };
@@ -2175,9 +2180,11 @@ function bwRender(focus = '') {
   for (const el of box.querySelectorAll('[data-bw]')) el.onclick = () => bwAccess(el.dataset.bw, el.dataset.kid);
 }
 async function bwSave(data) {
+  let ok = true;
   try { await api('/api/bitwarden/access', json('POST', data)); }
-  catch (e) { toast(e.message, 'bad'); }
+  catch (e) { ok = false; toast(e.message, 'bad'); }
   await (view === 'inbox' ? loadInbox() : bwRefresh(data.sid));
+  return ok;
 }
 // one dialog for giving, changing and approving access; without a key it asks which agent
 function bwAccess(sid, kid, req) {

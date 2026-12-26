@@ -92,8 +92,8 @@ rename, color or delete it.
 Agents can put new secrets in folders and make new folders, if you allow it (step 5 below). Only you can move secrets, or rename and delete folders. Permission to create credentials is managed separately.
 
 **Requestable** lets every agent with its own key see a secret's name and ID and ask you for it. The value stays closed until you approve.
-Turn it on for one secret, for a folder (open it), or for everything (**All secrets requestable** at the top of the Secrets page). On a folder or on
-everything it also covers secrets added later.
+Turn it on from the right-click menu of a secret, a folder or **secrets** itself, or with the checkbox on its page. On a folder or on
+everything it also covers secrets added later. The closest setting wins, so you can turn it on for everything and off for one folder or secret.
 
 ## Delete secrets
 

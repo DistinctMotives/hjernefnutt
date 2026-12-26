@@ -269,8 +269,14 @@ def test_requestable_folder_and_everything(setup):
     a.set_access("all", "", "show", 0)
     a.set_access(sid, "", "show", 0)
     ask()
+    assert "visible" not in a._state()[sid]  # it already was, through "all": nothing to store
     a.set_access(sid, "", "hide", 0)
-    assert a.pending() == 2  # still requestable through "all"
+    assert a.pending() == 1 and not a.catalog(k)  # an exception
+    a.set_access(sid, "", "show", 0)
+    a.set_access(fid, "", "hide", 0)
+    assert not a.catalog(k)  # the folder is closer than "all"
+    a.set_access(sid, "", "show", 0)
+    assert a.catalog(k)  # and the secret closer than the folder
     with pytest.raises(ValueError):
         a.set_access("all", k, "read", 0)
 

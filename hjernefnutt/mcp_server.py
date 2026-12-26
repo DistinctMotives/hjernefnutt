@@ -66,6 +66,10 @@ def _rules(readonly: bool = False) -> str:
 
 RULES = _rules()
 READONLY_RULES = _rules(readonly=True)
+# Added for named keys while Bitwarden is connected: otherwise an agent asks for the password in chat.
+SECRET_RULES = ("\n- Need a credential? Don't ask for it in chat: find it with list_secrets, then call request_secret; the owner approves it in the\n"
+                "  Inbox. If it isn't listed, tell the owner its name. Never copy a value into a note, a channel or a reply.")
+SECRET_WRITE_RULES = ("\n  To store a new credential, call request_create_secret (folder: where it belongs), then create_secret once approved.")
 
 MENTION = re.compile(r"(?<![\w@])@\w")  # a task addressed to someone (not an email address)
 READ_CAP = 40_000  # chars per note returned at once: a whole long log would flood the agent's context
@@ -516,11 +520,16 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
 
     async def readonly_filter(ctx, call_next):
         res = await call_next(ctx)
-        if is_readonly(ctx) and isinstance(res, dict):
-            if ctx.method == "tools/list":
-                return {**res, "tools": [t for t in res.get("tools", []) if t.get("name") not in writes]}
-            if ctx.method in ("initialize", "server/discover"):
-                return {**res, "instructions": READONLY_RULES}
+        if not isinstance(res, dict):
+            return res
+        readonly = is_readonly(ctx)
+        if readonly and ctx.method == "tools/list":
+            return {**res, "tools": [t for t in res.get("tools", []) if t.get("name") not in writes]}
+        if ctx.method in ("initialize", "server/discover"):
+            rules = READONLY_RULES if readonly else RULES
+            if getattr(getattr(getattr(ctx, "request", None), "state", None), "kid", "") and (secrets_access() if callable(secrets_access) else secrets_access):
+                rules += SECRET_RULES + ("" if readonly else SECRET_WRITE_RULES)
+            return {**res, "instructions": rules}
         return res
     mcp.middleware.append(readonly_filter)
 

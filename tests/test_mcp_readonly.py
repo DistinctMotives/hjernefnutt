@@ -25,14 +25,14 @@ def _sse_json(resp) -> dict:
     raise AssertionError(f"no JSON payload in {resp.text!r}")
 
 
-def _mcp_app(tmp_path):
+def _mcp_app(tmp_path, secrets=None, env_token=""):
     v = Vault("s", tmp_path / "v", Client("http://unused"), tmp_path / "f")
     v.index_text = v.unindex = lambda *a, **k: None
     v.root.mkdir(parents=True, exist_ok=True)
-    keys = ApiKeys(tmp_path / "keys.json", "")
+    keys = ApiKeys(tmp_path / "keys.json", env_token)
     ro = keys.create("reader", readonly=True)["key"]
     rw = keys.create("writer", readonly=False)["key"]
-    mcp = mcp_server.build(v, require_key=True)
+    mcp = mcp_server.build(v, require_key=True, secrets_access=secrets)
     mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp", host="0.0.0.0")
     app = FastAPI(lifespan=lambda _: mcp.session_manager.run())
     app.router.routes.extend(mcp_app.routes)
@@ -40,10 +40,10 @@ def _mcp_app(tmp_path):
     @app.middleware("http")
     async def auth(request: Request, call_next):
         h = request.headers.get("authorization", "")
-        who = keys.lookup(h.removeprefix("Bearer ")) if h.startswith("Bearer ") else None
+        who = keys.identity(h.removeprefix("Bearer ")) if h.startswith("Bearer ") else None
         if not who:
             return JSONResponse({"error": "unauthorized"}, 401)
-        request.state.key, request.state.readonly, request.state.review = who
+        request.state.key, request.state.readonly, request.state.review, request.state.kid = who
         return await call_next(request)
 
     return mcp, app, ro, rw
@@ -143,3 +143,20 @@ def test_required_key_guards_reads_and_identity(tmp_path):
 
     trusted = json.loads(asyncio.run(mcp_server.build(v).call_tool("whoami", {})).content[0].text)
     assert trusted["name"] == "agent" and trusted["access"] == "write"
+
+
+def test_secret_rules_only_when_usable(tmp_path):
+    """How to get a credential is told to named keys, and only while Bitwarden is connected."""
+    connected = []
+    _, app, ro, rw = _mcp_app(tmp_path, lambda: connected, "shared-token")
+    with TestClient(app) as client:
+        def rules(key):
+            r = client.post("/mcp", headers={"Authorization": f"Bearer {key}", "Accept": "application/json, text/event-stream"}, json={
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}})
+            return _sse_json(r)["result"]["instructions"]
+        assert rules(rw) == mcp_server.RULES
+        connected.append("bitwarden")
+        assert rules(rw) == mcp_server.RULES + mcp_server.SECRET_RULES + mcp_server.SECRET_WRITE_RULES
+        assert rules(ro) == mcp_server.READONLY_RULES + mcp_server.SECRET_RULES
+        assert rules("shared-token") == mcp_server.RULES
