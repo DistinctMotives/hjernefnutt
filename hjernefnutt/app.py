@@ -327,6 +327,8 @@ class SecretGrant(BaseModel):
     kid: str = ""
     mode: Literal["show", "hide", "read", "write", "deny", "dismiss", "once", "block", "inherit"]
     minutes: int = 60
+    folder: str = ""  # creation only: the folder the owner approved, and the key's access to it if it's new
+    folder_mode: Literal["read", "write", "none"] = "write"
 
 
 @app.post("/api/bitwarden/catalog")
@@ -398,11 +400,11 @@ def secret_access(body: SecretGrant):
     if not 0 <= body.minutes <= 525600:
         raise HTTPException(400, "Choose a duration of up to one year or permanent access")
     try:
-        secrets_access.set_access(sid, body.kid, body.mode, body.minutes)
+        secrets_access.set_access(sid, body.kid, body.mode, body.minutes, body.folder, body.folder_mode)
     except PermissionError:
         raise HTTPException(400, "Refresh the API key list") from None
     mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
-                                  "tool": "secret_access", "args": body.model_dump(), "ms": 0})
+                                  "tool": "secret_access", "args": body.model_dump(exclude={"folder", "folder_mode"}), "ms": 0})
     return {"ok": True}
 
 

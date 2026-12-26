@@ -460,7 +460,10 @@
   .bw-row summary .mut, .bw-none .mut { font-size:12.5px; font-weight:400; }
   .bw-who { margin-left:auto; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 6px; }
   .bw-body { margin:2px 0 12px 13px; padding:2px 8px 4px 16px; border-left:1px solid var(--line); }
-  .bw-line { display:flex; align-items:center; gap:4px 10px; padding:5px 0; overflow-wrap:anywhere; } .bw-line > :last-child { margin-left:auto; flex:none; }
+  .bw-list { display:grid; grid-template-columns:fit-content(40%) auto auto 1fr; column-gap:22px; margin-bottom:10px; }
+  .bw-line { display:grid; grid-column:1/-1; grid-template-columns:subgrid; align-items:center; min-height:40px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+  .bw-line .badge { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; } .bw-line .lnk { justify-self:end; color:var(--acc); padding-right:0; }
+  .bw-line small { font-size:12.5px; color:var(--mut); } .bw-row[open] > summary .bw-who { display:none; }
   .bw-opt { display:flex; gap:10px; margin:12px 0 8px; cursor:pointer; } .bw-opt input { flex:none; width:16px; height:16px; margin:2px 0 0; accent-color:var(--acc); }
   .bw-opt small, .bw-id { display:block; color:var(--mut); font-size:12.5px; } .bw-id { font-family:var(--mono); overflow-wrap:anywhere; }
   .bw-foot { display:flex; flex-wrap:wrap; align-items:center; gap:0 6px; margin:34px 0 0; padding-top:14px; border-top:1px solid var(--line); color:var(--mut); } .bw-foot .lnk { color:var(--acc); }
@@ -473,7 +476,8 @@
     .bw-tools { flex-wrap:wrap; } .bw-tools .txt { flex:1 0 100%; } .bw-tools .btn { flex:1; }
     .bw-row > summary { flex-wrap:wrap; } .bw-row .nm { max-width:calc(100% - 24px); } .bw-who { flex-basis:100%; margin-left:21px; justify-content:flex-start; }
     .bw-item { padding-left:0; } .bw-item > input, .bw-opt input { width:22px; height:22px; } .bw-item > input { margin-top:9px; } .bw-body { margin-left:10px; padding-left:12px; padding-right:0; }
-    .bw-line { flex-wrap:wrap; } .bw-line .lnk, .bw-foot .lnk, #bw-setup > summary { padding-top:10px; padding-bottom:10px; }
+    .bw-list { grid-template-columns:minmax(0,1fr) auto; } .bw-line { padding:4px 0 9px; } .bw-line > span:not(.badge) { grid-column:1/-1; font-size:14px; } .bw-line .lnk { grid-area:1/2; }
+    .bw-line .lnk, .bw-foot .lnk, #bw-setup > summary { padding-top:10px; padding-bottom:10px; }
   }
   .icard .t .keyc { vertical-align:-2px; margin-right:3px; color:var(--c-purple); }
   .tree-end { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); } #secret-nav .keyc { color:var(--c-purple); } #secret-tree .empty { color:var(--dim); padding:2px 8px 2px 28px; }
@@ -1982,12 +1986,16 @@ const bwDirect = (r, k) => { const g = r?.grants?.[k.id]; return g && (!g.until 
 const bwGrant = (r, k) => bwDirect(r, k) || bwDirect(bwParent(r), k);
 const bwWriter = k => !(k.readonly || k.review);
 const bwAllowed = (r, k) => ['read', 'write'].includes(bwGrant(r, k)?.mode) && (r !== bw.creation || bwWriter(k));
-const bwLevel = (r, k) => {
+const bwFolderNamed = name => bw.folders.find(f => f.name.toLowerCase() === name.toLowerCase());
+const bwWants = (r, k) => { const q = r.requests[k.id];  // what a waiting request asks for, in words
+  return r !== bw.creation ? (q === 'write' ? 'read and write it' : 'read it') : !q.folder ? 'add a secret' : `add a secret in ${bwFolderNamed(q.folder) ? 'the folder' : 'a new folder,'} ${q.folder}`; };
+const bwCells = (r, k) => {  // [what the agent may do, the folder that gives it, how long]
   const g = bwGrant(r, k);
-  if (g.mode === 'block') return 'Blocked';
-  return (r === bw.creation ? (g.once ? 'One secret' : 'Any number') : g.mode === 'write' && bwWriter(k) ? 'Read/write' : 'Read')
-    + (bwDirect(r, k) ? '' : ` from ${bwParent(r).name}`) + ', ' + (g.until ? bwUntil(g.until) : 'permanent');
+  if (g.mode === 'block') return ['Blocked', '', ''];
+  return [r === bw.creation ? (g.once ? 'One secret' + (g.folder ? ` in ${g.folder}` : '') : 'Any number' + (g.folder ? `, also in ${g.folder}` : '')) : g.mode === 'write' && bwWriter(k) ? 'Read/write' : 'Read',
+    bwDirect(r, k) ? '' : ` from ${bwParent(r).name}`, g.until ? bwUntil(g.until) : 'permanent'];
 };
+const bwLevel = (r, k) => { const [may, from, time] = bwCells(r, k); return may + from + (time && ', ' + time); };
 const bwUntil = t => { const d = new Date(t * 1000), time = d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
   return 'until ' + (d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString([], {day: 'numeric', month: 'short', year: 'numeric'}) + ' ' + time); };
 // the sidebar's third root: folders and secrets fold, drag and open a menu like the ones in mcp and private
@@ -2103,8 +2111,8 @@ function bwRender(focus = '') {
   const body = r => {
     const secret = secrets.includes(r);
     const listed = keys.filter(k => bwAllowed(r, k) || bwGrant(r, k)?.mode === 'block'), rest = keys.filter(k => !listed.includes(k) && (r !== creation || bwWriter(k)));
-    return `${listed.map(k => `<div class="bw-line">${badge(k.name)}<span class="mut">${esc(bwLevel(r, k))}</span><button class="lnk" data-bw="${esc(r.id)}" data-kid="${esc(k.id)}" aria-label="Change access for ${esc(k.name)}">Change</button></div>`).join('')}
-      ${rest.length ? `<div class="bw-line"><button class="btn" data-bw="${esc(r.id)}">Give access…</button><span></span></div>`
+    return `${listed.length ? '<div class="bw-list">' : ''}${listed.map(k => { const [may, from, time] = bwCells(r, k); return `<div class="bw-line">${badge(k.name)}<span>${esc(may)}<small>${esc(from)}</small></span><span class="mut">${esc(time.replace(/^./, c => c.toUpperCase()))}</span><button class="lnk" data-bw="${esc(r.id)}" data-kid="${esc(k.id)}" aria-label="Change access for ${esc(k.name)}">Change</button></div>`; }).join('')}${listed.length ? '</div>' : ''}
+      ${rest.length ? `<button class="btn" data-bw="${esc(r.id)}">Give access…</button>`
         : keys.length ? '' : '<p class="note-msg">Give each agent its own key under <a href="#/keys" style="color:var(--acc)">API keys</a> first.</p>'}
       ${secret ? `<label class="bw-opt"><input type="checkbox" data-visible="${esc(r.id)}" ${r.visible ? 'checked' : ''}><span>Requestable<small>Every agent with its own key can see the name and ask you for access.</small></span></label><span class="bw-id">${esc(r.id)}</span>` : ''}`;
   };
@@ -2156,15 +2164,17 @@ async function bwSave(data) {
 function bwAccess(sid, kid, req) {
   const {keys, folders, creation} = bw, r = bw.rows.find(x => x.id === sid), create = r === creation, folder = folders.includes(r), up = bwParent(r);
   const k = keys.find(x => x.id === kid), own = k && bwDirect(r, k), has = k && !req && bwAllowed(r, k), blocked = own?.mode === 'block';
+  const wish = create && req && r.requests[kid].folder || '', isNew = wish && !bwFolderNamed(wish);
   const choices = k ? [k] : keys.filter(x => !bwAllowed(r, x) && bwGrant(r, x)?.mode !== 'block' && (!create || bwWriter(x)));
   const dlg = document.createElement('dialog');
   dlg.id = 'bw-dlg'; dlg.setAttribute('aria-labelledby', 'bw-t');
   dlg.innerHTML = `<form class="body bw-form"><div class="askt" id="bw-t">${create ? 'Let an agent add secrets' : `Access to ${esc(r.name)}`}</div>
-    <p class="mut">${req ? `${esc(k.name)} wants to ${create ? 'add a secret' : r.requests[kid] === 'write' ? 'read and write it' : 'read it'}.` : k ? `${esc(k.name)} now: ${esc(bwLevel(r, k))}.` : folder ? 'Covers every secret in the folder, now and later.' : ''}
-      ${create ? 'It can’t read a secret back unless you also give it access.' : 'The agent gets the value itself, and its chat history may keep a copy after access ends.'}</p>
+    <p class="mut">${req ? `${esc(k.name)} wants to ${esc(bwWants(r, k))}.` : k ? `${esc(k.name)} now: ${esc(bwLevel(r, k))}.` : folder ? 'Covers every secret in the folder, now and later.' : ''}
+      ${create ? (!wish ? 'It can’t read a secret back unless you also give it access.' : isNew ? 'Its access to the folder lasts until you change it.' : 'Agents with access to the folder can use the new secret. Nobody’s access to the folder changes.') : 'The agent gets the value itself, and its chat history may keep a copy after access ends.'}</p>
     <label ${k ? 'hidden' : ''}>Agent <select class="txt" name="kid">${choices.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>
-    <label>Access <select class="txt" name="access">${create ? '<option value="once">One secret, within an hour</option><option value="write">Any number of secrets</option>' : '<option value="read">Read</option><option value="write">Read/write</option>'}</select></label>
+    <label>${create ? 'May add' : 'Access'} <select class="txt" name="access">${create ? '<option value="once">One secret, within an hour</option><option value="write">Any number of secrets, and new folders</option>' : '<option value="read">Read</option><option value="write">Read/write</option>'}</select></label>
     <label>For how long <select class="txt" name="minutes">${[[15, '15 minutes'], [60, '1 hour'], [480, '8 hours'], [1440, '1 day'], [10080, '1 week'], [43200, '30 days'], [0, 'Permanent']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
+    ${isNew ? `<label>Access to ${esc(wish)} <select class="txt" name="fmode"><option value="write">Read/write</option><option value="read">Read</option><option value="none">None</option></select></label>` : ''}
     ${up && k && bwDirect(up, k) ? `<p class="mut" data-after>When this ends, access from ${esc(up.name)} applies again.</p>` : ''}
     <div class="row">${req ? '<button type="button" class="btn" data-set="dismiss">Dismiss request</button>'
       : has ? `<button type="button" class="btn danger" data-set="${up ? 'block' : 'deny'}">${up ? 'Block' : 'Revoke'}</button>` : '<span></span>'}
@@ -2179,12 +2189,13 @@ function bwAccess(sid, kid, req) {
     minutes.closest('label').hidden = access.value === 'once';
     const after = f.querySelector('[data-after]'); if (after) after.hidden = minutes.value === '0';
   };
-  minutes.value = has && !bwGrant(r, k).until ? 0 : 60;
-  access.value = req ? (create ? 'once' : r.requests[kid]) : has ? (create && bwGrant(r, k).once ? 'once' : bwGrant(r, k).mode) : create ? 'once' : 'read';
+  const standing = wish && own && !own.once;  // asks for a folder on top of lasting permission: keep that
+  minutes.value = (has || standing) && !bwGrant(r, k).until ? 0 : 60;
+  access.value = req ? (create ? (standing ? 'write' : 'once') : r.requests[kid]) : has ? (create && bwGrant(r, k).once ? 'once' : bwGrant(r, k).mode) : create ? 'once' : 'read';
   agent.onchange = access.onchange = minutes.onchange = sync; sync();
   dlg.onclose = () => dlg.remove();
   for (const b of dlg.querySelectorAll('[data-set]')) b.onclick = () => { dlg.close(); bwSave({sid, kid, mode: b.dataset.set}); };
-  f.onsubmit = e => { e.preventDefault(); dlg.close(); bwSave({sid, kid: agent.value, mode: access.value, minutes: access.value === 'once' ? 60 : Number(minutes.value)}); };
+  f.onsubmit = e => { e.preventDefault(); dlg.close(); bwSave({sid, kid: agent.value, mode: access.value, minutes: access.value === 'once' ? 60 : Number(minutes.value), ...(wish ? {folder: wish, folder_mode: f.elements.fmode?.value || 'none'} : {})}); };
   dlg.showModal();
 }
 
@@ -3080,7 +3091,7 @@ async function loadInbox() {
   const dueHtml = dn.length ? `<div class="glabel dhd">Due or overdue <button class="btn dcopyall" data-dl="inbox" title="Copy instructions for all of them, for an AI agent with hjernefnutt's MCP tools">Copy all</button></div><div class="dlist">${dueRows(dn, du.today, 'inbox')}</div>` : '';
   // approvals first: they wait on you just like unsorted notes do (the same proposals as on the Proposals page)
   const waiting = ps.length || asks.length ? `<div class="glabel">Waiting for your approval</div>${asks.map(([r, k]) => !r ? `<p class="note-msg">${k} secret request${k === 1 ? '' : 's'}: Bitwarden can't be reached, so ${k === 1 ? 'it' : 'they'} can't be shown yet.</p>`
-      : `<div class="icard pin"><div class="t">${I.key} ${r.id === 'create' ? 'New secret' : esc(r.name)}</div><div class="pv">${badge(k.name)} wants to ${r.id === 'create' ? 'add a secret' : r.requests[k.id] === 'write' ? 'read and write it' : 'read it'}</div>
+      : `<div class="icard pin"><div class="t">${I.key} ${r.id === 'create' ? 'New secret' : esc(r.name)}</div><div class="pv">${badge(k.name)} wants to ${esc(bwWants(r, k))}</div>
       <div class="acts"><button class="btn p" data-ask="${esc(r.id)}" data-kid="${esc(k.id)}">Give access…</button><button class="btn" data-ask="${esc(r.id)}" data-kid="${esc(k.id)}" data-dismiss>Dismiss</button></div></div>`).join('')}${ps.map(p => `<div class="icard pin"><div class="t"><span class="dir">mcp/${esc(split(p.target)[0])}</span>${esc(split(p.target)[1])}${p.target === DIR.guide ? ' <span class="cnt warn" title="Every agent follows this note">agent guide</span>' : ''}</div>
       <div class="pv">${esc(p.reason)}${p.kind === 'append' ? ' · adds to the end' : ''} · ${esc(p.created)}</div>
       <details><summary class="mut">Show the change</summary><pre class="diff">${diffHtml(p.diff)}</pre></details>

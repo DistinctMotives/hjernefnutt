@@ -19,6 +19,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import TextContent, ToolAnnotations
 
 from . import reminders
+from .bitwarden import Refused
 from .vault import (ARCHIVE, CHANNELS, EXCLUDE, GUIDE, INBOX, JOURNAL, LAYOUT, TEMPLATES, WEEKLY, ConflictError, PathError, Vault, folders,
                     _fm_match, _frontmatter, appended_under, edited, find_section, search_all, with_properties)
 from .vault import link_key, outline as _outline
@@ -485,8 +486,12 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         token = _client.set(_client_label(context))
         try:
             res = await call(name, fix_arguments(name, arguments), context)
-        except Exception:
+        except Exception as e:
             if name in SECRET_TOOLS:
+                while e.__cause__ and not isinstance(e, Refused):
+                    e = e.__cause__
+                if isinstance(e, Refused):  # fixed text that says what to do instead
+                    raise ToolError(str(e)) from None
                 raise ToolError("Secret operation failed. Check access, arguments and Bitwarden availability.") from None
             raise
         finally:
@@ -544,8 +549,10 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
 
         @tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
         def list_secrets(ctx: Context) -> list[dict]:
-            """Bitwarden names and IDs available to this key, permissions, pending requests and expiry (Unix seconds). No values."""
-            return connected().catalog(principal(ctx))
+            """Bitwarden names and IDs available to this key, permissions, pending requests and expiry (Unix seconds). No values.
+            Entries with folder and no id are folders you have access to; with mode write you can add secrets to them."""
+            kid = principal(ctx)
+            return connected().catalog(kid) + connected().folders(kid)
 
         @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True))
         def request_secret(secret_id: UUID, ctx: Context, mode: Literal["read", "write"] = "read") -> dict:
@@ -563,14 +570,16 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             return connected().call(principal(ctx, secret_id), "update", str(secret_id), value=value)
 
         @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True))
-        def request_create_secret(ctx: Context) -> dict:
-            """Ask the owner to allow creation before supplying a credential. Repeat to check approval. No secret data."""
-            return connected().call(principal(ctx), "request_create", "create")
+        def request_create_secret(ctx: Context, folder: str = "") -> dict:
+            """Ask the owner to allow creation before supplying a credential. Repeat to check approval. No secret data.
+            folder: the folder it should go in, by name. A new name makes a new folder, if the owner agrees."""
+            return connected().call(principal(ctx), "request_create", "create", folder=folder)
 
         @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True))
-        def create_secret(name: str, value: str, ctx: Context) -> dict:
-            """Store a new Bitwarden secret. Requires creation permission. No key automatically gets access."""
-            result = connected().call(principal(ctx), "create", "create", value=value, name=name)
+        def create_secret(name: str, value: str, ctx: Context, folder: str = "") -> dict:
+            """Store a new Bitwarden secret. Requires creation permission. folder: put it in this folder (by name), made if new;
+            keys with access to the folder get access to the secret. Without a folder, no key gets access."""
+            result = connected().call(principal(ctx), "create", "create", value=value, name=name, folder=folder)
             if (rec := _audit_record.get()) is not None:
                 rec["secret_id"] = result["id"]
             return result

@@ -105,6 +105,13 @@ def test_mcp(setup, tmp_path):
     call("create_secret", name="Test", value="fake-value-2")
     with pytest.raises(mcp_server.ToolError):
         call("create_secret", name="Test", value="fake-value-3")
+    with pytest.raises(mcp_server.ToolError, match="request_create_secret"):  # says what to do, not just "failed"
+        a.set_access("create", k, "once", 60)
+        call("create_secret", name="Test", value="fake-value-4", folder="Media")
+    call("request_create_secret", folder="Media")
+    a.set_access("create", k, "once", 60, "Media")
+    call("create_secret", name="Test", value="fake-value-5")
+    assert "Media" in str(call("list_secrets"))
     a.set_access(sid, "", "show", 0)
     assert sid in str(call("list_secrets"))
     call("request_secret", secret_id=sid, mode="write")
@@ -174,6 +181,47 @@ def test_request_one_creation(setup):
     a.keys.set_access(k, review=True)
     with pytest.raises(PermissionError):
         a.call(k, "request_create", "create")
+
+
+def test_agent_adds_to_folders(setup):
+    a, k, _ = setup
+    other = a.keys.create("other")["id"]
+    rows = lambda: {r["name"]: r for r in a.catalog()}  # noqa: E731
+    create = lambda name, folder="", kid=k: a.call(kid, "create", "create", value="dummy", name=name, folder=folder)  # noqa: E731
+    # one approved secret in a new folder: made with the secret, with the access the owner picked
+    assert a.call(k, "request_create", "create", folder="Media") == {"pending": True}
+    assert a.catalog()[0]["requests"] == {k: {"folder": "Media"}} and "Media" not in rows()
+    a.set_access("create", k, "once", 0, "Media", "read")
+    assert a.call(k, "request_create", "create", folder="media")["granted"]
+    with pytest.raises(bitwarden.Refused):
+        create("elsewhere", "Other")  # the approval names the folder; a refusal doesn't spend it
+    assert create("one")["folder"] == "Media"  # no folder given: where the owner approved it
+    assert a.folders(k) == [{"folder": "Media", "mode": "read", "until": None}] and not a.folders(other)
+    # standing permission: new folders are its own, others' folders need the owner
+    a.set_access("create", other, "write", 0)
+    assert create("two", "Other", other)["folder"] == "Other" and a.folders(other)[0]["mode"] == "write"
+    with pytest.raises(bitwarden.Refused):
+        create("three", "MEDIA", other)
+    # approval to add to an existing folder gives no access to what's in it
+    assert a.call(other, "request_create", "create", folder="Media") == {"pending": True}
+    a.set_access("create", other, "once", 0, "Media", "write")
+    new = create("three", "MEDIA", other)
+    assert new["folder"] == "Media" and [f["folder"] for f in a.folders(other)] == ["Other"]
+    with pytest.raises(PermissionError):
+        a.call(other, "read", new["id"])
+    # the owner can approve the secret and keep the folder closed; a failed create leaves no folder behind
+    a.set_access("create", k, "once", 0, "Closed", "none")
+    a.provider.perform, perform = (lambda *_: 1 / 0), a.provider.perform
+    with pytest.raises(bitwarden.Unavailable):
+        create("four")
+    assert "Closed" not in rows()
+    a.provider.perform = perform
+    a.set_access("create", k, "once", 0, "Closed", "none")
+    create("four")
+    assert "Closed" in rows() and "Closed" not in str(a.folders(k))
+    for bad in ("x" * 81, "a\nb"):
+        with pytest.raises(bitwarden.Refused):
+            a.call(k, "request_create", "create", folder=bad)
 
 
 def test_pending_counts_without_calling_bitwarden(setup, monkeypatch):

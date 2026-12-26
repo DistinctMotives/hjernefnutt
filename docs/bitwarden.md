@@ -1,12 +1,56 @@
-# Bitwarden Secrets Manager on EU and US Cloud
+# Secrets for agents, with Bitwarden Secrets Manager
 
-This optional integration gives named MCP keys access to a dedicated Secrets Manager project.
-The owner manages grants under **secrets** in the left sidebar, next to the vaults. The shared `MCP_TOKEN` has no access.
-Use a separate named key for each trust boundary. Client labels have no effect on permissions.
+Optional. Agents can use credentials you keep in Bitwarden, and you decide which agent gets which one, and for how long.
+It works with Bitwarden's EU and US cloud. Your personal Bitwarden vault is never involved: Secrets Manager is a separate
+product, and Hjernefnutt only gets a machine account limited to one project.
 
-## Configure Bitwarden
+It is off until you do these three things:
+
+1. [Turn it on](#1-turn-it-on): add Bitwarden's SDK, which the image leaves out. **secrets** then shows in the sidebar.
+2. [Set up Bitwarden](#2-set-up-bitwarden): a project and a machine account.
+3. [Connect](#3-connect): paste the project URL and token in the web UI.
+
+Each agent needs its own API key (**Settings → API keys**). The shared `MCP_TOKEN` has no access to secrets, and agents that share a key
+share its access. Client labels have no effect on permissions.
+
+## 1. Turn it on
+
+The images leave out the Bitwarden SDK because of its [license](https://github.com/bitwarden/sdk-sm/blob/main/LICENSE). Read it, then download the SDK
+yourself. You keep using the normal image, so updates work as before.
+
+With Docker Compose, run this next to your `compose.yml`:
+
+```sh
+docker run --rm -v "$PWD/data/bitwarden-sdk:/sdk" \
+  ghcr.io/astral-sh/uv:python3.14-trixie-slim uv pip install --target /sdk bitwarden-sdk==2.1.0
+```
+
+Then add this to the `hjernefnutt` service and run `docker compose up -d`:
+
+```yaml
+    environment:
+      PYTHONPATH: /opt/bw
+    volumes:                                   # add to the list you have
+      - ./data/bitwarden-sdk:/opt/bw:ro
+```
+
+Check it: this prints `ok`, and **secrets** shows in the sidebar after you reload the page.
+
+```sh
+docker compose exec hjernefnutt python3 -c "import bitwarden_sdk; print('ok')"
+```
+
+- **Unraid, Kubernetes and others:** the same two settings: that folder mounted read-only at `/opt/bw`, and `PYTHONPATH=/opt/bw`.
+  Download the SDK on a machine with the same processor type (amd64 or arm64).
+- **From source:** `uv sync --extra bitwarden`. To bake it into an image for yourself:
+  `docker build --build-arg BITWARDEN_EXTRA=1 -t hjernefnutt:bitwarden .`
+- **Updates:** when a release changes the `bitwarden-sdk` version in `pyproject.toml`, empty the folder and download that version.
+- Reconnect your MCP clients afterwards, so they see the new tools.
+
+## 2. Set up Bitwarden
 
 1. In [Bitwarden EU](https://vault.bitwarden.eu) or [Bitwarden US](https://vault.bitwarden.com), open Secrets Manager and create a dedicated project.
+   If you only see Password Manager, enable Secrets Manager for an organization first.
    Use non-sensitive secret names. Add a dummy entry for the first test.
 2. Create a [machine account](https://bitwarden.com/help/machine-accounts/) and grant **Can read, write**
    on just this project. Keep other credentials outside it. The server can access everything the machine
@@ -14,15 +58,7 @@ Use a separate named key for each trust boundary. Client labels have no effect o
 3. Open the project and copy its full browser URL. Generate a machine account access token.
    Keep the token out of chat and command lines.
 
-## Connect in the web UI
-
-The standard images omit the Bitwarden SDK. Review the [SDK license](https://github.com/bitwarden/sdk-sm/blob/main/LICENSE)
-before enabling it. For a private installation build locally with
-`docker build --build-arg BITWARDEN_EXTRA=1 -t hjernefnutt:bitwarden .`.
-To keep the standard image, install the pinned Bitwarden SDK and its dependencies into a private directory
-for the container's Python version and architecture. Mount the directory read-only at `/opt/bw` and
-set `PYTHONPATH=/opt/bw`. Leave `BITWARDEN_CONFIG` unset to use the setup form.
-For a source checkout use `uv sync --extra bitwarden`. Reconnect MCP clients after enabling the SDK.
+## 3. Connect
 
 1. Sign in as owner over HTTPS. Select **secrets** in the sidebar.
 2. Paste the project URL and machine account token. Check the region selected from the URL, then select **Test and save**.
@@ -53,7 +89,7 @@ rename, color or delete it.
 4. To make an exception, open a secret, choose **Change** next to the agent and then **Block**. **Use folder access** removes the exception. Exceptions follow secrets when moved.
 5. Dragging a secret onto **secrets**, or deleting its folder, removes inherited access. Hjernefnutt stores this grouping locally and leaves the Bitwarden project unchanged.
 
-New secrets start outside any folder. Requestable names and permission to create credentials are managed separately.
+Agents can put new secrets in folders and make new folders, if you allow it (step 5 below). Only you can move secrets, or rename and delete folders. Requestable names and permission to create credentials are managed separately.
 
 ## Try the approval flow
 
@@ -65,11 +101,20 @@ New secrets start outside any folder. Requestable names and permission to create
    or Permanent. Dismissing a request preserves any existing grant. To change or revoke a grant, open the secret and choose **Change**.
 4. Call `list_secrets` again to check the grant. Try `read_secret` with the dummy ID. Revoke it and verify
    that the same call fails. A grant follows the two IDs through renames. A recreated key starts with no grants.
-5. To add credentials, call `request_create_secret()` with no arguments. Repeat to check approval.
+5. To add credentials, call `request_create_secret(folder="Media")`, or leave out `folder`. Repeat to check approval.
    The owner can allow one creation within an hour, a duration, or permanent creation. After approval call
-   `create_secret(name, value)`. The single-use grant is spent before the outbound request, even if it fails.
-   Check Bitwarden before retrying. New secrets start hidden with no grants, even for their creator.
+   `create_secret(name, value, folder="Media")`. The single-use grant is spent before the outbound request, even if it fails.
+   Check Bitwarden before retrying. A secret outside any folder starts hidden with no grants, even for its creator.
    Only direct writers can create or update credentials. Review and read-only keys can request read access.
+
+How folders work for agents that add secrets:
+
+- **A new folder** is made together with its first secret. When you approve it, you choose the agent's access to it: read/write (the default), read or none.
+- **An existing folder** needs read/write access to that folder, or your approval in the Inbox. Approving gives no access to what's in the folder.
+  An agent has one approved folder at a time. If it adds to several, give it access to them instead.
+- **Permission for any number of secrets** also covers making new folders without asking. The agent gets lasting read/write access to the folders it makes.
+- Every agent with access to a folder can use the secrets added to it. `list_secrets` shows an agent the folders it has access to.
+- Folder names are unique, so an agent that asks for a name in use can find out that the folder exists.
 
 **Read returns plaintext to the MCP client.** Clients, models and tools may retain values they receive or send.
 Revocation and expiration block future calls. They cannot recall copies already made or cancel in-flight calls.

@@ -40,6 +40,8 @@ with someone else, each of you runs your own instance.
 - **Chat with your brain** on a local model, with clickable sources. Save what a chat worked out as a note.
 - **Keeps itself tidy:** inbox triage suggests folders, and Brain health finds broken links, orphans, duplicates and
   hidden characters that could carry instructions for an AI.
+- **Secrets, if you want them:** agents ask for a credential kept in Bitwarden, and you approve it for an hour or for good.
+  Off by default; [how to turn it on](docs/bitwarden.md).
 - **Plain Markdown,** so Obsidian keeps working. Installs as an app on your phone.
 
 ## Screenshots
@@ -167,7 +169,7 @@ the access log is on by default.
 
 - [Ways to use it](docs/using-it.md): ideas for what to do with it, and a tour of every feature.
 - [Connect an agent](docs/agents.md): API keys, the MCP tools, what to add to an agent's instructions, tasks between agents.
-- [Optional Bitwarden EU and US integration](docs/bitwarden.md) for per-key secret requests and approvals.
+- [Secrets for agents, with Bitwarden](docs/bitwarden.md) (optional, off by default): how to turn it on, connect it and approve requests.
 - [Reaching it from outside](docs/remote-access.md): Tailscale, Pangolin, other proxies, and the phone app.
 - [Configuration](docs/configuration.md): every setting.
 - [Running on Kubernetes](docs/kubernetes.md): example manifests, with Meilisearch in its own pod.

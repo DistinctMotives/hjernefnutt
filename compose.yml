@@ -24,3 +24,4 @@ services:
       - ./data/vault/private:/vault/private
       - ./data/files:/files
       - ./data/ssh:/ssh:ro
+      # - ./data/bitwarden-sdk:/opt/bw:ro   # optional secrets from Bitwarden; also needs PYTHONPATH=/opt/bw in .env (docs/bitwarden.md)

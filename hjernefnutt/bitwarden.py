@@ -14,6 +14,10 @@ class Unavailable(ValueError):
     pass
 
 
+class Refused(ValueError):
+    """A refusal whose message an agent may see: fixed text, never a value, a name or a provider error."""
+
+
 class Bitwarden:
     def __init__(self, config: Path):
         self.config = config
@@ -97,6 +101,25 @@ class Access:
             return {**grant, "mode": "read"}
         return grant
 
+    @staticmethod
+    def _folder_name(name):
+        name = name.strip()
+        if not name or len(name) > 80 or not name.isprintable():
+            raise Refused("Use a folder name of 1–80 characters")
+        return name
+
+    @staticmethod
+    def _find_folder(state, name):
+        return next((k for k, v in state.items() if k.startswith("folder:") and v["name"].casefold() == name.casefold()), None)
+
+    def _may_add_to(self, state, grant, key, name):
+        """May this key, holding this creation grant, add a secret to the folder with this name? Yes if the owner approved
+        the folder, if the key can write to it, or if it's new and the grant isn't for a single secret."""
+        if grant.get("folder", "").casefold() == name.casefold():
+            return True
+        fid = self._find_folder(state, name)
+        return self._grant(state[fid], key).get("mode") == "write" if fid else not grant.get("once")
+
     def folder(self, action, fid="", name="", ids=(), revision=""):
         if action == "move" and (not ids or not set(ids) <= remote(self.provider.catalog).keys()):
             raise ValueError("Refresh the secrets list")
@@ -108,11 +131,8 @@ class Access:
                 if not fid.startswith("folder:") or fid not in state:
                     raise ValueError("Unknown folder")
             if action in ("new", "rename"):
-                name = name.strip()
-                if not name or len(name) > 80 or not name.isprintable():
-                    raise ValueError("Use a folder name of 1–80 characters")
-                if any(k.startswith("folder:") and k != fid and v["name"].casefold() == name.casefold()
-                       for k, v in state.items()):
+                name = self._folder_name(name)
+                if self._find_folder({k: v for k, v in state.items() if k != fid}, name):
                     raise ValueError("Folder name already in use")
                 if action == "new":
                     fid = f"folder:{uuid4()}"
@@ -167,17 +187,27 @@ class Access:
                 row = state.get(sid, {})
                 grant = self._effective(state, row, key)
                 if grant or row.get("visible"):
-                    result.append({"id": sid, "name": name, "mode": "request", **grant,
+                    folder = state.get(row.get("folder"), {}).get("name") if grant else None
+                    result.append({"id": sid, "name": name, "mode": "request", **grant, **({"folder": folder} if folder else {}),
                                    "pending": row.get("requests", {}).get(kid)})
             return result
 
-    def set_access(self, sid, kid, mode, minutes):
-        folder = sid.startswith("folder:")
-        if not folder and mode not in ("hide", "deny", "dismiss", "block", "inherit") and sid != "create" and sid not in remote(self.provider.catalog):
+    def folders(self, kid):
+        """The folders this key has access to, also the empty ones."""
+        key = self._key(kid)
+        with self.lock:
+            return [{"folder": r["name"], **g} for fid, r in self._state().items() if fid.startswith("folder:") and (g := self._grant(r, key))]
+
+    def set_access(self, sid, kid, mode, minutes, folder="", folder_mode="write"):
+        """folder: with a creation grant, the folder the owner approved adding to (by name: it may not exist yet).
+        folder_mode: the key's access to that folder if creating a secret makes it (read, write or none)."""
+        extra = {"folder": self._folder_name(folder), "folder_mode": folder_mode} if folder and sid == "create" else {}
+        is_folder = sid.startswith("folder:")
+        if not is_folder and mode not in ("hide", "deny", "dismiss", "block", "inherit") and sid != "create" and sid not in remote(self.provider.catalog):
             raise ValueError("Refresh the secret list")
         with self.lock:
             state = self._state()
-            if folder and (sid not in state or mode not in ("read", "write", "deny")):
+            if is_folder and (sid not in state or mode not in ("read", "write", "deny")):
                 raise ValueError("Invalid folder permission")
             if sid == "create" and mode in ("block", "inherit"):
                 raise ValueError("Invalid permission")
@@ -202,13 +232,14 @@ class Access:
                 elif mode in ("deny", "inherit"):
                     grants.pop(kid, None)
                 elif mode == "once":
-                    grants[kid] = {"mode": "write", "once": True, "until": int(time.time()) + 3600}
+                    grants[kid] = {"mode": "write", "once": True, "until": int(time.time()) + 3600, **extra}
                 elif mode in ("read", "write"):
-                    grants[kid] = {"mode": mode, "until": int(time.time()) + minutes * 60 if minutes else None}
+                    grants[kid] = {"mode": mode, "until": int(time.time()) + minutes * 60 if minutes else None, **extra}
                 row.setdefault("requests", {}).pop(kid, None)
             _write_private(self.path, state)
 
-    def call(self, kid, action, sid, *, mode="", value="", name=""):
+    def call(self, kid, action, sid, *, mode="", value="", name="", folder=""):
+        folder = self._folder_name(folder) if folder.strip() else ""
         with self.lock:
             key = self._key(kid)
             state = self._state()
@@ -217,9 +248,9 @@ class Access:
             if action == "request_create":
                 if key["readonly"] or key["review"]:
                     raise PermissionError("Creation requires a direct writer")
-                if grant:
+                if grant and (not folder or self._may_add_to(state, grant, key, folder)):
                     return {"granted": True, **grant}
-                row.setdefault("requests", {})[kid] = "create"
+                row.setdefault("requests", {})[kid] = {"folder": folder} if folder else "create"
                 _write_private(self.path, state)
                 return {"pending": True}
             if action == "request":
@@ -234,11 +265,25 @@ class Access:
                 raise ValueError("Supply a nonempty value up to 16384 characters")
             if action == "create" and (not name.strip() or len(name) > 128):
                 raise ValueError("Supply a name up to 128 characters")
+            if action == "create" and grant.get("once"):
+                folder = folder or grant.get("folder", "")  # one secret, where the owner approved it
+            if folder and not self._may_add_to(state, grant, key, folder):
+                raise Refused("You can't add to that folder yet. Call request_create_secret with the same folder to ask the owner.")
             if grant.get("once"):
                 # Consume before sending. A lost response may still mean Bitwarden created the secret.
                 del row["grants"][kid]
                 _write_private(self.path, state)
-            return remote(self.provider.perform, action, sid, value, name)
+            result = remote(self.provider.perform, action, sid, value, name)
+            if folder:  # only now, so a failed create leaves no empty folder
+                fid = self._find_folder(state, folder)
+                if not fid:
+                    fid, approved = f"folder:{uuid4()}", grant.get("folder", "").casefold() == folder.casefold()
+                    access = grant.get("folder_mode", "write") if approved else "write"
+                    state[fid] = {"name": folder, "grants": {} if access == "none" else {kid: {"mode": access, "until": None}}}
+                state.setdefault(result["id"], {})["folder"] = fid
+                _write_private(self.path, state)
+                result["folder"] = state[fid]["name"]
+            return result
 
 
 def configure(path, keys, url, token, region="eu"):

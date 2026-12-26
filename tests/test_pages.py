@@ -222,7 +222,7 @@ def test_secret_requests_in_inbox(server):
         saved = []
         row = {"id": sid, "name": "Demo <secret>", "visible": True, "requests": {"key1": "write"}}
         create = {"id": "create", "name": "Create new secrets", "requests": {"key1": "create"}}
-        page.route("**/api/bitwarden/pending", lambda r: r.fulfill(json={"count": 2 - len(saved)}))
+        page.route("**/api/bitwarden/pending", lambda r: r.fulfill(json={"count": sum(len(r.get("requests", {})) for r in (create, row))}))
         page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={
             "enabled": True, "keys": [{"id": "key1", "name": "Agent"}], "rows": [create, row]}))
 
@@ -253,6 +253,19 @@ def test_secret_requests_in_inbox(server):
         dialog.locator('[name="minutes"]').select_option("0")
         with page.expect_response("**/api/bitwarden/access"):
             dialog.get_by_text("Give access", exact=True).click()
+        # a new folder: the owner picks the agent's access to it, and lasting permission isn't cut to one secret
+        create.update(requests={"key1": {"folder": "<Media>"}}, grants={"key1": {"mode": "write", "until": None}})
+        page.goto(server + "/#/inbox")
+        page.reload()
+        sync_api.expect(page.locator(".icard", has=asks)).to_contain_text("add a secret in a new folder, <Media>")
+        asks.click()
+        sync_api.expect(dialog.locator('[name="access"]')).to_have_value("write")
+        sync_api.expect(dialog.locator('[name="minutes"]')).to_have_value("0")
+        dialog.locator('[name="access"]').select_option("once")
+        dialog.locator('[name="fmode"]').select_option("read")
+        with page.expect_response("**/api/bitwarden/access"):
+            dialog.get_by_text("Give access", exact=True).click()
+        assert saved.pop() == {"sid": "create", "kid": "key1", "mode": "once", "minutes": 60, "folder": "<Media>", "folder_mode": "read"}
         assert saved == [{"sid": sid, "kid": "key1", "mode": "write", "minutes": 15},
                          {"sid": "create", "kid": "key1", "mode": "once", "minutes": 60},
                          {"sid": sid, "kid": "key1", "mode": "read", "minutes": 0}]
@@ -314,7 +327,7 @@ def test_secret_folders_on_phone(server):
         page.locator("#bw-search").fill("deploy")
         sync_api.expect(page.locator(".bw-item:visible")).to_have_count(1)
         page.locator(".bw-item:visible summary").click()
-        sync_api.expect(page.locator(".bw-item:visible .bw-line").first).to_contain_text("Read from Servers, permanent")
+        sync_api.expect(page.locator(".bw-item:visible .bw-line > span")).to_have_text(["Agent", "Read from Servers", "Permanent"])
         assert page.locator("#v-secrets").evaluate("e => e.scrollWidth <= e.clientWidth")
         page.context.close()
 
