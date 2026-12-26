@@ -191,7 +191,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: meilisearch
-          image: getmeili/meilisearch:v1.60.1   # keep in step with MEILI_VERSION in the Dockerfile
+          image: getmeili/meilisearch:v1.60.2   # keep in step with MEILI_VERSION in the Dockerfile
           args: [/bin/meilisearch, --upgrade-db]   # a newer version upgrades the index in place
           ports:
             - name: http

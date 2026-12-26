@@ -22,10 +22,10 @@ RUN UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/venv uv sync --frozen --no
 # users don't pull 359 MB again on each update.
 FROM python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 AS meili
 ARG TARGETARCH
-ARG MEILI_VERSION=v1.60.1
+ARG MEILI_VERSION=v1.60.2
 RUN set -e; case "$TARGETARCH" in \
-      amd64) a=amd64;   sum=26c0be1309175050ce9b4d86b0f7653575af77595c1c4504a9892c1d1ecf7a27 ;; \
-      arm64) a=aarch64; sum=c5a527e4b6eef3e1e31d557439388669711a4443f978899349cb50d8a47772a1 ;; \
+      amd64) a=amd64;   sum=81c44a22db2181fe85df5374ebf3869dc48fc2d04783fae3d170b25d1fab9f0d ;; \
+      arm64) a=aarch64; sum=4a0ee80921333870ec1fee190da86f365b6495a67f25c3842a04eca5569ec234 ;; \
       *) echo "unsupported arch $TARGETARCH"; exit 1 ;; esac; \
     python3 -c "import urllib.request, sys; urllib.request.urlretrieve(sys.argv[1], '/meilisearch')" \
       "https://github.com/meilisearch/meilisearch/releases/download/$MEILI_VERSION/meilisearch-linux-$a"; \

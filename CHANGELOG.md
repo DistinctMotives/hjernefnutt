@@ -2,6 +2,11 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.87 (2026-12-26)
+
+- Updated bundled Meilisearch from 1.60.1 to [1.60.2](https://github.com/meilisearch/meilisearch/releases/tag/v1.60.2), a security update recommended for all users. The upgrade test preserved documents, keyword search and vector search without rebuilding the index.
+- Updated CI and the Kubernetes example to match. If you use the slim image or an external Meilisearch server, update that server separately.
+
 ## 0.0.86 (2026-12-26)
 
 - Brain health now flags notes over 100,000 characters and shows their largest section. Use **Move old entries…** or the MCP tool `roll_over_log` to move older dated entries into a linked monthly note. Review-mode keys must ask the owner to do this. Links to individual moved headings and blocks still point to the original note.
