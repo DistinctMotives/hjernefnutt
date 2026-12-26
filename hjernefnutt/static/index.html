@@ -881,6 +881,8 @@ const isOwner = a => a.startsWith('owner');
 const agentColor = a => `var(--a${[...a].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 8})`;
 const badge = a => isOwner(a) ? `<span class="badge owner">you</span>`
   : `<span class="badge" title="${esc(a)}" style="--ac:${agentColor(a)}">${esc(a)}</span>`;
+// what an agent's client calls itself: tells agents that share a key apart, but the client picks it
+const via = c => c ? `<span class="mut" title="What the client calls itself (not verified)">via ${esc(c)}</span>` : '';
 const split = p => { const i = p.lastIndexOf('/'); return [i >= 0 ? p.slice(0, i + 1) : '', p.slice(i + 1).replace(/\.md$/, '')]; };
 
 // ---------- markdown rendering: frontmatter, [[wikilinks]], callouts ----------
@@ -1713,7 +1715,7 @@ async function showHistory(side, path) {
   $('#v-history').innerHTML = `<div class="page"><h1>History</h1><div class="sub">${esc(side)}/${esc(dir)}<b>${esc(name)}</b> ·
     ${hs.length} version${hs.length === 1 ? '' : 's'} · <a href="#" id="hback" style="color:var(--acc)">back to note</a></div>
     ${hs.length ? '' : '<p class="note-msg">No committed versions yet; commits happen within a minute of a change.</p>'}
-    ${hs.map((h, i) => `<div class="edit"><span class="t">${fmtTime(h.date)}</span><span class="mut" style="width:120px">${esc(dayLabel(h.date))}</span>${badge(h.actor)}
+    ${hs.map((h, i) => `<div class="edit"><span class="t">${fmtTime(h.date)}</span><span class="mut" style="width:120px">${esc(dayLabel(h.date))}</span>${badge(h.actor)}${via(h.client)}
       <span class="acts"><button class="lnk" data-diff="${i}">Diff</button><button class="lnk" data-view="${i}">View</button>
       <button class="lnk" data-copy="${i}">Copy to new note</button><button class="lnk" data-restore="${i}">Restore</button></span></div><div id="hd-${i}"></div>`).join('')}</div>`;
   $('#hback').onclick = e => { e.preventDefault(); openNote(side, path); };
@@ -1783,7 +1785,7 @@ async function loadChanges(refetch = true) {
         ${g.edits.some(e => e.status === 'created') ? '<span class="new">new</span>' : ''}
         <span class="r">${actors.map(badge).join('')}<span>${g.edits.length} edit${g.edits.length === 1 ? '' : 's'}</span><span>${fmtTime(g.edits[0].date)}</span></span></div>
         <div class="cbody" id="cg-${gi}" hidden><button class="btn" data-open="${gi}">Open note</button>
-        ${g.edits.map((e, ei) => `<div class="edit"><span class="t">${fmtTime(e.date)}</span>${badge(e.actor)}<span class="mut">${e.status}</span>
+        ${g.edits.map((e, ei) => `<div class="edit"><span class="t">${fmtTime(e.date)}</span>${badge(e.actor)}${via(e.client)}<span class="mut">${e.status}</span>
           <span class="acts">${e.commit ? `<button class="lnk" data-diff="${gi}.${ei}">Diff</button><button class="lnk" data-undo="${gi}.${ei}">Revert</button>` : '<span class="mut">not committed yet</span>'}</span></div>
           <div id="cd-${gi}-${ei}" data-dk="${esc(e.commit + ':' + g.path)}"></div>`).join('')}</div>`;
     }).join('') : '<p class="note-msg">No changes by agents in the last 7 days.</p>'}</div>`;
@@ -2874,10 +2876,10 @@ function liveText(r) {
 const liveMatch = r => (!live.key || r.key === live.key) && (!live.kind || (live.kind === 'errors' ? r.error : LKIND(r.tool) === live.kind && !r.error));
 function liveRow(r, prev) {
   const d = new Date(r.time), day = dayLabel(r.time), k = r.key || '?';
-  const newDay = !prev || dayLabel(prev.time) !== day, cont = !newDay && prev.key === k && d - new Date(prev.time) < 120e3;
+  const newDay = !prev || dayLabel(prev.time) !== day, cont = !newDay && prev.key === k && prev.client === r.client && d - new Date(prev.time) < 120e3;
   const tm = d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'});
   const ms = r.ms != null && r.tool !== 'wait_for_change' ? `${r.ms} ms` : '';
-  return (newDay ? `<div class="lday">${esc(day)}</div>` : '') + (cont ? '' : `<div class="lhd"><span class="lav" style="background:${agentColor(k)}">${esc(k[0].toUpperCase())}</span><b>${esc(k)}</b></div>`) +
+  return (newDay ? `<div class="lday">${esc(day)}</div>` : '') + (cont ? '' : `<div class="lhd"><span class="lav" style="background:${agentColor(k)}">${esc(k[0].toUpperCase())}</span><b>${esc(k)}</b> ${via(r.client)}</div>`) +
     `<div class="lmsg${r.error ? ' e' : LKIND(r.tool) === 'write' ? ' w' : ''}"><span class="ltm" title="${esc(d.toLocaleString())}">${tm}</span><div class="ltxt">${liveText(r)}</div><span class="lms">${ms}</span></div>`;
 }
 const liveAtBottom = () => { const v = $('#v-live'); return v.scrollHeight - v.scrollTop - v.clientHeight < 80; };

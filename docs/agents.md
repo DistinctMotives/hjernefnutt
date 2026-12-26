@@ -15,6 +15,10 @@ claude mcp add --transport http -s user hjernefnutt http://<host>:8765/mcp \
   --header "Authorization: Bearer <key>"
 ```
 
+If several agents have to share a key (one MCP configuration for all of them), Changes, History and Live show which
+client made each call: the name it gave when it connected, or an `X-Agent-Label: <name>` header if the host can set one
+per agent. The client chooses that label, so it isn't verified. Access, review mode and tasks only go by the key.
+
 The agent gets hjernefnutt's conventions when it connects and is told to read `AGENT.md` before writing.
 
 ## The tools
