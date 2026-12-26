@@ -2,6 +2,11 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.92 (2026-12-26)
+
+- Delete secrets in the web UI: right-click one, or select several and choose **Delete selected**. They go to Bitwarden's trash, where you can restore them for 30 days. Agents can't delete secrets.
+- Make a whole folder requestable, or all secrets at once with **All secrets requestable** on the Secrets page. Both also cover secrets added later. Agents see the names and can ask; values stay closed until you approve.
+
 ## 0.0.91 (2026-12-26)
 
 - Agents can put a new secret in a folder, including a new one: `request_create_secret(folder=...)` and `create_secret(..., folder=...)`. The Inbox says which folder, and for a new folder you choose the agent's access to it. Nothing is made until the secret is stored.
