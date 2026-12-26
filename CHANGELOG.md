@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.94 (2026-12-26)
+
+- Fold folders on the Secrets page: the arrow now folds a folder's secrets, as in the sidebar, and folded folders stay folded. Before, it opened the folder's access settings; select the folder's name to get to those.
+
 ## 0.0.93 (2026-12-26)
 
 - Turn **Requestable** on for all secrets, a folder or one secret from the right-click menu in the sidebar. The closest setting wins, so you can turn it on for everything and make exceptions. A secret you turned it off for earlier counts as an exception; the list shows "not requestable".
