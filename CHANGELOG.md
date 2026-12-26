@@ -2,6 +2,13 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.89 (2026-12-26)
+
+- Added optional [Bitwarden EU Secrets Manager integration](https://github.com/DistinctMotives/hjernefnutt/blob/v0.0.89/docs/bitwarden.md). Owners can list selected secret names for agents and approve read or read/write access per named API key, temporarily or permanently.
+- Agents can request permission to add a credential. The default approval allows one creation within an hour. New secrets start hidden.
+- The standard images omit the optional SDK. To enable Bitwarden, build privately with `--build-arg BITWARDEN_EXTRA=1` and use **API keys → Connect Bitwarden EU** to verify and save the project URL and machine account token. Values sent through MCP may remain in client history.
+- Also includes the multi-edit, grouped change history and faster regex search improvements documented under 0.0.88.
+
 ## 0.0.88 (2026-12-26)
 
 Fewer and faster MCP calls for agents. No manual reindex is needed.
