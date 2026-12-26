@@ -793,7 +793,9 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
 
     @tool(annotations=ro)
     def list_changes(since: str = "", actor: str = "", path: str = "", limit: int = 100) -> list[dict]:
-        """What agents changed: per note and agent, newest first, including edits not committed yet.
+        """What agents changed: one row per note and agent (and client), newest first; edits not committed yet have
+        their own row. Several changes to a note become one row: changes counts them, first is the oldest's date, and
+        commit, date and subject are the newest's. status is created if the note was new in the period.
         since: an ISO date (from local midnight) or datetime, e.g. 2026-01-01T12:00:00Z (default: the last 24 hours);
         actor: only this agent (part of its name); client in a row is what that agent's client calls itself, unverified;
         path: that note's full history instead (the owner's edits included). Use get_diff to see a change."""
@@ -810,7 +812,14 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             raise ValueError("since must be an ISO date or datetime, e.g. 2026-01-01 or 2026-01-01T12:00:00Z") from None
         since = start.isoformat(timespec="seconds")
         rows = [{k: v for k, v in c.items() if k != "side"} for c in shared.changes(since, actor=actor)]
-        return sorted(rows, key=lambda c: c["date"], reverse=True)[:limit]
+        grouped = {}
+        for c in sorted(rows, key=lambda c: c["date"], reverse=True):
+            g = grouped.setdefault((c["path"], c["actor"], c.get("client"), not c["commit"]), c)
+            if g is not c:
+                g.update(changes=g.get("changes", 1) + 1, first=c["date"])
+                if c["status"] == "created" and g["status"] == "edited":
+                    g["status"] = "created"
+        return list(grouped.values())[:limit]
 
     @tool(annotations=ro)
     def get_diff(path: str, commit: str = "") -> str:
