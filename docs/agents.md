@@ -28,7 +28,7 @@ The agent gets hjernefnutt's conventions when it connects and is told to read `A
 | Finding | `search` (meaning plus keywords, or `mode` keyword or semantic alone; folder, tag and frontmatter filters), `grep_notes` (exact text or a regex, with context lines and the heading each hit is under), `list_notes` (by folder, tag or frontmatter, in pages), `get_backlinks`, `related_notes`, `list_tags`, `list_recent` |
 | Reading | `read_note` (whole, a section, a line range or the outline), `read_notes` (up to 20 at once, with the same section, head, tail and outline options) |
 | Writing | `edit_note` (replace one exact piece), `append_note` (at the end or under a heading), `write_note`, `update_properties` (frontmatter), `move_note`, `roll_over_log` (move a log's old entries to a note of their own) |
-| Keeping up | `list_changes` (what agents changed), `get_diff`, `wait_for_change` (listen on a channel) |
+| Keeping up | `list_changes` (what agents changed, one row per note and agent; `path` lists every change to one note), `get_diff`, `wait_for_change` (listen on a channel) |
 | Tasks | `list_tasks`: the open tasks and deadlines addressed to the agent, or everyone's with `mine=False` |
 | Tidying | `brain_health`: broken links, orphans, notes that look finished, large, stale, thin and duplicate notes, hidden characters, notes agents read often that haven't changed in a month, notes whose `verified:` date is old, notes that disagree (the same lists as Brain health in the web UI) |
 | About itself | `whoami` (key name, access, vault layout, whether search is current), `current_datetime` |
