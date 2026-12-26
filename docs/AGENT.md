@@ -50,6 +50,7 @@ add the block from hjernefnutt's `docs/agents.md` ("What to add to the agent's i
 - Long notes: `read_note` with `outline=True`, then `section=`, `lines=` or `tail=N` / `head=N` (the last / first N
   lines of the note or section). A note over 40,000 characters comes back as `truncated` with its outline instead of the text;
   narrow the read. `edit_note` and `append_note` don't need the full text.
+- When `brain_health` lists a note as large because of its log, move the old entries out with `roll_over_log`.
 - Don't delete notes. Use `move_note` to `archive/` instead, and `move_note` for renames (links are rewritten).
 
 ## After significant work

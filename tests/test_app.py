@@ -730,3 +730,15 @@ def test_git_webhook_syncs_vaults_with_remote_and_coalesces(app, monkeypatch, tm
         time.sleep(0.01)
     assert len(calls) == 2
     assert sv.read("pushed.md") == "# Pushed\n"
+
+
+def test_health_moves_old_log_entries_out_of_a_large_note(app, client, monkeypatch):
+    monkeypatch.setattr(app.shared, "duplicates", lambda *a: [])  # needs Meilisearch
+    app.shared.write("projects/long.md", "# Long\n\n## Log\n\n" + "- 2026-10-01: old\n" * 6000 + "- 2026-12-20: new\n", "t")
+    [x] = client.get("/api/health").json()["mcp"]["large"]
+    fix = {"side": "mcp", "path": x["path"], "kind": "large", "target": x["section"]}
+    assert client.post("/api/health/apply", json={**fix, "choice": "soon"}).status_code == 400
+    r = client.post("/api/health/apply", json={**fix, "choice": "2026-12-01"})
+    assert r.json()["done"] == "moved 6000 entries to projects/long-log-2026-10.md"
+    assert app.shared.read("projects/long.md") == "# Long\n\n## Log\n\n- Older entries: [[long-log-2026-10]]\n- 2026-12-20: new\n"
+    assert client.get("/api/health").json()["mcp"]["large"] == []

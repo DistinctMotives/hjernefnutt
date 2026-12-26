@@ -196,6 +196,7 @@ class _NoAliases(yaml.SafeLoader):
         raise yaml.YAMLError("YAML aliases are not allowed")
 
 
+LARGE_NOTE = 100_000  # characters; a note over this is slow to work with (agents read at most 40,000 at once)
 THIN_WORDS = 40  # fewer words than this (headings left out) = a stub worth a look
 DONE_STATUSES = {"done", "abandoned", "cancelled", "canceled", "dropped", "obsolete"}  # status: that means finished
 DUE_PAST_DAYS = 90  # a due: date further back than this = long past
@@ -409,6 +410,70 @@ def appended_under(text: str, heading: str, add: str, position: str = "end") -> 
         while at > top and not lines[at - 1].strip():  # before the blank lines that close the section
             at -= 1
     return "\n".join(lines[:at] + add.split("\n") + lines[at:])
+
+
+OLDER = re.compile(r"- Older entries: \[\[")  # the line a rollover leaves in the section
+LIST_ITEM = re.compile(r"(?:[-*+]|\d+[.)])[ \t]")
+
+
+def _log_entries(lines: list[str]) -> list[tuple[str, list[str]]]:
+    """A log section's lines as [(date, lines)], in order; date is "" for text that belongs to no dated entry.
+    An entry starts at an unindented list item, a paragraph or a sub-heading that begins with an ISO date. When it's
+    unclear where one ends, the text stays together under its newest date, so nothing recent passes for old."""
+    out, fence, blank = [("", [])], False, True  # blank: this line can start a paragraph
+    kind = ctx = ""  # what the current entry started with; the date of the heading or paragraph we're under
+    level = hold = 0  # level of the dated heading we're under; of an undated one, whose content stays put
+    for line in lines:
+        new, top = None, bool(line.strip()) and not line[0].isspace() and not fence
+        m = HEADING.match(line) if top else None
+        d = found[1] if top and (found := ENTRY_DATE.match(m[2] if m else line)) else ""
+        if m:
+            n = len(m[1])
+            if not (hold and n > hold) and not (level and n > level and not d):
+                new = (d, "heading" if d else "")
+                ctx, level, hold = d, n if d else 0, 0 if d else n
+        elif top and OLDER.match(line):
+            new = ("", "")
+        elif top and not hold:
+            item = bool(LIST_ITEM.match(line))
+            if d and (item or blank) and not (d <= ctx and (item or level)):
+                new = (d, "item" if item else "paragraph")
+                if not item and not level:
+                    ctx = d
+            elif not d and kind in ("item", "") and (item or blank):  # a sibling of the entry, not part of it
+                new = ("", "")
+        if new:
+            kind = new[1]
+            out.append((new[0], [line]))
+        else:
+            date_, text = out[-1]
+            text.append(line)
+            out[-1] = (max(date_, d) if date_ else "", text)
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        blank = not line.strip() or bool(m)
+    return out
+
+
+def _joined(*parts: list[str]) -> list[str]:
+    """Blocks of lines with a blank line between them, except between two list items."""
+    out = []
+    for p in parts:
+        while p and not p[0].strip():
+            p = p[1:]
+        while p and not p[-1].strip():
+            p = p[:-1]
+        if out and p and not (LIST_ITEM.match(p[0]) and (out[-1][0].isspace() or LIST_ITEM.match(out[-1]))):
+            out.append("")
+        out += p
+    return out
+
+
+def _with_body(text: str, h: dict, body: list[str]) -> str:
+    """text with everything under the heading h replaced by body."""
+    lines = text.split("\n")
+    after = lines[h["end"]:]
+    return "\n".join(lines[:h["line"]] + ["", *body, ""] + (after if any(after) else []))
 
 
 def _without_new_note_header(text: str) -> str:
@@ -1148,6 +1213,68 @@ class Vault:
             self.write(rel, new, author)
             return self.revision(new)
 
+    def roll_over(self, rel: str, before: str, author: str, heading: str = "Log") -> dict:
+        """Move the entries dated before `before` from a log section to <note>-log-YYYY-MM.md next to it (the month of
+        the newest one), added to what's there. Text without a date stays. Returns {moved, to, revision}."""
+        rel = self.canon(rel)
+        try:
+            before = date.fromisoformat(before).isoformat()
+        except ValueError:
+            raise PathError("before must be an ISO date, e.g. 2026-01-31") from None
+        with self.lock:
+            self.check_generated(rel)
+            text = self.read(rel)
+            if (h := find_section(text, heading)) is None:
+                raise PathError(f"no heading {heading!r} in {rel}")
+            entries = _log_entries(text.split("\n")[h["line"]:h["end"]])
+            dates = [d for d, _ in entries if d]
+            old = [(d, x) for d, x in entries if d and d < before]
+            if not old:
+                raise PathError(f"no entries dated before {before} under {h['heading']!r}")
+            newest_first = dates[0] > dates[-1]
+            stem, month = Path(rel).stem, max(d for d, _ in old)[:7]
+            to = f"{rel[:-3]}-log-{month}.md"
+            name = Path(to).stem
+            self.check_generated(to)
+            moved = [line for _, x in old for line in x]
+
+            kept = [line for d, x in entries if not (d and d < before) for line in x]
+            link = f"- Older entries: [[{name}]]"
+            at = next((i for i, line in enumerate(kept) if OLDER.match(line)), None)
+            if at is not None:
+                if f"[[{name}]]" not in kept[at]:
+                    kept[at] += f", [[{name}]]"
+                body = _joined(kept)
+            else:  # on the side the old entries were, away from where new ones are added
+                body = _joined(kept, [link]) if newest_first else _joined([link], kept)
+            rest = _with_body(text, h, body)
+
+            target = self.safe_path(to)
+            had = target.read_text() if target.exists() else None
+            title = f"{'#' * h['level']} {h['heading']}"
+            if had is None:
+                tags = _tags(_frontmatter(text)[0])
+                new = with_properties("", {"created": date.today(), "tags": tags, "log_of": stem}, []).rstrip("\n")
+                new += f"\n\n# {stem} log, {month}\n\nOlder entries from [[{stem}]].\n\n{title}\n\n" + "\n".join(_joined(moved)) + "\n"
+            elif there := find_section(had, title):
+                body = had.split("\n")[there["line"]:there["end"]]
+                have = [d for d, _ in _log_entries(body) if d]
+                if have and have[0] != have[-1]:  # its own order, in case the note's log has a stray entry
+                    newest_first = have[0] > have[-1]
+                new = _with_body(had, there, _joined(moved, body) if newest_first else _joined(body, moved))
+            else:
+                new = appended_under(had, title, "\n".join(moved))
+            self.write(to, new, author)  # first: a crash in between leaves entries twice, never lost
+            try:
+                self.write(rel, rest, author)
+            except BaseException:
+                if had is None:
+                    self._unlink_note(to, author)
+                else:
+                    self.write(to, had, author)
+                raise
+            return {"moved": len(old), "to": to, "revision": self.revision(rest)}
+
     def list_notes(self, folder: str = "", where: dict | None = None, tag: str = "", limit: int = 200,
                    offset: int = 0) -> dict:
         """Notes by folder, tag and frontmatter values (e.g. where={"status": "active"}), read from the files."""
@@ -1545,7 +1672,7 @@ class Vault:
     def health(self, known: set[str], stale_days: int = 180, verify_days: int = VERIFY_DAYS) -> dict:
         """Broken [[links]] (digests and archive left out: they name old paths), notes no other note links to (links from
         journal days, digests, archive, channels and templates don't count: a digest lists every new note), projects
-        without status, notes untouched for stale_days,
+        without status, notes untouched for stale_days, notes over LARGE_NOTE with their largest section,
         notes whose verified: date is older than verify_days.
         known = every link key (name and path) that resolves in any vault."""
         skip = folders(ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, WEEKLY) + (("chats/",) if self.side == "private" else ())  # chat transcripts are a log
@@ -1586,8 +1713,18 @@ class Vault:
                 archivable.append({"path": r, "why": f"status: {status}"})
             elif re.fullmatch(r"\d{4}-\d\d-\d\d", due) and due < long_ago:
                 archivable.append({"path": r, "why": f"due {due}"})
+        large = []
+        for r, t in texts.items():  # a rollover's own notes are large on purpose
+            fm = _frontmatter(t)[0] if len(t) > LARGE_NOTE and not r.startswith(skip) else None
+            if fm is None or "reviewed" in fm or "log_of" in fm or fm.get("generated") is True:
+                continue
+            lines = t.split("\n")
+            sizes = [(sum(len(x) + 1 for x in lines[h["line"]:h["end"]]), h) for h in outline(t) if h["level"] > 1]
+            n, h = max(sizes, key=lambda x: x[0], default=(0, None))
+            large.append({"path": r, "size": len(t), "section": f"{'#' * h['level']} {h['heading']}" if h else "", "section_size": n})
+        large.sort(key=lambda x: -x["size"])
         return {"broken": broken, "orphans": sorted(orphans), "no_status": sorted(no_status), "stale": stale, "thin": thin,
-                "archivable": archivable,
+                "archivable": archivable, "large": large,
                 "hidden": self.hidden(), "verify": self.unverified(texts, skip, verify_days),
                 "duplicates": self.duplicates({r: w for r, w in words.items() if len(w) >= THIN_WORDS})}
 

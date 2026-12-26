@@ -175,3 +175,20 @@ def test_new_note_opens_ready_to_type_without_changing_default(server):
         }""")
         assert page.evaluate("mode === 'preview' && settings.mode === 'preview' && !cmView")
         page.context.close()
+
+
+def test_brain_health_moves_old_log_entries(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        page.evaluate("""() => api('/api/note/mcp/projects/long-log.md', json('PUT', {
+            content: '# Long\\n\\n## Log\\n\\n' + '- 2001-10-01: old\\n'.repeat(6000) + '- 2999-01-01: new\\n'}))""")
+        page.goto(server + "/#/health")
+        page.reload()
+        row = page.locator('.hrow[data-kind="large"][data-path="projects/long-log.md"]')
+        row.locator('[data-act="rollover"]').click()
+        page.locator("#ask-ok").click()
+        sync_api.expect(row).to_have_count(0)
+        note = page.evaluate("api('/api/note/mcp/projects/long-log.md')")
+        assert note["content"] == "# Long\n\n## Log\n\n- Older entries: [[long-log-log-2001-10]]\n- 2999-01-01: new\n"
+        page.context.close()

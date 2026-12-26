@@ -3010,7 +3010,8 @@ async function loadHealth() {
   const row = (side, path, extra = '', kind = '', target = '') => { const [dir, name] = split(path);
     return `<div class="hrow" data-side="${side}" data-path="${esc(path)}" data-kind="${kind}" data-target="${esc(target)}"><span class="hn">${side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name)}</span>${extra ? `<span class="x">${extra}</span>` : ''}`
       + `<span class="hbtns">${kind === 'orphan' || kind === 'archivable' ? '<button class="btn hs" data-act="archive" title="Move it to archive/: out of the way, still searchable">Archive</button>' : ''}`
-      + `${kind === 'archivable' ? '<button class="btn hs" data-act="keep" title="Mark it reviewed: it won\'t be listed here again">Keep</button>' : kind === 'verify' ? '<button class="btn hs" data-act="verified">Verified today</button>' : chatOn && kind ? '<button class="btn hs" data-act="suggest">Suggest</button>' : ''}</span></div>`; };
+      + `${kind === 'large' && target ? '<button class="btn hs" data-act="rollover" title="Move old log entries to a note of their own">Move old entries…</button>' : ''}`
+      + `${kind === 'archivable' || kind === 'large' ? '<button class="btn hs" data-act="keep" title="Mark it reviewed: it won\'t be listed here again">Keep</button>' : kind === 'verify' ? '<button class="btn hs" data-act="verified">Verified today</button>' : chatOn && kind ? '<button class="btn hs" data-act="suggest">Suggest</button>' : ''}</span></div>`; };
   // a check with work shows its explanation and rows; checks with nothing to report are named on one line at the end of
   // their group, so they don't break up the lists. The top of the page jumps to each group with its count.
   const sec = (title, hint, rows, tone = 'warn') => ({title, n: rows.length, tone, html: `<div class="hsec"><h2>${title} <span class="cnt ${tone}">${rows.length}</span></h2><div class="hint">${hint}</div>${rows.length > 6  // long lists start folded
@@ -3034,6 +3035,8 @@ async function loadHealth() {
     , sec('Could be archived', 'Notes that look finished: <code>status: done</code> or similar, a <code>due:</code> date over 90 days ago, or the chat model\'s pick after a scan. Archive moves them to ' + esc(DIR.archive) + ', where search still finds them; Keep stops listing them.',
       [...all('archivable').map(([s, x]) => row(s, x.path, esc(x.why), 'archivable', x.why)),
        ...(r.combine.archive || []).map(x => row(x.side, x.path, 'chat model: ' + esc(x.reason), 'archivable', 'chat model: ' + x.reason))])
+    , sec('Large notes', 'Over 100,000 characters: slow to open, and agents can only read them in parts. If the largest section is a log, move its old entries to a note next to it; Keep stops listing the note.',
+      all('large').map(([s, x]) => row(s, x.path, size(x.size) + (x.section ? ` · ${esc(x.section.replace(/^#+ /, ''))} ${size(x.section_size)}` : ''), 'large', x.section)))
     , sec('Thin notes', 'Fewer than 40 words (MOCs, inbox and journal left out): stubs and placeholders. Fill them in, merge them into a related note, or archive them.', all('thin').map(([s, x]) => row(s, x.path, `${x.words} word${x.words === 1 ? '' : 's'}`, 'thin'))))
     // overlap in wording (duplicates), then in meaning: the chat model's scan feeds the two checks under it, which show once there is a scan
     + group('Overlap', sec('Possible duplicates', 'Notes where most of the text also appears in another note. Merging keeps all the text in one note and archives the other.', all('duplicates').map(([s, x]) => row(s, x.path, `≈ ${esc(x.other)} · ${Math.round(x.overlap * 100)}% shared`, 'duplicate', x.other)))
@@ -3158,6 +3161,15 @@ $('#v-health').onclick = async e => {
     return;
   }
   if (b.dataset.act === 'archive') { b.disabled = true; if (await archiveNote(h.dataset.side, h.dataset.path)) { toast(`Archived ${split(h.dataset.path)[1]}`); h.remove(); } else b.disabled = false; return; }
+  if (b.dataset.act === 'rollover') {
+    const {side, path, target} = h.dataset, d = new Date(); d.setDate(d.getDate() - 30);
+    const choice = await ask({title: `Move old entries out of ${split(path)[1]}?`, body: `Entries under "${target.replace(/^#+ /, '')}" dated before this day move to a note next to it, linked from here. Text without a date stays.`, ok: 'Move', value: d.toLocaleDateString('sv')});
+    if (!choice?.trim()) return;
+    b.disabled = true;
+    try { const r = await api('/api/health/apply', json('POST', {side, path, kind: 'large', target, choice})); toast(r.done); await loadTree(); loadHealth(); }
+    catch (err) { toast(err.message, 'bad'); b.disabled = false; }
+    return;
+  }
   if (b.dataset.act === 'verified') {
     b.disabled = true;
     try { const r = await api('/api/health/apply', json('POST', {side: h.dataset.side, path: h.dataset.path, kind: 'verify'}));
