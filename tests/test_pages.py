@@ -110,6 +110,47 @@ def test_every_page_opens_without_errors(server):
     assert problems == []
 
 
+def test_callout_titles_are_readable(server):
+    """Contrast of at least 4.5:1 (WCAG AA) for every callout colour, in every theme."""
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        low = page.evaluate("""() => {
+            const lum = c => c.match(/[\\d.]+/g).slice(0, 3).map(x => x / 255)
+                .map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)
+                .reduce((sum, x, i) => sum + x * [.2126, .7152, .0722][i], 0);
+            const low = [];
+            for (const theme of ['light', 'dark', 'black']) for (const kind of ['tip', 'warning', 'danger', 'note', 'question']) {
+                document.documentElement.dataset.theme = theme;
+                document.body.insertAdjacentHTML('beforeend', `<div class="callout ${kind}"><div class="ct">Title</div></div>`);
+                const box = document.body.lastElementChild;
+                const [a, b] = [lum(getComputedStyle(box.firstChild).color), lum(getComputedStyle(box).backgroundColor)].sort((x, y) => y - x);
+                const ratio = (a + .05) / (b + .05);
+                if (ratio < 4.5) low.push(`${theme} ${kind} ${ratio.toFixed(2)}`);
+                box.remove();
+            }
+            return low;
+        }""")
+        assert low == []
+        page.context.close()
+
+
+def test_live_time_does_not_touch_the_text_on_a_phone(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_context(**p.devices["Pixel 7"]).new_page()
+        login(page, server)
+        page.goto(server + "/#/live")
+        page.reload()
+        page.locator(".lmsg .ltm").first.wait_for()
+        gap = page.evaluate("""() => {
+            const row = document.querySelector('.lmsg'), time = document.createRange();
+            time.selectNodeContents(row.querySelector('.ltm'));
+            return row.querySelector('.ltxt').getBoundingClientRect().left - time.getBoundingClientRect().right;
+        }""")
+        assert gap >= 5
+        page.context.close()
+
+
 def test_mermaid_renders_multiple_diagrams_in_note(server):
     with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
         page = browser.new_page()
