@@ -1,11 +1,13 @@
 """#29: grep_notes regex, context lines, files_only, max_per_note, case_sensitive and enclosing heading."""
 import asyncio
 import json
+import subprocess
+import sys
 
 import pytest
 from meilisearch import Client
 
-from hjernefnutt import mcp_server, vault
+from hjernefnutt import grep, mcp_server, vault
 from hjernefnutt.vault import PathError, Vault
 
 
@@ -118,6 +120,21 @@ def test_grep_timeout_counts_matching_not_worker_startup(tmp_path, monkeypatch):
     v.write("r.md", "# R\nDeployed v0.0.66 today\n", "owner")
     monkeypatch.setattr(vault, "GREP_TIMEOUT", 0.05)  # shorter than starting a fresh interpreter takes
     assert [h["line"] for h in v.grep(r"v0\.0\.\d+", regex=True)] == [2]
+
+
+def test_regex_worker_starts_light():
+    """#79: each regex search starts a process, so the script it runs must not load the server's packages."""
+    code = f"import runpy, sys; before = set(sys.modules); runpy.run_path({grep.__file__!r}); print(*sys.modules.keys() - before)"
+    loaded = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True).stdout.split()
+    assert "json" in loaded and {m.split(".")[0] for m in loaded} <= sys.stdlib_module_names
+
+
+def test_regex_and_plain_search_agree(tmp_path):
+    v, _ = _setup(tmp_path)
+    v.write("bøker/å.md", "# Bøker\n\nblåbær 🫐\n\n## Nå\nmer blåbær\n", "owner")
+    for args in ({}, {"context": 1}, {"files_only": True}, {"max_per_note": 1}, {"limit": 1}, {"folder": "bøker"}):
+        assert v.grep("blåbær", regex=True, **args) == v.grep("blåbær", **args) != []
+    assert v.grep("BLÅBÆR", regex=True) == v.grep("BLÅBÆR") != [] == v.grep("BLÅBÆR", regex=True, case_sensitive=True)
 
 
 def test_grep_line_separator_matches_outline_numbering(tmp_path):
