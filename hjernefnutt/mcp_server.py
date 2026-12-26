@@ -11,7 +11,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypedDict
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -340,14 +340,26 @@ ALIASES = {
 }
 
 
+class Edit(TypedDict):
+    old: str
+    new: str
+
+
 def fix_arguments(name: str, args: dict | None) -> dict | None:
     """Rename common wrong argument names and coerce simple shapes (lines=40 → "40", paths="a.md" → ["a.md"])."""
     if not isinstance(args, dict):
         return args
-    args = dict(args)
-    for wrong, right in ALIASES.get(name, {}).items():
-        if wrong in args and right not in args:
-            args[right] = args.pop(wrong)
+
+    def renamed(a: dict) -> dict:
+        a = dict(a)
+        for wrong, right in ALIASES.get(name, {}).items():
+            if wrong in a and right not in a:
+                a[right] = a.pop(wrong)
+        return a
+
+    args = renamed(args)
+    if name == "edit_note" and isinstance(args.get("edits"), list):
+        args["edits"] = [renamed(e) if isinstance(e, dict) else e for e in args["edits"]]
     if name == "read_note" and isinstance(args.get("lines"), int) and not isinstance(args["lines"], bool):
         args["lines"] = str(args["lines"])
     if name == "read_notes" and isinstance(args.get("paths"), str):
@@ -671,28 +683,43 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         return proposed(path, content, a, base=base)
 
     @tool(annotations=wo)
-    def edit_note(path: str, old: str, new: str, ctx: Context, base_revision: str | None = None) -> str:
+    def edit_note(path: str, ctx: Context, old: str | None = None, new: str | None = None,
+                  edits: list[Edit] | None = None, base_revision: str | None = None) -> str:
         """Change part of a note: replace the exact text `old` (it must occur exactly once; copy it from read_note,
         with enough context to be unique) with `new`. Cheaper and safer than rewriting the whole note.
+        Several changes to one note: pass edits=[{"old": ..., "new": ...}, ...] instead, in one call. They apply in
+        order, each to the result of the one before; if one fails, nothing is changed.
         base_revision is optional: without it the edit applies as long as `old` is still there once."""
+        if edits and (old or new):
+            raise ValueError("give either old and new, or edits, not both")
+        if not edits:
+            if old is None or new is None:
+                raise ValueError("give old and new, or edits=[{old, new}, ...]")
+            edits = [{"old": old, "new": new}]
         path = shared.canon(path)
         a, review = who(ctx, path)
-        no_secrets(new, old, "new")
+        which = [f"edit {n} of {len(edits)}" if len(edits) > 1 else "" for n in range(1, len(edits) + 1)]
+        for e, label in zip(edits, which):
+            no_secrets(e["new"], e["old"], f"new in {label}" if label else "new")
         with shared.lock:
             guard(path)
-            if review or old == new or "generated" in new:
-                text, now = current(path)
-                if not now:
-                    raise shared.missing(path)
-                if base_revision is not None and now != base_revision:
-                    raise ConflictError(path, now)
-                content = edited(text, old, new)
-                if content == text:
-                    return unchanged(path, now, review)
-                not_generated(content, text)
+            text, now = current(path)
+            if not now:
+                raise shared.missing(path)
+            if base_revision is not None and now != base_revision:
+                raise ConflictError(path, now)
+            content = text
+            for e, label in zip(edits, which):
+                try:
+                    content = edited(content, e["old"], e["new"])
+                except PathError as err:
+                    raise PathError(f"{label}: {err}. Nothing was changed." if label else str(err)) from None
+            if content == text:
+                return unchanged(path, now, review)
+            not_generated(content, text)
             if not review:
-                rev = mutate(shared.edit, path, old, new, a, base_revision)
-                return saved(f"edited {path} (revision {rev})", path)
+                mutate(shared.write, path, content, a, now)
+                return saved(f"edited {path} (revision {shared.revision(content)})", path)
         return proposed(path, content, a, base=now)
 
     @tool(annotations=add, description="\n".join([

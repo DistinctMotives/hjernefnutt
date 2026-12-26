@@ -40,7 +40,8 @@ add the block from hjernefnutt's `docs/agents.md` ("What to add to the agent's i
 - Link related notes with `[[note-name]]`. Links resolve by name, so moving a note doesn't break them.
 - Diagrams: use ```` ```mermaid ```` blocks; they render in hjernefnutt and on GitHub.
 - Keep it short and factual. In logs, use dated bullets (`**YYYY-MM-DD:** …`).
-- To change part of a note use `edit_note` (exact old text → new text). To rewrite a whole note: `read_note`, change
+- To change part of a note use `edit_note` (exact old text → new text; several changes to the
+  same note go in one call, as `edits`). To rewrite a whole note: `read_note`, change
   it, `write_note` with the `base_revision` you read; on a conflict, re-read and merge, never overwrite blindly. Use
   `append_note` for logs (`heading=` to add under a section; `position="auto"` puts it on the newer side of a
   dated log, `"start"` right below the heading) and `update_properties` for frontmatter.
