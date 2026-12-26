@@ -2151,7 +2151,7 @@ function bwRender(focus = '') {
       ${loose ? `<div class="bw-group">${folders.length ? '<div class="bw-none">No folder</div>' : ''}${loose}</div>` : ''}`}</div>
     <p class="note-msg" data-empty hidden>${shown.length ? 'No secret with that name.' : at ? 'This folder is empty. Drag secrets here in the sidebar, or select them on the Secrets page and move them.' : 'No secrets in the Bitwarden project yet. Add one there, then refresh.'}</p>
     ${at ? '' : `<div class="glabel">New secrets</div>${panel(creation)}
-    <div class="bw-foot">Names come from Bitwarden ${esc(region.toUpperCase())}. Add secrets and change their values there.<button class="lnk" data-refresh>Refresh</button></div>`}`;
+    <div class="bw-foot"><span>Your secrets are stored in <a href="https://vault.bitwarden.${region === 'us' ? 'com' : 'eu'}/#/sm" target="_blank" rel="noopener" style="color:var(--acc)">Bitwarden ${esc(region.toUpperCase())}</a>. To add one or change its value, do it there, then refresh this page.</span><button class="lnk" data-refresh>Refresh</button></div>`}`;
   const search = $('#bw-search'), move = box.querySelector('[data-move]'), remove = box.querySelector('[data-remove-sel]');
   const checked = () => $$('#bw-items .bw-item:not([hidden]) > input:checked').map(el => el.value);
   const filter = () => {
