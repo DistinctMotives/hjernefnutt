@@ -2,6 +2,15 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.95 (2026-12-26)
+
+- New typefaces: notes are set in Source Serif 4 and code in JetBrains Mono, so they look the same on every device. Both are served by hjernefnutt itself (about 245 KB).
+- The light theme is readable throughout: added and removed lines in diffs, errors, warnings, code and agent names had colours made for the dark theme. Faint grey text and red badges are clearer in every theme.
+- On a phone: the channel header fits the screen, the bell's number is no longer cut off, text no longer shows through around the filter bar in Live, and small buttons are easier to tap.
+- Times are 24-hour everywhere. Proposals show how long ago they were made, and new ones store the time zone, so it is right when the server and the browser are in different ones.
+- Inbox, Tasks and other pages show their title and "Loading…" instead of a blank page. Chat says what to set up when there is no local model.
+- Fewer text sizes and corner shapes, and the same page header and left edge on every page.
+
 ## 0.0.94 (2026-12-26)
 
 - Fold folders on the Secrets page: the arrow now folds a folder's secrets, as in the sidebar, and folded folders stay folded. Before, it opened the folder's access settings; select the folder's name to get to those.
