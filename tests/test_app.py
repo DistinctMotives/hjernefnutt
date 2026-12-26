@@ -742,3 +742,5 @@ def test_health_moves_old_log_entries_out_of_a_large_note(app, client, monkeypat
     assert r.json()["done"] == "moved 6000 entries to projects/long-log-2026-10.md"
     assert app.shared.read("projects/long.md") == "# Long\n\n## Log\n\n- Older entries: [[long-log-2026-10]]\n- 2026-12-20: new\n"
     assert client.get("/api/health").json()["mcp"]["large"] == []
+    for path in ("projects/long.md", "projects/long-log-2026-10.md"):  # other tests share this vault
+        app.shared.delete(path, "t")

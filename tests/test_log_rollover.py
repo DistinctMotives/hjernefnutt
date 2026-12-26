@@ -113,7 +113,8 @@ def test_mcp_tool_respects_protections(vault, monkeypatch):
     assert json.loads(call("p.md").content[0].text)["moved"] == 2
 
 
-def test_health_lists_large_notes(vault):
+def test_health_lists_large_notes(vault, monkeypatch):
+    monkeypatch.setattr(vault, "duplicates", lambda *a: [])  # needs Meilisearch
     log = "- 2026-10-01: x\n" * (LARGE_NOTE // 10)
     vault.write("projects/big.md", "# Big\n\n## Why\n\nshort\n\n## Log\n\n" + log, "o")
     vault.write("projects/kept.md", "---\nreviewed: 2026-12-01\n---\n## Log\n" + log, "o")
