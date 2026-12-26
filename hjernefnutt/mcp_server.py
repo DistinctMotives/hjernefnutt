@@ -12,6 +12,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal, TypedDict
+from uuid import UUID
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -368,6 +369,9 @@ def fix_arguments(name: str, args: dict | None) -> dict | None:
     return args
 
 
+SECRET_TOOLS = {"list_secrets", "request_create_secret", "request_secret", "read_secret", "update_secret", "create_secret"}
+
+
 def _audited(call_tool, path: Path):
     """One JSONL record per tool call: when, which key, which tool, compact arguments, result size or error, duration.
     Wraps MCPServer.call_tool, the one place every call passes with its context (read tools take no ctx)."""
@@ -382,6 +386,8 @@ def _audited(call_tool, path: Path):
         try:
             res = await call_tool(name, arguments, context)
             sc = getattr(res, "structured_content", None) or {}
+            if name in SECRET_TOOLS:
+                return res
             if isinstance(sc.get("result"), list):
                 rec["results"] = sum(1 for x in sc["result"] if not (isinstance(x, dict) and set(x) == {"note"}))  # not search's index note
             else:
@@ -391,14 +397,14 @@ def _audited(call_tool, path: Path):
             while e.__cause__:  # the SDK and _expose wrap it in ToolErrors: log what went wrong underneath
                 e = e.__cause__
             rec["error"] = type(e).__name__
-            rec["message"] = _error_message(e)
+            rec["message"] = "Secret operation failed" if name in SECRET_TOOLS else _error_message(e)
             raise
         finally:
             _audit_record.reset(token)
             try:
                 client = _client_label(context)
                 audit_write(path, {"time": when, "key": _key_name(context), **({"client": client} if client else {}), "tool": name,
-                                   "args": {k: short(arguments[k]) for k in AUDIT_ARGS if arguments.get(k) not in (None, "")}
+                                   "args": {} if name in SECRET_TOOLS else {k: short(arguments[k]) for k in AUDIT_ARGS if arguments.get(k) not in (None, "")}
                                    | ({"query": short(arguments["text"])} if name == "grep_notes" and arguments.get("text") else {}),  # its search text; `text` elsewhere is note content
                                    **rec, "ms": round((time.monotonic() - start) * 1000)})
             except Exception as e:  # never fail a tool call over its log line
@@ -419,7 +425,7 @@ def _folder(folder: str) -> str:
 
 
 def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, patterns=(), audit: Path | None = None,
-          guide_review=lambda: False, conflicts=lambda: [], task_reminder=lambda: False) -> MCPServer:
+          guide_review=lambda: False, conflicts=lambda: [], task_reminder=lambda: False, secrets_access=None) -> MCPServer:
     """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank).
     require_key: every tool call must come through the HTTP auth middleware (the app sets it; in-process tests don't).
     propose(path, content, reason, by, kind, base) -> id: where writes from a key in review mode go (the owner's
@@ -479,6 +485,10 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         token = _client.set(_client_label(context))
         try:
             res = await call(name, fix_arguments(name, arguments), context)
+        except Exception:
+            if name in SECRET_TOOLS:
+                raise ToolError("Secret operation failed. Check access, arguments and Bitwarden availability.") from None
+            raise
         finally:
             _client.reset(token)
         who = _key_name(context)
@@ -513,6 +523,51 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     wo = ToolAnnotations(openWorldHint=False)
     add = ToolAnnotations(destructiveHint=False, openWorldHint=False)
     tool = lambda **kw: lambda fn: mcp.tool(**kw)(_expose(fn))  # noqa: E731
+
+    if secrets_access:
+        writes.update({"create_secret", "update_secret", "request_create_secret"})
+
+        def principal(ctx, sid=None):
+            _access(ctx, True)
+            kid = getattr(_request(ctx).state, "kid", "") or ""
+            if (rec := _audit_record.get()) is not None:
+                rec["kid"] = kid
+                if sid:
+                    rec["secret_id"] = str(sid)
+            return kid
+
+        @tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+        def list_secrets(ctx: Context) -> list[dict]:
+            """Bitwarden names and IDs available to this key, permissions, pending requests and expiry (Unix seconds). No values."""
+            return secrets_access.catalog(principal(ctx))
+
+        @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True))
+        def request_secret(secret_id: UUID, ctx: Context, mode: Literal["read", "write"] = "read") -> dict:
+            """Ask the owner for read or read/write access to a listed Bitwarden secret. Check list_secrets later."""
+            return secrets_access.call(principal(ctx, secret_id), "request", str(secret_id), mode=mode)
+
+        @tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+        def read_secret(secret_id: UUID, ctx: Context) -> dict:
+            """Return a granted Bitwarden value to this client. It may enter chat history. Never copy it into notes."""
+            return secrets_access.call(principal(ctx, secret_id), "read", str(secret_id))
+
+        @tool(annotations=ToolAnnotations(openWorldHint=True))
+        def update_secret(secret_id: UUID, value: str, ctx: Context) -> dict:
+            """Replace only the stored value. Requires read/write. This does not rotate the upstream credential."""
+            return secrets_access.call(principal(ctx, secret_id), "update", str(secret_id), value=value)
+
+        @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True))
+        def request_create_secret(ctx: Context) -> dict:
+            """Ask the owner to allow creation before supplying a credential. Repeat to check approval. No secret data."""
+            return secrets_access.call(principal(ctx), "request_create", "create")
+
+        @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True))
+        def create_secret(name: str, value: str, ctx: Context) -> dict:
+            """Store a new Bitwarden secret. Requires creation permission. No key automatically gets access."""
+            result = secrets_access.call(principal(ctx), "create", "create", value=value, name=name)
+            if (rec := _audit_record.get()) is not None:
+                rec["secret_id"] = result["id"]
+            return result
 
     def guard(path: str, dest: bool = False):
         """Notes agents may not change: channels (append only), generated notes, templates, and the archive (moving a

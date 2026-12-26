@@ -14,7 +14,8 @@ COPY --from=ghcr.io/astral-sh/uv:python3.14-trixie-slim@sha256:5a81133c178ad30d1
 USER 0
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/venv uv sync --frozen --no-dev --no-install-project --python /usr/bin/python3.14
+ARG BITWARDEN_EXTRA
+RUN UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/venv uv sync --frozen ${BITWARDEN_EXTRA:+--extra bitwarden} --no-dev --no-install-project --python /usr/bin/python3.14
 
 # Bundled Meilisearch (used when MEILI_URL is unset): the official glibc build, pinned and checksum-verified.
 # Its own stage on a pinned image: the runtime stage rebuilds whenever a Wolfi package changes, but this one stays

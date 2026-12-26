@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from meilisearch import Client
 from pydantic import BaseModel
 
-from . import chat, clip, digest, mcp_server, reminders
+from . import bitwarden, chat, clip, digest, mcp_server, reminders
 from . import meili as bundled_meili
 from .chats import Chats
 from .auth import ApiKeys, Sessions, _write_private
@@ -82,7 +82,14 @@ WRITES = files / "agent-writes.json"  # agent writes waiting for their notificat
 if shared.notify:
     reminders.watch_writes(vaults, WRITES, lambda: notify_writes())
 AUDIT = files / "mcp-audit.jsonl"  # one line per MCP tool call (key, tool, compact args; never note text)
-mcp = mcp_server.build(shared, rerank, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(),
+secrets_access = None
+if env.get("BITWARDEN_CONFIG"):
+    try:
+        provider = bitwarden.EU(Path(env["BITWARDEN_CONFIG"]))
+        secrets_access = bitwarden.Access(provider, files / f"bitwarden-{provider.scope}.json", keys)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        logging.error("Bitwarden disabled. Check the configuration file and restart.")
+mcp = mcp_server.build(shared, rerank, secrets_access=secrets_access, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(),
                        conflicts=lambda: _conflicts("mcp"),  # the last scan's conflicts between shared notes only
                        task_reminder=lambda: task_reminder(),
                        patterns=mcp_server.load_patterns(files / "secret-patterns.txt"),  # the mcp vault only, by construction; writes need a key
@@ -157,11 +164,11 @@ def _client(request: Request) -> str:
 async def auth(request: Request, call_next):
     path, h = request.url.path, request.headers.get("authorization", "")
     if path.startswith("/mcp"):
-        who = keys.lookup(h.removeprefix("Bearer ")) if h.startswith("Bearer ") else None
+        who = keys.identity(h.removeprefix("Bearer ")) if h.startswith("Bearer ") else None
         if not who:
             log.warning("rejected MCP auth from %s", _client(request) or "?")  # the key is never logged, not even part of it
             return JSONResponse({"error": "unauthorized"}, 401)
-        request.state.key, request.state.readonly, request.state.review = who  # always set here: the MCP tools refuse writes without them
+        request.state.key, request.state.readonly, request.state.review, request.state.kid = who  # always set here: the MCP tools refuse writes without them
         return await call_next(request)
     if path in PUBLIC or path.startswith(("/pwa/", "/vendor/fonts/")):  # install manifest + icons, and the typeface the login page uses: nothing private
         return await call_next(request)
@@ -308,6 +315,37 @@ def logout(request: Request):
     r = JSONResponse({"ok": True})
     r.delete_cookie(COOKIE)
     return r
+
+
+class SecretGrant(BaseModel):
+    sid: str
+    kid: str = ""
+    mode: Literal["show", "hide", "read", "write", "deny", "dismiss", "once"]
+    minutes: int = 60
+
+
+@app.post("/api/bitwarden/catalog")
+def secret_catalog():
+    if not secrets_access:
+        return {"enabled": False}
+    return {"enabled": True, "rows": secrets_access.catalog(), "keys": keys.list()}
+
+
+@app.post("/api/bitwarden/access")
+def secret_access(body: SecretGrant):
+    from uuid import UUID
+    if not secrets_access:
+        raise HTTPException(404)
+    sid = "create" if body.sid == "create" else str(UUID(body.sid))
+    if not 0 <= body.minutes <= 525600:
+        raise HTTPException(400, "Choose a duration of up to one year or permanent access")
+    try:
+        secrets_access.set_access(sid, body.kid, body.mode, body.minutes)
+    except PermissionError:
+        raise HTTPException(400, "Refresh the API key list") from None
+    mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
+                                  "tool": "secret_access", "args": body.model_dump(), "ms": 0})
+    return {"ok": True}
 
 
 class KeyIn(BaseModel):

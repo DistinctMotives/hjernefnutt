@@ -744,3 +744,22 @@ def test_health_moves_old_log_entries_out_of_a_large_note(app, client, monkeypat
     assert client.get("/api/health").json()["mcp"]["large"] == []
     for path in ("projects/long.md", "projects/long-log-2026-10.md"):  # other tests share this vault
         app.shared.delete(path, "t")
+
+
+def test_bitwarden_owner_only(app, client, tmp_path, monkeypatch):
+    from test_bitwarden import Fake
+    from fastapi.testclient import TestClient
+    from hjernefnutt.bitwarden import Access
+    provider = Fake()
+    access = Access(provider, tmp_path / "acl.json", app.keys)
+    monkeypatch.setattr(app, "secrets_access", access)
+    user = app.keys.create("bw-test")
+    req = {"sid": provider.sid, "kid": user["id"], "mode": "read", "minutes": 10}
+    agent = TestClient(app.app, headers={"Authorization": "Bearer " + user["key"], "X-Hjernefnutt": "1"})
+    assert agent.post("/api/bitwarden/catalog").status_code == 401
+    assert agent.post("/api/bitwarden/access", json=req).status_code == 401
+    assert client.post("/api/bitwarden/access", json=req).status_code == 200
+    catalog = client.post("/api/bitwarden/catalog")
+    assert provider.value not in catalog.text and provider.sid in catalog.text
+    assert access.call(user["id"], "read", provider.sid)["value"] == provider.value
+    app.keys.revoke(user["id"])

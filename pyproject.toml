@@ -21,6 +21,9 @@ dependencies = [
     "watchfiles>=1.3.0",
 ]
 
+[project.optional-dependencies]
+bitwarden = ["bitwarden-sdk==2.1.0"]
+
 [dependency-groups]
 dev = [
     "playwright>=1.66.0",

@@ -198,10 +198,14 @@ class ApiKeys:
             return any(k["name"] == name and k.get("readonly") for k in self.keys)
 
     def lookup(self, raw: str) -> tuple[str, bool, bool] | None:
+        who = self.identity(raw)
+        return who[:3] if who else None
+
+    def identity(self, raw: str) -> tuple[str, bool, bool, str] | None:
         """(name, read-only, review) of the key, ("MCP_TOKEN", False, False) for the env token, or None. One lookup under the lock,
         so a rename or read-only switch can't land between finding the key and reading its flag."""
         if self.env_token and hmac.compare_digest(raw.encode(), self.env_token.encode()):  # unset: no shared token
-            return "MCP_TOKEN", False, False
+            return "MCP_TOKEN", False, False, ""
         h = self._hash(raw)
         with self.lock:
             for k in self.keys:
@@ -210,7 +214,7 @@ class ApiKeys:
                     if k["last_used"] - (k.get("last_saved") or 0) > 600:
                         k["last_saved"] = k["last_used"]
                         self._save()
-                    return k["name"], bool(k.get("readonly")), bool(k.get("review"))
+                    return k["name"], bool(k.get("readonly")), bool(k.get("review")), k["id"]
         return None
 
     def check(self, raw: str) -> str | None:

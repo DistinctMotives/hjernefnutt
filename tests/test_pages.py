@@ -211,3 +211,39 @@ def test_brain_health_moves_old_log_entries(server):
         note = page.evaluate("api('/api/note/mcp/projects/long-log.md')")
         assert note["content"] == "# Long\n\n## Log\n\n- Older entries: [[long-log-log-2001-10]]\n- 2999-01-01: new\n"
         page.context.close()
+
+
+def test_bitwarden_approval_dialog(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        sid = str(uuid.uuid4())
+        saved = []
+        row = {"id": sid, "name": "Demo <secret>", "visible": True, "requests": {"key1": "write"}}
+        page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={
+            "enabled": True, "keys": [{"id": "key1", "name": "Agent"}], "rows": [row, {"id": "create", "name": "Create new secrets", "requests": {"key1": "create"}}]}))
+
+        def grant(route):
+            saved.append(route.request.post_data_json)
+            route.fulfill(json={"ok": True})
+
+        page.route("**/api/bitwarden/access", grant)
+        page.goto(server + "/#/keys")
+        page.reload()
+        page.locator('#bw [data-req="1"]').first.click()
+        dialog = page.locator("dialog[open]")
+        dialog.locator('[name="duration"]').fill("15")
+        dialog.get_by_text("Grant access").click()
+        page.locator('#bw [data-req="0"]').first.click()
+        dialog.locator('[name="access"]').select_option("write")
+        dialog.locator('[name="permanent"]').check()
+        with page.expect_response("**/api/bitwarden/access"):
+            dialog.get_by_text("Grant access").click()
+        page.locator('#bw [data-req="1"][data-bw="create"]').click()
+        sync_api.expect(dialog.locator('[name="duration"]')).to_be_disabled()
+        with page.expect_response("**/api/bitwarden/access"):
+            dialog.get_by_text("Grant access").click()
+        assert saved == [{"sid": sid, "kid": "key1", "mode": "read", "minutes": 15},
+                         {"sid": sid, "kid": "key1", "mode": "write", "minutes": 0},
+                         {"sid": "create", "kid": "key1", "mode": "once", "minutes": 60}]
+        page.context.close()

@@ -446,6 +446,10 @@
   .krow code { font:12.5px var(--mono); color:var(--mut); } .krow .r a { color:var(--acc); text-decoration:none; } .kerr { color:var(--bad); }
   .kwarn { color:var(--warn); } .krow.kold > :first-child { opacity:.55; }
   .klegend { display:grid; gap:4px; font-size:13.5px; color:var(--mut); margin:10px 0 6px; padding:10px 14px; border:1px solid var(--line); border-radius:10px; } .klegend b { color:var(--fg); }
+  #bw { border-top:1px solid var(--line2); margin-top:24px; padding-top:14px; }
+  #bw th, #bw td { text-align:left; padding:10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  #bw th { font-size:13px; color:var(--mut); }
+  #bw small { font:11px var(--mono); }
   #key-fresh { border:1px solid var(--line2); border-radius:10px; padding:14px; margin:8px 0 14px; } #key-fresh pre { white-space:pre-wrap; word-break:break-all; } .krow .r { color:var(--mut); font-size:12.5px; grid-column:1 / -1; grid-row:2; }  /* details under the name */
   #key-fresh { margin:12px 0 6px; padding:12px 14px; border:1px solid var(--ok); border-radius:10px; background:rgb(62 207 142 / .07); }
   #key-fresh pre { margin:8px 0 0; font:12.5px var(--mono); white-space:pre-wrap; word-break:break-all; user-select:all; } #set-start { max-width:360px; } #mv .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
@@ -672,7 +676,7 @@ paintTheme(themeOf(themeWanted()));
         <div><b>Review writes</b> lets agents propose new notes and edits for your approval. You handle moves, renames and archiving.</div>
         <div><b>Read-only</b> can search and read, nothing else.</div></div>
       <div style="display:flex;justify-content:flex-end;margin:6px 0 4px"><button type="button" class="btn p" id="key-new">New key</button></div>
-      <div id="key-fresh" hidden></div><div id="key-list"></div></div></section>
+      <div id="key-fresh" hidden></div><div id="key-list"></div><div id="bw" hidden></div></div></section>
     <section id="v-table" class="view" hidden></section>
     <section id="v-folder" class="view" hidden></section>
     <section id="v-clip" class="view" hidden></section>
@@ -1890,7 +1894,74 @@ function openSettings() {
 function openKeys() { $('#key-fresh').hidden = true; $('#key-fresh').innerHTML = ''; loadKeys(); }
 $('#key-list').addEventListener('click', e => { const a = e.target.closest('[data-watch]'); if (!a) return;
   e.preventDefault(); live.key = a.dataset.watch; show('live'); });
+async function loadBitwarden() {
+  const box = $('#bw');
+  box.hidden = false;
+  box.innerHTML = '<p class="mut">Loading Bitwarden EU…</p>';
+  try {
+    const {enabled, rows, keys} = await api('/api/bitwarden/catalog', json('POST', {}));
+    if (!enabled) { box.hidden = true; return; }
+    const now = Date.now()/1000;
+    const pending = rows.flatMap(r => keys.filter(k => r.requests?.[k.id]).map(k => [r,k]));
+    const level = (r,k) => {
+      const g = r.grants?.[k.id];
+      if (!g || (g.until && g.until <= now)) return 'Denied';
+      const capped = k.readonly || k.review;
+      if (capped && r.id === 'create') return 'Disabled';
+      return (r.id === 'create' ? (g.once?'One creation':'Create') : g.mode === 'write' && !capped ? 'Read/write' : 'Read') +
+        (g.until ? ' · ' + new Date(g.until*1000).toLocaleString() : ' · Permanent');
+    };
+    const label = r => `<b>${esc(r.name)}</b>${r.id === 'create' ? '' : `<small class="mut" style="display:block">${esc(r.id)}</small>`}`;
+    const btn = (r,k,req=false) => `<button class="btn" data-bw="${esc(r.id)}" data-kid="${esc(k.id)}" data-req="${+req}">${req ? 'Review' : esc(level(r,k))}</button>`;
+    box.innerHTML = `<div style="display:flex;align-items:center;gap:12px"><h3>Bitwarden EU</h3><button class="btn" data-refresh>Refresh</button></div>
+      <p class="mut">Requestable names and IDs are visible to all named keys. Hiding a name keeps existing grants. Read sends the value to the agent and may leave a copy in its chat history.</p>
+      ${pending.length ? '<h4>Pending requests</h4>' : ''}
+      ${pending.map(([r,k]) => `<p>${esc(k.name)} requests ${r.id==='create'?'permission to add credentials':(r.requests[k.id]==='write'?'read/write':'read')} · ${label(r)} ${btn(r,k,true)}</p>`).join('')}
+      <div style="overflow:auto"><table><thead><tr><th>Secret</th><th>Requestable</th>${keys.map(k=>`<th>${esc(k.name)}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(r=>`<tr><td>${label(r)}</td><td>${r.id==='create'?'':`<input aria-label="List ${esc(r.name)}" type="checkbox" data-visible="${esc(r.id)}" ${r.visible?'checked':''}>`}</td>${keys.map(k=>`<td>${btn(r,k)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    const save = async data => {
+      try { await api('/api/bitwarden/access',json('POST',data)); }
+      catch (e) { toast(e.message,'bad'); }
+      await loadBitwarden();
+    };
+    box.querySelector('[data-refresh]').onclick = loadBitwarden;
+    for (const el of box.querySelectorAll('[data-visible]')) el.onchange = () => save({sid:el.dataset.visible,mode:el.checked?'show':'hide'});
+    for (const el of box.querySelectorAll('[data-bw]')) el.onclick = () => {
+      const {bw:sid,kid,req} = el.dataset, k = keys.find(x=>x.id===kid), r = rows.find(x=>x.id===sid);
+      const create = sid==='create', write = !(k.readonly || k.review);
+      const dlg = document.createElement('dialog');
+      dlg.style.cssText = 'padding:22px;width:min(460px,94vw);overflow-wrap:anywhere';
+      dlg.innerHTML = `<form><h3>${esc(k.name)} · ${label(r)}</h3>
+        <p>${create?'Creating a secret grants no further access.':'Values may remain in the client after expiry.'}</p>
+        <label>Access <select name="access">
+          ${create?'<option value="once">One creation within an hour</option>':'<option value="read">Read</option>'}
+          ${write?`<option value="write">${create?'Create':'Read/write'}</option>`:''}
+        </select></label>
+        <p><label>Duration <input name="duration" type="number" min="1" max="525600" value="60" required style="width:95px"> minutes</label></p>
+        <label><input type="checkbox" name="permanent"> Permanent</label>
+        <p><button class="btn p" ${create&&!write?'disabled':''}>Grant access</button>
+        <button type="button" class="btn" data-deny>${req==='1'?'Dismiss request':'Revoke'}</button>
+        <button type="button" class="btn" data-cancel>Cancel</button></p></form>`;
+      document.body.append(dlg);
+      const f = dlg.querySelector('form'), fields=f.elements;
+      const duration = () => {
+        const once = fields.access.value === 'once';
+        fields.permanent.disabled = once;
+        fields.duration.disabled = once || fields.permanent.checked;
+      };
+      fields.access.onchange = fields.permanent.onchange = duration;
+      duration();
+      dlg.onclose = () => dlg.remove();
+      dlg.querySelector('[data-cancel]').onclick = () => dlg.close();
+      dlg.querySelector('[data-deny]').onclick = () => { dlg.close(); save({sid,kid,mode:req==='1'?'dismiss':'deny'}); };
+      f.onsubmit = e => { e.preventDefault(); dlg.close(); save({sid,kid,mode:fields.access.value,minutes:fields.permanent.checked?0:Number(fields.duration.value)}); };
+      dlg.showModal();
+    };
+  } catch (e) { box.innerHTML = `<p>Bitwarden EU · ${esc(e.message)}</p>`; }
+}
+
 async function loadKeys() {
+  loadBitwarden();
   const all = await api('/api/keys'), when = t => t ? ago(t) : 'never', ks = all.filter(k => k.id), tok = all.find(k => !k.id);
   const n = (c, one, many = one + 's') => `${c || 'no'} ${c === 1 ? one : many}`;
   const w = k => ` · 7 days: ${n(k.writes_7d, 'write')}, ${n(k.reads_7d, 'read')}, ${n(k.searches_7d, 'search', 'searches')}`
@@ -2853,7 +2924,7 @@ const agentTabs = () => '<h1 class="atitle">Agent stats</h1>';
 let liveTimer = 0;
 const live = {recs: [], key: '', kind: '', paused: false, unseen: 0, lastShown: null, ready: false};
 const LKIND = t => ['search', 'grep_notes', 'list_notes', 'related_notes'].includes(t) ? 'search'
-  : ['write_note', 'edit_note', 'append_note', 'update_properties', 'move_note', 'roll_over_log'].includes(t) ? 'write' : 'read';
+  : ['write_note', 'edit_note', 'append_note', 'update_properties', 'move_note', 'roll_over_log', 'create_secret', 'update_secret', 'request_secret', 'request_create_secret', 'secret_access'].includes(t) ? 'write' : 'read';
 function liveStop() { clearTimeout(liveTimer); }
 function liveText(r) {
   const a = r.args || {}, n = x => x ? `<a href="#mcp/${enc(x)}">${esc(x)}</a>` : '?', q = `“${esc(a.query || '')}”`;
@@ -2869,6 +2940,11 @@ function liveText(r) {
     append_note: () => a.path?.startsWith(DIR.channels) ? `posted in ${n(a.path)}` : `added to ${n(a.path)}`,
     update_properties: () => `updated the properties of ${n(a.path)}`, move_note: () => `moved ${esc(a.path || '')} → ${n(a.new_path)}`,
     roll_over_log: () => `moved log entries before ${esc(a.before || '')} out of ${n(a.path)}`,
+    secret_access: () => `changed Bitwarden access · ${esc(a.mode)} · ${esc(a.sid)} ${esc(a.kid)}`,
+    read_secret: () => `read Bitwarden secret ${esc(r.secret_id)}`,
+    update_secret: () => `updated Bitwarden secret ${esc(r.secret_id)}`,
+    request_create_secret: () => 'requested permission to add a Bitwarden secret',
+    request_secret: () => `requested Bitwarden access · ${esc(r.secret_id)}`,
     wait_for_change: () => `listened for changes in ${n(a.path)}`, whoami: () => 'checked in', current_datetime: () => 'asked for the date and time'};
   const dl = !r.error && r.commit && a.path && r.tool !== 'move_note' ? ` <button class="lnk ldiff" data-path="${esc(a.path)}" data-commit="${esc(r.commit)}">(diff)</button>` : '';
   const t = (V[r.tool] || (() => esc(r.tool) + (a.path ? ' ' + n(a.path) : '')))() + dl;
