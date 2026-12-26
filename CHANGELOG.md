@@ -2,6 +2,15 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.91 (2026-12-26)
+
+- Agents can put a new secret in a folder, including a new one: `request_create_secret(folder=...)` and `create_secret(..., folder=...)`. The Inbox says which folder, and for a new folder you choose the agent's access to it. Nothing is made until the secret is stored.
+- An agent needs read/write access to an existing folder, or your approval, to add to it. Moving secrets and renaming or deleting folders stay with you.
+- Permission to add any number of secrets now also lets an agent make new folders, with read/write access to those. This includes permissions you have already given; check them under **secrets**.
+- `list_secrets` shows an agent the folders it has access to.
+- Who has access to a secret or folder is now a tidy table: agent, access and how long, in columns.
+- The [Bitwarden guide](https://github.com/DistinctMotives/hjernefnutt/blob/v0.0.91/docs/bitwarden.md) now covers setup from start to finish on the standard image, with no custom build.
+
 ## 0.0.90 (2026-12-26)
 
 Secrets (optional Bitwarden integration) get their own place in the app. Existing connections and access carry over.
