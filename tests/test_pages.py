@@ -228,12 +228,13 @@ def test_bitwarden_approval_dialog(server):
             route.fulfill(json={"ok": True})
 
         page.route("**/api/bitwarden/access", grant)
-        page.goto(server + "/#/keys")
+        page.goto(server + "/#/secrets")
         page.reload()
         page.locator('#bw [data-req="1"]').first.click()
         dialog = page.locator("dialog[open]")
         dialog.locator('[name="duration"]').fill("15")
         dialog.get_by_text("Grant access").click()
+        page.locator("#bw-items summary").first.click()
         page.locator('#bw [data-req="0"]').first.click()
         dialog.locator('[name="access"]').select_option("write")
         dialog.locator('[name="permanent"]').check()
@@ -249,7 +250,8 @@ def test_bitwarden_approval_dialog(server):
         page.context.close()
 
 
-def test_bitwarden_setup_form(server):
+@pytest.mark.parametrize("domain,region", [("eu","eu"), ("com","us")])
+def test_bitwarden_setup_form(server, domain, region):
     with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
         page = browser.new_page()
         login(page, server)
@@ -260,14 +262,63 @@ def test_bitwarden_setup_form(server):
             saved.append(route.request.post_data_json)
             route.fulfill(json={"project": "demo"})
         page.route("**/api/bitwarden/setup", setup)
-        page.goto(server + "/#/keys")
+        page.goto(server + "/#/secrets")
         page.reload()
-        page.get_by_text("Connect Bitwarden EU", exact=True).click()
-        url = f"https://vault.bitwarden.eu/#/sm/{uuid.uuid4()}/projects/{uuid.uuid4()}/secrets"
+        page.get_by_text("Connect Bitwarden", exact=True).click()
+        url = f"https://vault.bitwarden.{domain}/#/sm/{uuid.uuid4()}/projects/{uuid.uuid4()}/secrets"
         page.get_by_label("Project URL").fill(url)
         page.get_by_label("Machine account access token").fill("dummy-token")
         page.get_by_text("Test and save", exact=True).click()
-        sync_api.expect(page.get_by_text("Change Bitwarden EU connection")).to_be_visible()
-        assert saved == [{"url": url, "token": "dummy-token"}]
+        sync_api.expect(page.get_by_text("Change Bitwarden connection")).to_be_visible()
+        assert saved == [{"url": url, "token": "dummy-token", "region": region}]
         assert page.locator('#bw-setup input[type=password]').input_value() == ""
+        page.context.close()
+
+
+def test_secret_folders_on_phone(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        login(page, server)
+        fid = "folder:" + str(uuid.uuid4())
+        rows = [{"id": "create", "name": "Create", "revision": "test"},
+                {"id": fid, "name": "Servers", "grants": {"key1": {"mode": "read"}}},
+                {"id": str(uuid.uuid4()), "name": "Deploy"},
+                {"id": str(uuid.uuid4()), "name": "Backup"}]
+        page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={
+            "enabled": True, "keys": [{"id":"key1", "name":"Agent"}], "rows": rows}))
+        def move(route):
+            body = route.request.post_data_json
+            assert body["fid"] == fid and len(body["ids"]) == 2
+            for row in rows[2:]:
+                row["folder"] = fid
+            route.fulfill(json={"id": fid})
+        page.route("**/api/bitwarden/folder", move)
+        page.goto(server + "/#/secrets")
+        page.reload()
+        page.get_by_label("Select Deploy", exact=True).check()
+        page.get_by_label("Select Backup", exact=True).check()
+        page.get_by_text("Move 2 selected").click()
+        page.locator("#ask-ok").click()
+        sync_api.expect(page.locator("#ask-b")).to_contain_text("Agent (Read)")
+        page.locator("#ask-ok").click()
+        sync_api.expect(page.locator("#bw-folder")).to_have_value(fid)
+        page.locator("#bw-search").fill("deploy")
+        sync_api.expect(page.locator(".bw-item:visible")).to_have_count(1)
+        page.locator(".bw-item:visible summary").click()
+        sync_api.expect(page.locator(".bw-item:visible button")).to_have_text("Read · Folder")
+        assert page.locator("#v-secrets").evaluate("e => e.scrollWidth <= e.clientWidth")
+        page.context.close()
+
+
+def test_secrets_sidebar_navigation(server):
+    pytest.importorskip("bitwarden_sdk")
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        page.locator("#secret-nav").click()
+        sync_api.expect(page.locator("#v-secrets")).to_be_visible()
+        sync_api.expect(page.locator("#bw-setup summary")).to_be_visible()
+        assert page.url.endswith("#/secrets")
+        page.go_back()
+        sync_api.expect(page.locator("#v-secrets")).to_be_hidden()
         page.context.close()

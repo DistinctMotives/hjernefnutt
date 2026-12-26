@@ -167,7 +167,7 @@ the access log is on by default.
 
 - [Ways to use it](docs/using-it.md): ideas for what to do with it, and a tour of every feature.
 - [Connect an agent](docs/agents.md): API keys, the MCP tools, what to add to an agent's instructions, tasks between agents.
-- [Optional Bitwarden EU integration](docs/bitwarden.md) for per-key secret requests and approvals.
+- [Optional Bitwarden EU and US integration](docs/bitwarden.md) for per-key secret requests and approvals.
 - [Reaching it from outside](docs/remote-access.md): Tailscale, Pangolin, other proxies, and the phone app.
 - [Configuration](docs/configuration.md): every setting.
 - [Running on Kubernetes](docs/kubernetes.md): example manifests, with Meilisearch in its own pod.

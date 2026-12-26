@@ -90,7 +90,7 @@ bw_sdk = find_spec("bitwarden_sdk") is not None
 bw_lock = threading.Lock()
 if bw_sdk and bw_path.exists():
     try:
-        provider = bitwarden.EU(bw_path)
+        provider = bitwarden.Bitwarden(bw_path)
         secrets_access = bitwarden.Access(provider, files / f"bitwarden-{provider.scope}.json", keys)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         logging.error("Bitwarden disabled. Check the configuration file and restart.")
@@ -325,14 +325,14 @@ def logout(request: Request):
 class SecretGrant(BaseModel):
     sid: str
     kid: str = ""
-    mode: Literal["show", "hide", "read", "write", "deny", "dismiss", "once"]
+    mode: Literal["show", "hide", "read", "write", "deny", "dismiss", "once", "block", "inherit"]
     minutes: int = 60
 
 
 @app.post("/api/bitwarden/catalog")
 def secret_catalog():
     access = secrets_access
-    status = {"setup": bw_sdk and bw_managed}
+    status = {"setup": bw_sdk and bw_managed, "region": getattr(getattr(access, "provider", None), "region", "eu")}
     if not access:
         return {"enabled": False, **status}
     try:
@@ -350,7 +350,8 @@ async def setup_bitwarden(request: Request):
     try:
         data = await request.json()
         url, token = data["url"], data["token"]
-        if not isinstance(url, str) or not isinstance(token, str):
+        region = data.get("region", "eu")
+        if not isinstance(region, str) or not isinstance(url, str) or not isinstance(token, str):
             raise TypeError
     except (TypeError, ValueError, KeyError):
         raise HTTPException(400, "Enter a project URL and access token") from None
@@ -358,11 +359,29 @@ async def setup_bitwarden(request: Request):
     def save():
         global secrets_access
         with bw_lock:
-            name, secrets_access = bitwarden.configure(bw_path, keys, url, token)
+            name, secrets_access = bitwarden.configure(bw_path, keys, url, token, region)
             return name
 
     name = await asyncio.to_thread(save)
     return JSONResponse({"project": name}, headers={"Cache-Control": "no-store"})
+
+
+class SecretFolder(BaseModel):
+    action: Literal["new", "rename", "move", "delete"]
+    fid: str = ""
+    name: str = ""
+    ids: list[str] = []
+    revision: str
+
+
+@app.post("/api/bitwarden/folder")
+def secret_folder(body: SecretFolder):
+    if not secrets_access:
+        raise HTTPException(404)
+    fid = secrets_access.folder(**body.model_dump())
+    mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
+                                  "tool": "secret_folder", "args": {"action": body.action, "fid": fid, "ids": body.ids}, "ms": 0})
+    return {"id": fid}
 
 
 @app.post("/api/bitwarden/access")
@@ -370,7 +389,7 @@ def secret_access(body: SecretGrant):
     from uuid import UUID
     if not secrets_access:
         raise HTTPException(404)
-    sid = "create" if body.sid == "create" else str(UUID(body.sid))
+    sid = body.sid if body.sid == "create" or body.sid.startswith("folder:") else str(UUID(body.sid))
     if not 0 <= body.minutes <= 525600:
         raise HTTPException(400, "Choose a duration of up to one year or permanent access")
     try:
@@ -752,7 +771,7 @@ def index():
     html = (Path(__file__).parent / "static" / "index.html").read_text()
     data = json.dumps(_prefs(), ensure_ascii=False).replace("<", "\\u003c")  # can't close the <script> it sits in
     html = html.replace('<script id="prefs" type="application/json">{}</script>', f'<script id="prefs" type="application/json">{data}</script>', 1)
-    layout = json.dumps({**LAYOUT, "digest_default": DIGEST_DEFAULT, "version": VERSION, "journal_template": JOURNAL_TEMPLATE,
+    layout = json.dumps({**LAYOUT, "bitwarden": bw_sdk, "digest_default": DIGEST_DEFAULT, "version": VERSION, "journal_template": JOURNAL_TEMPLATE,
                          "remind_default": "off" if REMIND_DEFAULT is None else str(REMIND_DEFAULT), "notify": bool(shared.notify)}).replace("<", "\\u003c")
     html = html.replace('<script id="layout" type="application/json">{}</script>', f'<script id="layout" type="application/json">{layout}</script>', 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})

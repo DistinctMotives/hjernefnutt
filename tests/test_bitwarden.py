@@ -119,18 +119,19 @@ def test_mcp(setup, tmp_path):
     assert json.loads(log.read_text().splitlines()[-1])["secret_id"] == sid
 
 
-def test_eu_provider_with_sdk_wire_format(tmp_path, monkeypatch):
+@pytest.mark.parametrize("region,domain", [("eu", "eu"), ("us", "com")])
+def test_provider_with_sdk_wire_format(tmp_path, monkeypatch, region, domain):
     sdk = pytest.importorskip("bitwarden_sdk")
     project, org, sid = (str(uuid4()) for _ in range(3))
     secret = dict(organizationId=org, id=sid, key="Test", value="example", note="keep me", projectId=project,
                   creationDate="2026-01-01T00:00:00Z", revisionDate="2026-01-01T00:00:00Z")
     config = tmp_path / "config.json"
-    config.write_text(json.dumps(dict(organization=org, project=project, token="fixture")))
+    config.write_text(json.dumps(dict(organization=org, project=project, token="fixture", region=region)))
     class Transport:
         def __init__(self, settings):
             s = json.loads(settings)
-            assert s["apiUrl"] == "https://api.bitwarden.eu"
-            assert s["identityUrl"] == "https://identity.bitwarden.eu"
+            assert s["apiUrl"] == f"https://api.bitwarden.{domain}"
+            assert s["identityUrl"] == f"https://identity.bitwarden.{domain}"
 
         def run_command(self, cmd):
             req = json.loads(cmd)
@@ -148,7 +149,7 @@ def test_eu_provider_with_sdk_wire_format(tmp_path, monkeypatch):
             return json.dumps(dict(success=True, data=result))
 
     monkeypatch.setattr(sdk.bitwarden_client.bitwarden_py, "BitwardenClient", Transport)
-    eu = bitwarden.EU(config)
+    eu = bitwarden.Bitwarden(config)
     assert eu.catalog() == {sid: "Test"}
     assert eu.perform("read", sid, "", "") == {"value": "example"}
     assert eu.perform("update", sid, "fresh", "") == {"updated": True}
@@ -173,3 +174,54 @@ def test_request_one_creation(setup):
     a.keys.set_access(k, review=True)
     with pytest.raises(PermissionError):
         a.call(k, "request_create", "create")
+
+
+def test_folder_grants_and_overrides(setup, monkeypatch):
+    access, kid, sid = setup
+    def change(action, **kw):
+        return access.folder(action, revision=access.catalog()[0]["revision"], **kw)
+    folder = change("new", name="Services")
+    stale = access.catalog()[0]["revision"]
+    access.set_access(folder, kid, "write", 0)
+    assert not access.catalog(kid)
+    with pytest.raises(ValueError, match="changed"):
+        access.folder("move", folder, ids=[sid], revision=stale)
+    change("move", fid=folder, ids=[sid])
+    assert access.catalog(kid)[0]["mode"] == "write"
+    access.call(kid, "update", sid, value="new")
+    access.set_access(sid, kid, "read", 1)
+    with pytest.raises(PermissionError):
+        access.call(kid, "update", sid, value="denied")
+    now = bitwarden.time.time()
+    monkeypatch.setattr(bitwarden.time, "time", lambda: now + 62)
+    assert access.catalog(kid)[0]["mode"] == "write"
+    access.set_access(sid, kid, "deny", 0)
+    assert not access.catalog(kid)
+    with pytest.raises(PermissionError):
+        access.call(kid, "read", sid)
+    access.set_access(sid, kid, "inherit", 0)
+    change("rename", fid=folder, name="Production")
+    assert access.call(kid, "read", sid)["value"] == "new"
+    access.set_access(folder, kid, "deny", 0)
+    assert not access.catalog(kid)
+    access.set_access(folder, kid, "read", 0)
+    change("move", ids=[sid])
+    assert not access.catalog(kid)
+    change("move", fid=folder, ids=[sid])
+    change("delete", fid=folder)
+    assert not access.catalog(kid)
+    assert sid in access.provider.catalog()
+
+
+def test_region_mismatch_rejected_before_login(tmp_path, monkeypatch):
+    org, project = uuid4(), uuid4()
+    path = tmp_path / "settings"
+    url = f"https://vault.bitwarden.com/#/sm/{org}/projects/{project}/secrets"
+    monkeypatch.setattr(bitwarden.Bitwarden, "verify", lambda settings: pytest.fail("unexpected login"))
+    with pytest.raises(ValueError, match="region"):
+        bitwarden.configure(path, None, url, "dummy", "eu")
+    monkeypatch.setattr(bitwarden.Bitwarden, "verify", lambda settings: settings["region"])
+    name, access = bitwarden.configure(path, None, url, "dummy", "us")
+    assert name == "us" and access.provider.region == "us"
+    _, eu = bitwarden.configure(path, None, url.replace(".com/", ".eu/"), "dummy")
+    assert eu.path != access.path and eu.provider.scope == f"{org}-{project}"

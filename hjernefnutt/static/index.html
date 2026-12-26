@@ -451,9 +451,24 @@
   #bw-setup form { padding:16px; border-radius:12px; background:var(--panel); margin-top:10px; border:1px solid var(--line2); }
   #bw-setup input { display:block; width:100%; margin:6px 0 14px; padding:10px; font:13px var(--mono); }
   #bw { border-top:1px solid var(--line2); margin-top:24px; padding-top:14px; }
-  #bw th, #bw td { text-align:left; padding:10px; border-bottom:1px solid var(--line); white-space:nowrap; }
-  #bw th { font-size:13px; color:var(--mut); }
-  #bw small { font:11px var(--mono); }
+  #secret-nav { margin-top:8px; border-top:1px solid var(--line); font-weight:500; }
+  #secret-nav svg { color:var(--acc); }
+  #v-secrets .page { max-width:900px; }
+  .bw-tools,.bw-line,.bw-row summary { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .bw-tools { margin:18px 0 12px; }
+  .bw-tools .txt { min-width:140px; flex:1; max-width:100%; }
+  .bw-item { display:flex; align-items:flex-start; gap:10px; }
+  .bw-item > input { margin:17px 0 0; }
+  .bw-row { flex:1; min-width:0; border-bottom:1px solid var(--line); }
+  .bw-row summary,.bw-line { padding:12px 6px; justify-content:space-between; overflow-wrap:anywhere; }
+  .bw-row summary { cursor:pointer; border-radius:7px; }
+  .bw-row summary:hover,.bw-row[open] summary { background:var(--hover); }
+  .bw-row summary span:first-child { font-weight:550; flex:1; }
+  .bw-row summary::before { content:'›'; color:var(--mut); font-size:18px; }
+  .bw-row[open] summary::before { transform:rotate(90deg); }
+  .bw-row .bw-line { margin-left:18px; padding:8px 4px; border-top:1px solid var(--line); }
+  #bw small { display:block; font-size:12px; }
+  #bw .mut { font-size:13px; }
   #key-fresh { border:1px solid var(--line2); border-radius:10px; padding:14px; margin:8px 0 14px; } #key-fresh pre { white-space:pre-wrap; word-break:break-all; } .krow .r { color:var(--mut); font-size:12.5px; grid-column:1 / -1; grid-row:2; }  /* details under the name */
   #key-fresh { margin:12px 0 6px; padding:12px 14px; border:1px solid var(--ok); border-radius:10px; background:rgb(62 207 142 / .07); }
   #key-fresh pre { margin:8px 0 0; font:12.5px var(--mono); white-space:pre-wrap; word-break:break-all; user-select:all; } #set-start { max-width:360px; } #mv .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
@@ -600,7 +615,8 @@ paintTheme(themeOf(themeWanted()));
   <aside id="side">
     <div class="side-list" id="inboxbar"><a href="#/inbox"><svg class="i sm" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Inbox <span class="mut" id="inboxn"></span></a></div>
     <details class="sec" open data-sec="pins" id="pinsec" hidden><summary>Pinned</summary><div class="secbody side-list" id="pins"></div></details>
-    <details class="sec" open data-sec="vault"><summary><span id="vaulthome" title="Home">Vault</span><span class="sacts"><button class="ib" id="newnote" title="New note"><svg class="i" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M9 15h6M12 12v6"/></svg></button><button class="ib" data-view="docs" title="Upload documents"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg></button></span></summary><div class="secbody tree" id="tree"></div></details>
+    <details class="sec" open data-sec="vault"><summary><span id="vaulthome" title="Home">Vault</span><span class="sacts"><button class="ib" id="newnote" title="New note"><svg class="i" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M9 15h6M12 12v6"/></svg></button><button class="ib" data-view="docs" title="Upload documents"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg></button></span></summary><div class="secbody tree"><div id="tree"></div>
+    <a href="#/secrets" id="secret-nav" hidden><svg class="i" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="10" cy="13" r="2"/><path d="M12 13h5v2"/></svg>Secrets</a></div></details>
     <details class="sec" open data-sec="channels"><summary>Channels <span class="n" id="chann"></span><span class="sacts">
       <button class="ib" id="newchan" title="New channel"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></span></summary>
       <div class="secbody side-list" id="channels"></div></details>
@@ -680,9 +696,13 @@ paintTheme(themeOf(themeWanted()));
         <div><b>Review writes</b> lets agents propose new notes and edits for your approval. You handle moves, renames and archiving.</div>
         <div><b>Read-only</b> can search and read, nothing else.</div></div>
       <div style="display:flex;justify-content:flex-end;margin:6px 0 4px"><button type="button" class="btn p" id="key-new">New key</button></div>
-      <div id="key-fresh" hidden></div><div id="key-list"></div><details id="bw-setup" hidden>
-        <summary>Connect Bitwarden EU</summary>
+      <div id="key-fresh" hidden></div><div id="key-list"></div></div></section>
+    <section id="v-secrets" class="view" hidden><div class="page"><h1>Secrets</h1>
+      <div class="sub">Manage agent access to Bitwarden Secrets Manager. Values stay out of your notes.</div>
+      <details id="bw-setup" hidden>
+        <summary>Connect Bitwarden</summary>
         <form autocomplete="off">
+          <label>Region <select name="region" class="txt"><option value="eu">Europe · bitwarden.eu</option><option value="us">United States · bitwarden.com</option></select></label>
           <label>Project URL<input type="url" name="url" required placeholder="https://vault.bitwarden.eu/#/sm/…/projects/…/secrets"></label>
           <label>Machine account access token<input type="password" name="token" required autocomplete="new-password" spellcheck="false"></label>
           <p class="mut">Use a machine account limited to one project. The server checks project access before saving the token in a private file. Reconnecting replaces the existing connection.</p>
@@ -1011,17 +1031,19 @@ async function show(name) {
   if (name !== 'note' && !await leaveOk()) return false;
   if (name !== 'note') watchCtl?.abort();
   view = name;
+  $('#secret-nav').classList.toggle('cur', name==='secrets');
+  if (name!=='secrets') $('#bw-setup form').reset();
   if (name !== 'live') liveStop();
   $('#v-note').style.display = name === 'note' ? 'contents' : 'none';
-  for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'activity', 'live', 'keys', 'table', 'clip', 'share', 'folder', 'about']) $(`#v-${v}`).hidden = v !== name;
+  for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'activity', 'live', 'keys', 'secrets', 'table', 'clip', 'share', 'folder', 'about']) $(`#v-${v}`).hidden = v !== name;
   $$('.tools .ib[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === name));
   $('#review').setAttribute('aria-pressed', REVIEW.some(r => r[0] === name));
   $('#agentsbtn').setAttribute('aria-pressed', name === 'live');
   if (!['note', 'channel', 'history', 'table', 'folder'].includes(name)) setHash(name === 'chat' && chatId ? '/chat/' + chatId : '/' + name);
   if (name === 'channel') return true;
-  if (name !== 'note') setCrumb(null, ['live', 'graph'].includes(name), {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', activity: 'Agent stats', live: 'Live feed', keys: 'API keys', table: 'Table', clip: 'Clip a web page', share: 'Save to brain', about: 'About'}[name]);
+  if (name !== 'note') setCrumb(null, ['live', 'graph'].includes(name), {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', activity: 'Agent stats', live: 'Live feed', keys: 'API keys', secrets: 'Secrets', table: 'Table', clip: 'Clip a web page', share: 'Save to brain', about: 'About'}[name]);
   else if (current) setCrumb(current);
-  ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth, activity: loadActivity, live: openLive, keys: openKeys, about: loadAbout})[name]?.();
+  ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth, activity: loadActivity, live: openLive, keys: openKeys, secrets: loadBitwarden, about: loadAbout})[name]?.();
   return true;
 }
 $$('[data-view]').forEach(b => b.onclick = () => show(b.dataset.view));
@@ -1906,13 +1928,21 @@ function openSettings() {
 function openKeys() { $('#key-fresh').hidden = true; $('#key-fresh').innerHTML = ''; loadKeys(); }
 $('#key-list').addEventListener('click', e => { const a = e.target.closest('[data-watch]'); if (!a) return;
   e.preventDefault(); live.key = a.dataset.watch; show('live'); });
+let bwQuery='', bwFolder='all', bwLoad=0;
+const bwOpen = new Set();
+$('#secret-nav').hidden = !DIR.bitwarden;
+$('#secret-nav').onclick = e => { e.preventDefault(); closeNav(); show('secrets'); };
+$('#bw-setup input[name=url]').oninput = e => {
+  const m = e.target.value.match(/^https:\/\/vault\.bitwarden\.(com|eu)\//i);
+  if (m) e.target.form.elements.region.value = m[1].toLowerCase()==='com'?'us':'eu';
+};
 $('#bw-setup form').onsubmit = async e => {
   e.preventDefault();
   const form = e.currentTarget, button = form.querySelector('button'), status = form.querySelector('[role=status]');
   button.disabled = true;
   status.textContent = 'Checking the project…';
   try {
-    const body = json('POST', {url:form.elements.url.value, token:form.elements.token.value});
+    const body = json('POST', {region:form.elements.region.value, url:form.elements.url.value, token:form.elements.token.value});
     form.elements.token.value = '';
     const result = await api('/api/bitwarden/setup', body);
     form.reset();
@@ -1925,33 +1955,113 @@ $('#bw-setup form').onsubmit = async e => {
 };
 $('#bw-setup').addEventListener('toggle', e => { if (!e.target.open) e.target.querySelector('form').reset(); });
 async function loadBitwarden() {
-  const box = $('#bw');
+  const box = $('#bw'), load = ++bwLoad;
   box.hidden = false;
-  box.innerHTML = '<p class="mut">Loading Bitwarden EU…</p>';
+  if (!box.children.length) box.textContent = 'Loading Bitwarden…';
   try {
-    const {enabled, rows, keys, setup, error} = await api('/api/bitwarden/catalog', json('POST', {}));
+    const {enabled, rows, keys, setup, error, region="eu"} = await api('/api/bitwarden/catalog', json('POST', {}));
+    if (load!==bwLoad) return;
     const settings = $('#bw-setup');
+    const regionField = settings.querySelector('select');
+    for (const opt of regionField.options) opt.defaultSelected = opt.value === region;
+    regionField.value=region;
     settings.hidden = !setup;
-    settings.querySelector('summary').textContent = enabled ? 'Change Bitwarden EU connection' : 'Connect Bitwarden EU';
-    if (!enabled) { box.hidden = !error; box.textContent = error || ''; return; }
+    settings.querySelector('summary').textContent = enabled ? 'Change Bitwarden connection' : 'Connect Bitwarden';
+    if (!enabled) { box.hidden = setup && !error; box.textContent = error || 'The Bitwarden SDK is required to connect.'; return; }
     const now = Date.now()/1000;
     const pending = rows.flatMap(r => keys.filter(k => r.requests?.[k.id]).map(k => [r,k]));
-    const level = (r,k) => {
-      const g = r.grants?.[k.id];
-      if (!g || (g.until && g.until <= now)) return 'Denied';
-      const capped = k.readonly || k.review;
-      if (capped && r.id === 'create') return 'Disabled';
-      return (r.id === 'create' ? (g.once?'One creation':'Create') : g.mode === 'write' && !capped ? 'Read/write' : 'Read') +
-        (g.until ? ' · ' + new Date(g.until*1000).toLocaleString() : ' · Permanent');
+    const folders = rows.filter(r => r.id.startsWith('folder:'));
+    const secrets = rows.filter(r => r.id !== 'create' && !folders.includes(r));
+    const creation = rows.find(r => r.id === 'create');
+    const parent = r => folders.find(f => f.id === r.folder);
+    const direct = (r,k) => {
+      const g = r?.grants?.[k.id];
+      return g && (!g.until || g.until > now) ? g : null;
     };
-    const label = r => `<b>${esc(r.name)}</b>${r.id === 'create' ? '' : `<small class="mut" style="display:block">${esc(r.id)}</small>`}`;
+    const grant = (r,k) => direct(r,k) || direct(parent(r),k);
+    const allowed = (r,k) => ['read','write'].includes(grant(r,k)?.mode) && !(r.id==='create' && (k.readonly || k.review));
+    const level = (r,k) => {
+      const g = grant(r,k);
+      if (g?.mode==='block') return 'Blocked';
+      if (!allowed(r,k)) return 'Grant access';
+      const mode = r.id==='create' ? (g.once?'One creation':'Create') : g.mode==='write' && !(k.readonly||k.review) ? 'Read/write' : 'Read';
+      return mode + (direct(r,k) ? '' : ' · Folder');
+    };
+    const label = r => `<b>${esc(r.name)}</b>${secrets.includes(r) ? `<small class="mut" style="display:block">${esc(r.id)}</small>` : ''}`;
     const btn = (r,k,req=false) => `<button class="btn" data-bw="${esc(r.id)}" data-kid="${esc(k.id)}" data-req="${+req}">${req ? 'Review' : esc(level(r,k))}</button>`;
-    box.innerHTML = `<div style="display:flex;align-items:center;gap:12px"><h3>Bitwarden EU</h3><button class="btn" data-refresh>Refresh</button></div>
-      <p class="mut">Requestable names and IDs are visible to all named keys. Hiding a name keeps existing grants. Read sends the value to the agent and may leave a copy in its chat history.</p>
-      ${pending.length ? '<h4>Pending requests</h4>' : ''}
-      ${pending.map(([r,k]) => `<p>${esc(k.name)} requests ${r.id==='create'?'permission to add credentials':(r.requests[k.id]==='write'?'read/write':'read')} · ${label(r)} ${btn(r,k,true)}</p>`).join('')}
-      <div style="overflow:auto"><table><thead><tr><th>Secret</th><th>Requestable</th>${keys.map(k=>`<th>${esc(k.name)}</th>`).join('')}</tr></thead>
-      <tbody>${rows.map(r=>`<tr><td>${label(r)}</td><td>${r.id==='create'?'':`<input aria-label="List ${esc(r.name)}" type="checkbox" data-visible="${esc(r.id)}" ${r.visible?'checked':''}>`}</td>${keys.map(k=>`<td>${btn(r,k)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    const members = r => keys.filter(k=>allowed(r,k));
+    const panel = r => {
+      const active = members(r), secret = secrets.includes(r);
+      return `<details class="bw-row" data-row="${esc(r.id)}" ${bwOpen.has(r.id)?'open':''}>
+        <summary><span>${esc(r.name)}</span><span class="mut">${secret && r.visible?'Requestable · ':''}${active.length} with access</span></summary>
+        ${secret?`<div class="bw-line"><small class="mut">${esc(r.id)}</small><label><input type="checkbox" data-visible="${esc(r.id)}" ${r.visible?'checked':''}> Requestable</label></div>`:''}
+        ${[...active,...keys.filter(k=>!active.includes(k))].map(k=>{
+          const g=grant(r,k);
+          return `<div class="bw-line"><span>${esc(k.name)} ${allowed(r,k)?`<small class="mut">${g.until?esc(new Date(g.until*1000).toLocaleString()):'Permanent'}</small>`:''}</span>
+            ${r.id==='create' && (k.review||k.readonly)?'<span class="mut">Direct writers only</span>':btn(r,k)}</div>`;
+        }).join('') || '<p class="mut">Create a named API key first.</p>'}
+      </details>`;
+    };
+    if (!folders.some(f=>f.id===bwFolder) && bwFolder!=='none') bwFolder='all';
+    const selected = folders.find(f=>f.id===bwFolder);
+    const options = folders.map(f=>[f.id,f.name]);
+    const count = f => secrets.filter(s=>s.folder===f.id).length;
+    box.innerHTML = `<div class="bw-line"><b>Bitwarden · ${esc(region.toUpperCase())}</b><button class="btn" data-refresh>Refresh</button></div>
+      ${pending.length ? '<h3>Pending requests</h3>' : ''}
+      ${pending.map(([r,k])=>`<div class="bw-line"><span>${esc(k.name)} requests ${r.id==='create'?'permission to add credentials':(r.requests[k.id]==='write'?'read/write':'read')} · ${label(r)}</span>${btn(r,k,true)}</div>`).join('')}
+      <div class="bw-tools"><select aria-label="Secret folder" class="txt" id="bw-folder">
+        <option value="all">All secrets (${secrets.length})</option><option value="none">Unfiled (${secrets.filter(r=>!r.folder).length})</option>
+        ${folders.map(f=>`<option value="${esc(f.id)}">${esc(f.name)} (${count(f)})</option>`).join('')}</select>
+        <button class="btn" data-new>New folder</button>${selected?'<button class="btn" data-rename>Rename</button><button class="btn" data-delete>Delete folder</button>':''}</div>
+      ${selected?`<h3>Folder permissions</h3><p class="mut">Grants cover current and future members. Individual overrides take priority.</p>${panel(selected)}`:''}
+      <div class="bw-tools"><input class="txt" type="search" aria-label="Find a secret" placeholder="Find a secret…" id="bw-search"><button class="btn" data-move disabled>Move selected</button></div>
+      <p class="mut">Requestable names are visible to all named keys. Hiding a name keeps existing access.</p>
+      <div id="bw-items">${secrets.filter(r=>bwFolder==='all'||(r.folder||'none')===bwFolder).map(r=>`<div class="bw-item" data-name="${esc(r.name)}">
+        <input type="checkbox" aria-label="Select ${esc(r.name)}" value="${esc(r.id)}">${panel(r)}</div>`).join('')}</div>
+      <p class="mut" data-empty hidden>No matching secrets in this folder.</p>
+      ${creation?`<h3>Project permissions</h3>${panel(creation)}`:''}`;
+    const folder = $('#bw-folder'), search = $('#bw-search'), move = box.querySelector('[data-move]');
+    folder.value=bwFolder;
+    folder.onchange=()=>{ bwFolder=folder.value; bwQuery=''; loadBitwarden(); };
+    const checked = () => $$('#bw-items .bw-item:not([hidden]) > input:checked').map(el=>el.value);
+    const filter = () => {
+      bwQuery=search.value;
+      for (const item of $$('#bw-items .bw-item')) item.hidden=!item.dataset.name.toLowerCase().includes(bwQuery.toLowerCase());
+      box.querySelector('[data-empty]').hidden=!!box.querySelector('.bw-item:not([hidden])');
+      move.disabled=!checked().length;
+      move.textContent=move.disabled?'Move selected':`Move ${checked().length} selected`;
+    };
+    search.value=bwQuery; search.oninput=filter; $('#bw-items').onchange=filter; filter();
+    for (const d of box.querySelectorAll('[data-row]')) d.ontoggle=()=>d.open?bwOpen.add(d.dataset.row):bwOpen.delete(d.dataset.row);
+    const manage = async data => {
+      try {
+        const result = await api('/api/bitwarden/folder',json('POST',{...data,revision:creation.revision}));
+        bwFolder=data.action==='delete'?'all':result.id||'none';
+        if (result.id) bwOpen.add(result.id);
+        bwQuery='';
+      } catch(e) { toast(e.message,'bad'); }
+      await loadBitwarden();
+    };
+    box.querySelector('[data-new]').onclick=async()=>{
+      const name=await ask({title:'New secret folder',value:'',ok:'Create'});
+      if (name) manage({action:'new',name});
+    };
+    if (selected) {
+      box.querySelector('[data-rename]').onclick=async()=>{
+        const name=await ask({title:'Rename folder',value:selected.name,ok:'Rename'});
+        if (name) manage({action:'rename',fid:selected.id,name});
+      };
+      box.querySelector('[data-delete]').onclick=async()=>{
+        if (await ask({title:'Delete '+selected.name+'?',body:'Secrets become unfiled and lose folder access. Individual grants stay. Nothing is deleted in Bitwarden.',danger:true,ok:'Delete folder'})) manage({action:'delete',fid:selected.id});
+      };
+    }
+    move.onclick=async()=>{
+      const ids=checked(), dest=await ask({title:'Move selected secrets',options:[...options,['','Unfiled']],ok:'Continue'});
+      if (!dest) return;
+      const target=folders.find(f=>f.id===dest.option);
+      const recipients=target?members(target).map(k=>k.name+' ('+level(target,k)+')').join(', '):'';
+      if(await ask({title:`Move ${ids.length} to ${target?.name||'Unfiled'}?`,body:`Destination grants: ${recipients||'none'}. Previous folder access ends. Individual overrides stay.`,ok:'Move'})) manage({action:'move',fid:dest.option,ids});
+    };
     const save = async data => {
       try { await api('/api/bitwarden/access',json('POST',data)); }
       catch (e) { toast(e.message,'bad'); }
@@ -1962,10 +2072,12 @@ async function loadBitwarden() {
     for (const el of box.querySelectorAll('[data-bw]')) el.onclick = () => {
       const {bw:sid,kid,req} = el.dataset, k = keys.find(x=>x.id===kid), r = rows.find(x=>x.id===sid);
       const create = sid==='create', write = !(k.readonly || k.review);
+      const folderGrant = folders.includes(r), inherited = parent(r);
       const dlg = document.createElement('dialog');
       dlg.style.cssText = 'padding:22px;width:min(460px,94vw);overflow-wrap:anywhere';
       dlg.innerHTML = `<form><h3>${esc(k.name)} · ${label(r)}</h3>
-        <p>${create?'Creating a secret grants no further access.':'Values may remain in the client after expiry.'}</p>
+        <p>${create?'Creating a secret grants no further access.':folderGrant?'Applies to current and future secrets in this folder, except individual overrides.':'Values may remain in the client after expiry.'}
+        ${inherited?'Folder access resumes when a temporary override expires.':''}</p>
         <label>Access <select name="access">
           ${create?'<option value="once">One creation within an hour</option>':'<option value="read">Read</option>'}
           ${write?`<option value="write">${create?'Create':'Read/write'}</option>`:''}
@@ -1973,7 +2085,8 @@ async function loadBitwarden() {
         <p><label>Duration <input name="duration" type="number" min="1" max="525600" value="60" required style="width:95px"> minutes</label></p>
         <label><input type="checkbox" name="permanent"> Permanent</label>
         <p><button class="btn p" ${create&&!write?'disabled':''}>Grant access</button>
-        <button type="button" class="btn" data-deny>${req==='1'?'Dismiss request':'Revoke'}</button>
+        <button type="button" class="btn" data-deny>${req==='1'?'Dismiss request':inherited?'Block':'Revoke'}</button>
+        ${!create&&!folderGrant&&direct(r,k)&&(inherited||direct(r,k).mode==='block')&&req!=='1'?'<button type="button" class="btn" data-reset>Clear override</button>':''}
         <button type="button" class="btn" data-cancel>Cancel</button></p></form>`;
       document.body.append(dlg);
       const f = dlg.querySelector('form'), fields=f.elements;
@@ -1986,15 +2099,15 @@ async function loadBitwarden() {
       duration();
       dlg.onclose = () => dlg.remove();
       dlg.querySelector('[data-cancel]').onclick = () => dlg.close();
+      if (dlg.querySelector('[data-reset]')) dlg.querySelector('[data-reset]').onclick = () => { dlg.close(); save({sid,kid,mode:'inherit'}); };
       dlg.querySelector('[data-deny]').onclick = () => { dlg.close(); save({sid,kid,mode:req==='1'?'dismiss':'deny'}); };
       f.onsubmit = e => { e.preventDefault(); dlg.close(); save({sid,kid,mode:fields.access.value,minutes:fields.permanent.checked?0:Number(fields.duration.value)}); };
       dlg.showModal();
     };
-  } catch (e) { box.innerHTML = `<p>Bitwarden EU · ${esc(e.message)}</p>`; }
+  } catch (e) { if (load!==bwLoad) return; box.innerHTML = `<p>Bitwarden · ${esc(e.message)}</p>`; }
 }
 
 async function loadKeys() {
-  loadBitwarden();
   const all = await api('/api/keys'), when = t => t ? ago(t) : 'never', ks = all.filter(k => k.id), tok = all.find(k => !k.id);
   const n = (c, one, many = one + 's') => `${c || 'no'} ${c === 1 ? one : many}`;
   const w = k => ` · 7 days: ${n(k.writes_7d, 'write')}, ${n(k.reads_7d, 'read')}, ${n(k.searches_7d, 'search', 'searches')}`
@@ -3458,7 +3571,7 @@ async function openShare(q) {
   })();
 })();
 function route(start) {  // URL hash → view; on startup an empty hash means the start view, on Back it means the brain view
-  const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health|activity|live|keys|about)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
+  const h = location.hash.match(/^#(mcp|private)\/(.+)$/), v = location.hash.match(/^#\/(changes|docs|proposals|chat|graph|tasks|inbox|health|activity|live|keys|secrets|about)$/), tb = location.hash.match(/^#\/table\/(mcp|private)\/(.+)$/), c = location.hash.match(/^#\/chat\/([\w-]+)$/);
   if (c) return openChat(c[1]);
   const ch = location.hash.match(/^#\/changes\/(.+)$/);  // a notification's link: Changes, filtered by that agent
   if (ch) { actorFilter = dec(ch[1]); return show('changes'); }

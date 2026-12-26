@@ -32,7 +32,7 @@ The agent gets hjernefnutt's conventions when it connects and is told to read `A
 | Tasks | `list_tasks`: the open tasks and deadlines addressed to the agent, or everyone's with `mine=False` |
 | Tidying | `brain_health`: broken links, orphans, notes that look finished, large, stale, thin and duplicate notes, hidden characters, notes agents read often that haven't changed in a month, notes whose `verified:` date is old, notes that disagree (the same lists as Brain health in the web UI) |
 | About itself | `whoami` (key name, access, vault layout, whether search is current), `current_datetime` |
-| [Bitwarden EU](bitwarden.md) (optional) | `list_secrets`, `request_secret`, `read_secret`, `request_create_secret`, `create_secret`, `update_secret` |
+| [Bitwarden EU and US](bitwarden.md) (optional) | `list_secrets`, `request_secret`, `read_secret`, `request_create_secret`, `create_secret`, `update_secret` |
 
 Archived notes, templates, the weekly digest and `generated: true` notes can't be changed, writes that look like
 secrets are refused, and two agents editing the same note at once get a conflict instead of overwriting each other.

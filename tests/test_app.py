@@ -779,7 +779,7 @@ def test_bitwarden_setup(app, client, tmp_path, monkeypatch):
             raise ValueError(data["token"])
         assert data["organization"] == org and data["project"] == project
         return "demo"
-    monkeypatch.setattr(app.bitwarden.EU, "verify", staticmethod(verify))
+    monkeypatch.setattr(app.bitwarden.Bitwarden, "verify", staticmethod(verify))
     assert TestClient(app.app).post(route, json={}).status_code == 401
     assert client.post(route, json={"url": "https://example.org", "token": "dummy"}).status_code == 400
     assert not path.exists()
@@ -791,3 +791,20 @@ def test_bitwarden_setup(app, client, tmp_path, monkeypatch):
     assert json.loads(path.read_text())["token"] == "dummy"
     monkeypatch.setattr(app, "bw_managed", False)
     assert client.post(route, json={}).status_code == 404
+
+
+def test_secret_folder_api(app, client, tmp_path, monkeypatch):
+    from test_bitwarden import Fake
+    from hjernefnutt.bitwarden import Access
+    provider = Fake()
+    access = Access(provider, tmp_path / "folder-acl.json", app.keys)
+    monkeypatch.setattr(app, "secrets_access", access)
+    key = app.keys.create("folder-test")
+    def revision():
+        return client.post("/api/bitwarden/catalog").json()["rows"][0]["revision"]
+    route = "/api/bitwarden/folder"
+    fid = client.post(route, json={"action": "new", "revision": revision(), "name": "Test"}).json()["id"]
+    assert client.post("/api/bitwarden/access", json={"sid":fid, "kid":key["id"], "mode":"read"}).is_success
+    assert client.post(route, json={"action":"move", "revision":revision(), "ids":[provider.sid], "fid":fid}).is_success
+    assert access.call(key["id"], "read", provider.sid)["value"] == provider.value
+    app.keys.revoke(key["id"])
