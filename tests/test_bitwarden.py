@@ -176,6 +176,24 @@ def test_request_one_creation(setup):
         a.call(k, "request_create", "create")
 
 
+def test_pending_counts_without_calling_bitwarden(setup, monkeypatch):
+    a, k, sid = setup
+    a.set_access(sid, "", "show", 0)
+    a.call(k, "request", sid, mode="read")
+    a.call(k, "request_create", "create")
+    names = a.provider.catalog
+    monkeypatch.setattr(a.provider, "catalog", lambda: pytest.fail("the count is polled: it must stay local"))
+    assert a.pending() == 2
+    monkeypatch.setattr(a.provider, "catalog", dict)  # the secret was deleted in Bitwarden
+    a.catalog(k)
+    assert a.pending() == 2  # an agent's call never clears requests
+    a.catalog()
+    assert a.pending() == 1 and a.catalog()[0]["requests"] == {k: "create"}
+    monkeypatch.setattr(a.provider, "catalog", names)
+    a.keys.revoke(k)
+    assert a.pending() == 0
+
+
 def test_folder_grants_and_overrides(setup, monkeypatch):
     access, kid, sid = setup
     def change(action, **kw):

@@ -1,7 +1,7 @@
 # Bitwarden Secrets Manager on EU and US Cloud
 
 This optional integration gives named MCP keys access to a dedicated Secrets Manager project.
-The owner manages grants under **Secrets** in the left sidebar. The shared `MCP_TOKEN` has no access.
+The owner manages grants under **secrets** in the left sidebar, next to the vaults. The shared `MCP_TOKEN` has no access.
 Use a separate named key for each trust boundary. Client labels have no effect on permissions.
 
 ## Configure Bitwarden
@@ -24,10 +24,10 @@ for the container's Python version and architecture. Mount the directory read-on
 set `PYTHONPATH=/opt/bw`. Leave `BITWARDEN_CONFIG` unset to use the setup form.
 For a source checkout use `uv sync --extra bitwarden`. Reconnect MCP clients after enabling the SDK.
 
-1. Sign in as owner over HTTPS. Open **Secrets → Connect Bitwarden**.
+1. Sign in as owner over HTTPS. Select **secrets** in the sidebar.
 2. Paste the project URL and machine account token. Check the region selected from the URL, then select **Test and save**.
 3. The server checks project access in the selected region and saves the connection only on success.
-   Use **Change Bitwarden connection** to replace the token. The test checks read access to the project.
+   Use **Change connection** at the bottom of the Secrets page to replace the token. The test checks read access to the project.
    Test writes separately with a dummy secret.
 
 The token is stored in plaintext in `FILES_DIR/bitwarden-connection.json` with mode 0600.
@@ -43,22 +43,26 @@ API keys, grants and pending requests must be backed up together. The file in `F
 
 ## Organize access by folder
 
-1. Choose **New folder** in Secrets. Expand its permissions and grant a named key read or read/write access.
-2. Choose **All secrets**, select the entries to group, then choose **Move selected**. Review destination grants before confirming.
-3. A secret belongs to one folder at a time. Agents inherit access immediately. Existing individual grants take priority. Expired grants fall back to the folder.
-4. Expand a secret and choose **Block** for an individual exception. **Clear override** restores inheritance. Overrides follow secrets when moved.
-5. Moving to **Unfiled** or deleting a folder removes inherited access. Hjernefnutt stores this grouping locally and leaves the Bitwarden project unchanged.
+Folders under **secrets** work like the ones in the vaults: select one to open it, use the arrow to fold it, and right-click (or ⋯) to
+rename, color or delete it.
 
-New secrets start unfiled. Requestable names and permission to create credentials are managed separately.
+1. Right-click **secrets** and choose **New folder…**. Open the folder and choose **Give access…** to let a named key read, or read and write, everything in it.
+2. Drag a secret onto a folder, or choose **Move to…** from its menu. To move several, select them on the Secrets page and choose **Move selected**.
+   You see which agents gain access before anything moves.
+3. A secret belongs to one folder at a time. Agents inherit access immediately. Access given on the secret itself takes priority. When it expires, the folder's access applies again.
+4. To make an exception, open a secret, choose **Change** next to the agent and then **Block**. **Use folder access** removes the exception. Exceptions follow secrets when moved.
+5. Dragging a secret onto **secrets**, or deleting its folder, removes inherited access. Hjernefnutt stores this grouping locally and leaves the Bitwarden project unchanged.
+
+New secrets start outside any folder. Requestable names and permission to create credentials are managed separately.
 
 ## Try the approval flow
 
-1. Under **Secrets** mark the dummy entry **Requestable**. Every named key can now see its name and ID.
+1. Under **secrets** open the dummy entry and check **Requestable**. Every named key can now see its name and ID.
    Hidden entries are visible only to grantees. Unchecking Requestable preserves active grants.
 2. Call `list_secrets` from an agent and then `request_secret(secret_id, mode="read")`. For both read and
    update access request `mode="write"`. Requests only record the key ID, secret ID and requested level.
-3. Refresh **Secrets** and review the pending request. Pick a duration in minutes (default 60, maximum
-   525600) or Permanent. Dismissing a request preserves any existing grant. Click a grant to change or revoke it.
+3. The request waits in your **Inbox** and counts in the bell. Choose **Give access…** and pick how long: 15 minutes to 30 days (1 hour by default),
+   or Permanent. Dismissing a request preserves any existing grant. To change or revoke a grant, open the secret and choose **Change**.
 4. Call `list_secrets` again to check the grant. Try `read_secret` with the dummy ID. Revoke it and verify
    that the same call fails. A grant follows the two IDs through renames. A recreated key starts with no grants.
 5. To add credentials, call `request_create_secret()` with no arguments. Repeat to check approval.

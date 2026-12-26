@@ -213,40 +213,49 @@ def test_brain_health_moves_old_log_entries(server):
         page.context.close()
 
 
-def test_bitwarden_approval_dialog(server):
+def test_secret_requests_in_inbox(server):
+    """Requests wait in the Inbox; the dialog starts from what was asked, and access can also be given unasked."""
     with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
         page = browser.new_page()
         login(page, server)
         sid = str(uuid.uuid4())
         saved = []
         row = {"id": sid, "name": "Demo <secret>", "visible": True, "requests": {"key1": "write"}}
+        create = {"id": "create", "name": "Create new secrets", "requests": {"key1": "create"}}
+        page.route("**/api/bitwarden/pending", lambda r: r.fulfill(json={"count": 2 - len(saved)}))
         page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={
-            "enabled": True, "keys": [{"id": "key1", "name": "Agent"}], "rows": [row, {"id": "create", "name": "Create new secrets", "requests": {"key1": "create"}}]}))
+            "enabled": True, "keys": [{"id": "key1", "name": "Agent"}], "rows": [create, row]}))
 
         def grant(route):
             saved.append(route.request.post_data_json)
+            (row if saved[-1]["sid"] == sid else create).pop("requests", None)
             route.fulfill(json={"ok": True})
 
         page.route("**/api/bitwarden/access", grant)
-        page.goto(server + "/#/secrets")
+        if not page.evaluate("DIR.bitwarden"):
+            pytest.skip("needs the Bitwarden SDK")
+        page.goto(server + "/#/inbox")
         page.reload()
-        page.locator('#bw [data-req="1"]').first.click()
-        dialog = page.locator("dialog[open]")
-        dialog.locator('[name="duration"]').fill("15")
-        dialog.get_by_text("Grant access").click()
-        page.locator("#bw-items summary").first.click()
-        page.locator('#bw [data-req="0"]').first.click()
-        dialog.locator('[name="access"]').select_option("write")
-        dialog.locator('[name="permanent"]').check()
+        asks, dialog = page.locator("[data-ask]:not([data-dismiss])"), page.locator("#bw-dlg")
+        sync_api.expect(asks).to_have_count(2)
+        page.locator(f'[data-ask="{sid}"]:not([data-dismiss])').click()
+        sync_api.expect(dialog.locator('[name="access"]')).to_have_value("write")
+        dialog.locator('[name="minutes"]').select_option("15")
+        dialog.get_by_text("Give access", exact=True).click()
+        sync_api.expect(asks).to_have_count(1)
+        asks.click()
+        sync_api.expect(dialog.locator('[name="minutes"]')).to_be_hidden()  # one secret: always within the hour
+        dialog.get_by_text("Give access", exact=True).click()
+        sync_api.expect(asks).to_have_count(0)
+        page.goto(server + "/#/secrets")
+        page.locator(f'[data-row="{sid}"] > summary').click()
+        page.locator(f'[data-bw="{sid}"]').click()
+        dialog.locator('[name="minutes"]').select_option("0")
         with page.expect_response("**/api/bitwarden/access"):
-            dialog.get_by_text("Grant access").click()
-        page.locator('#bw [data-req="1"][data-bw="create"]').click()
-        sync_api.expect(dialog.locator('[name="duration"]')).to_be_disabled()
-        with page.expect_response("**/api/bitwarden/access"):
-            dialog.get_by_text("Grant access").click()
-        assert saved == [{"sid": sid, "kid": "key1", "mode": "read", "minutes": 15},
-                         {"sid": sid, "kid": "key1", "mode": "write", "minutes": 0},
-                         {"sid": "create", "kid": "key1", "mode": "once", "minutes": 60}]
+            dialog.get_by_text("Give access", exact=True).click()
+        assert saved == [{"sid": sid, "kid": "key1", "mode": "write", "minutes": 15},
+                         {"sid": "create", "kid": "key1", "mode": "once", "minutes": 60},
+                         {"sid": sid, "kid": "key1", "mode": "read", "minutes": 0}]
         page.context.close()
 
 
@@ -264,12 +273,11 @@ def test_bitwarden_setup_form(server, domain, region):
         page.route("**/api/bitwarden/setup", setup)
         page.goto(server + "/#/secrets")
         page.reload()
-        page.get_by_text("Connect Bitwarden", exact=True).click()
         url = f"https://vault.bitwarden.{domain}/#/sm/{uuid.uuid4()}/projects/{uuid.uuid4()}/secrets"
         page.get_by_label("Project URL").fill(url)
         page.get_by_label("Machine account access token").fill("dummy-token")
         page.get_by_text("Test and save", exact=True).click()
-        sync_api.expect(page.get_by_text("Change Bitwarden connection")).to_be_visible()
+        sync_api.expect(page.get_by_text("Change connection")).to_be_visible()
         assert saved == [{"url": url, "token": "dummy-token", "region": region}]
         assert page.locator('#bw-setup input[type=password]').input_value() == ""
         page.context.close()
@@ -299,26 +307,45 @@ def test_secret_folders_on_phone(server):
         page.get_by_label("Select Backup", exact=True).check()
         page.get_by_text("Move 2 selected").click()
         page.locator("#ask-ok").click()
-        sync_api.expect(page.locator("#ask-b")).to_contain_text("Agent (Read)")
+        sync_api.expect(page.locator("#ask-b")).to_contain_text("Agent (Read, permanent)")
         page.locator("#ask-ok").click()
-        sync_api.expect(page.locator("#bw-folder")).to_have_value(fid)
+        group = page.locator(".bw-group", has=page.locator(f'[data-row="{fid}"]'))
+        sync_api.expect(group.locator(".bw-item")).to_have_count(2)
         page.locator("#bw-search").fill("deploy")
         sync_api.expect(page.locator(".bw-item:visible")).to_have_count(1)
         page.locator(".bw-item:visible summary").click()
-        sync_api.expect(page.locator(".bw-item:visible button")).to_have_text("Read · Folder")
+        sync_api.expect(page.locator(".bw-item:visible .bw-line").first).to_contain_text("Read from Servers, permanent")
         assert page.locator("#v-secrets").evaluate("e => e.scrollWidth <= e.clientWidth")
         page.context.close()
 
 
-def test_secrets_sidebar_navigation(server):
+def test_secrets_sidebar(server):
+    """The secrets root acts like a vault: folders open a page, a drop moves (after saying who gains access), Back works."""
     pytest.importorskip("bitwarden_sdk")
     with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
         page = browser.new_page()
         login(page, server)
+        fid, sid = "folder:" + str(uuid.uuid4()), str(uuid.uuid4())
+        secret = {"id": sid, "name": "Deploy"}
+        rows = [{"id": "create", "name": "Create", "revision": "test"}, {"id": fid, "name": "Servers", "grants": {"key1": {"mode": "read"}}}, secret]
+        page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={"enabled": True, "keys": [{"id": "key1", "name": "Agent"}], "rows": rows}))
+
+        def move(route):
+            secret["folder"] = route.request.post_data_json["fid"]
+            route.fulfill(json={"id": secret["folder"]})
+
+        page.route("**/api/bitwarden/folder", move)
         page.locator("#secret-nav").click()
-        sync_api.expect(page.locator("#v-secrets")).to_be_visible()
-        sync_api.expect(page.locator("#bw-setup summary")).to_be_visible()
+        sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Secrets")
         assert page.url.endswith("#/secrets")
+        folder = page.locator(f'#secret-tree [data-fid="{fid}"]')
+        page.locator(f'#secret-tree [data-sid="{sid}"]').drag_to(folder.locator("summary"))
+        sync_api.expect(page.locator("#ask-b")).to_contain_text("Agent (Read, permanent)")
+        page.locator("#ask-ok").click()
+        sync_api.expect(folder.locator(f'[data-sid="{sid}"]')).to_have_count(1)
+        folder.locator("summary").click()
+        sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Servers")
+        assert page.url.endswith("#/secrets/" + fid[7:])
         page.go_back()
-        sync_api.expect(page.locator("#v-secrets")).to_be_hidden()
+        sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Secrets")
         page.context.close()

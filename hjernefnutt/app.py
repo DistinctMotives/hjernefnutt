@@ -342,6 +342,11 @@ def secret_catalog():
     return {"enabled": True, "rows": rows, "keys": keys.list(), **status}
 
 
+@app.get("/api/bitwarden/pending")
+def secret_requests():
+    return {"count": secrets_access.pending() if secrets_access else 0}
+
+
 @app.post("/api/bitwarden/setup")
 async def setup_bitwarden(request: Request):
     # Parse manually so validation errors never include the submitted token.

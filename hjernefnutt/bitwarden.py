@@ -139,6 +139,12 @@ class Access:
             return {} if direct["mode"] == "block" else direct
         return cls._grant(state.get(row.get("folder"), {}), key)
 
+    def pending(self):
+        """How many requests wait for the owner. Local only: polled every minute, so it never calls Bitwarden."""
+        known = {k["id"] for k in self.keys.list()}
+        with self.lock:
+            return sum(len(known & r.get("requests", {}).keys()) for r in self._state().values())
+
     def catalog(self, kid=None):
         if kid is not None:
             self._key(kid)
@@ -146,6 +152,11 @@ class Access:
         with self.lock:
             state = self._state()
             if kid is None:
+                gone = [r for sid, r in state.items() if r.get("requests") and sid != "create" and sid not in names]
+                if gone:  # deleted in Bitwarden: nothing is left to approve, so don't keep counting them
+                    for row in gone:
+                        del row["requests"]
+                    _write_private(self.path, state)
                 create = {"id": "create", "name": "Create new secrets", **state.get("create", {})}
                 folders = [{"id": fid, **r} for fid, r in state.items() if fid.startswith("folder:")]
                 create["revision"] = self.revision(state)
