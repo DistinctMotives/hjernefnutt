@@ -2,6 +2,17 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.90 (2026-12-26)
+
+Secrets (optional Bitwarden integration) get their own place in the app. Existing connections and access carry over.
+
+- **secrets** now sits in the sidebar below the vaults, instead of under API keys. Its folders work like vault folders: fold them, open them, drag secrets between them, and rename, color or delete them from the ⋯ menu.
+- Give an agent access to a folder and it covers every secret in it, now and later. You see which agents gain access before a secret moves, and can block an agent from a single secret.
+- Requests for access wait in the Inbox and count in the bell. Pick how long access lasts from a list, or make it permanent.
+- Connect to Bitwarden US as well as EU. The region follows the project URL you paste.
+- Changing an agent's access starts from what it has now. Before, saving without changes could cut permanent access to one hour.
+- The live feed shows the names of secrets and agents instead of their IDs.
+
 ## 0.0.89 (2026-12-26)
 
 - Added optional [Bitwarden EU Secrets Manager integration](https://github.com/DistinctMotives/hjernefnutt/blob/v0.0.89/docs/bitwarden.md). Owners can list selected secret names for agents and approve read or read/write access per named API key, temporarily or permanently.
