@@ -53,6 +53,8 @@ def test_login_attempts_are_counted_before_the_check():
     assert res.count(False) == 8 and res.count(None) == 12  # parallel guesses can't slip past the limit
     assert s.attempt("me", PW) is None  # locked, even for the right password
     assert s.attempt("me", PW, "10.0.0.9") is True  # but only for that client: someone else's guesses don't lock the owner out
+    assert [s.attempt("me", "wrong", f"2001:db8:0:1::{n}") for n in range(9)] == [False] * 8 + [None]  # one IPv6 network is one visitor
+    assert s.attempt("me", PW, "2001:db8:0:2::1") is True and s.attempt("me", PW, "::ffff:10.0.0.9") is True
 
 
 def test_overlong_password_is_refused_without_scrypt(monkeypatch):

@@ -5,7 +5,7 @@
 #     --from-literal=OWNER_PASSWORD='<12+ chars>' --from-literal=MEILI_MASTER_KEY="$(openssl rand -hex 32)"
 #   kubectl -n hjernefnutt create secret generic hjernefnutt-ssh \
 #     --from-file=id_ed25519=./id_ed25519 --from-file=known_hosts=./known_hosts
-# Then set VAULT_REMOTE (optional) and PUBLIC_URL in the ConfigMap, and the Ingress host.
+# Then set VAULT_REMOTE (optional), PUBLIC_URL and FORWARDED_ALLOW_IPS in the ConfigMap, and the Ingress host.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -18,7 +18,7 @@ data:
   FILES_DIR: /data/files
   # VAULT_REMOTE: ssh://git@git.example.org/you/brain.git   # cloned into the mcp vault on the first start
   PUBLIC_URL: https://brain.example.org
-  FORWARDED_ALLOW_IPS: "*"   # only the Ingress controller reaches the pod; see docs/kubernetes.md
+  FORWARDED_ALLOW_IPS: "10.244.0.0/16"   # your cluster's pod network, never "*"; see docs/kubernetes.md
   TZ: UTC
   PUSH_INTERVAL: "3600"
 ---

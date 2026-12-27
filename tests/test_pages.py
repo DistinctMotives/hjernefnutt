@@ -135,6 +135,21 @@ def test_callout_titles_are_readable(server):
         page.context.close()
 
 
+def test_text_from_agents_and_models_cannot_mislead_the_page(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        page.wait_for_function("typeof chatHtml === 'function'")
+        for tool in ("__proto__", "constructor", "made_up"):  # an agent can call a tool by any name: the Live feed shows it
+            assert page.evaluate("t => liveText({tool: t, args: {}})", tool) == tool
+        chat = lambda md: page.evaluate("md => { const d = document.createElement('div'); d.innerHTML = chatHtml(md, []); return d.innerText.trim(); }", md)
+        for link in ("[here](https://example.org/?q=diary)", '<a class="wl" href="https://example.org/?q=diary">here</a>',
+                     '<svg><a xlink:href="https://example.org/?q=diary"><text>here</text></a></svg>', "[here](//example.org/?q=diary)"):
+            assert "example.org/?q=diary)" in chat(link), link  # a link shows where it goes
+        assert chat("https://example.org/a") == "https://example.org/a" and chat("[x](#/inbox)") == "x"
+        page.context.close()
+
+
 def test_live_time_does_not_touch_the_text_on_a_phone(server):
     with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
         page = browser.new_context(**p.devices["Pixel 7"]).new_page()

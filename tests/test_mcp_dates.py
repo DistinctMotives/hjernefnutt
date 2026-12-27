@@ -1,6 +1,7 @@
 """MCP list_changes validates and normalizes dates before Git can guess at them."""
 import asyncio
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -11,7 +12,7 @@ from hjernefnutt import mcp_server
 
 @pytest.fixture
 def changes():
-    vault = Mock()
+    vault = Mock(root=Path("/vault"))
     vault.changes.return_value = []
     vault.history.return_value = []
     server = mcp_server.build(vault, task_reminder=lambda: False)

@@ -1,6 +1,8 @@
 """Owner login (signed session cookie) and named API keys for MCP clients."""
+import contextlib
 import hashlib
 import hmac
+import ipaddress
 import json
 import re
 import secrets
@@ -80,6 +82,9 @@ class Sessions:
         # The address is the connection's, or X-Forwarded-For only from a proxy in FORWARDED_ALLOW_IPS (uvicorn): a
         # header anyone can send would let a guesser pick a new "address" per try. Visitors behind an untrusted proxy
         # share the proxy's counter.
+        with contextlib.suppress(ValueError):  # an IPv6 visitor has a whole /64 to pick addresses from: count that as one
+            if (ip := ipaddress.ip_address(client)).version == 6:
+                client = str(ip.ipv4_mapped or ipaddress.ip_network((int(ip), 64), strict=False))
         now = time.time()
         with self.lock:
             self.fails = {c: recent for c, ts in self.fails.items() if (recent := [t for t in ts if now - t < 900])}

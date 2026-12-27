@@ -405,6 +405,7 @@
   .srcs { color:var(--mut); font-size:13px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .srcs a { color:var(--acc); text-decoration:none; padding:2px 8px; border-radius:8px; background:var(--panel); border:1px solid var(--line); }
   .srcs a:hover { border-color:var(--acc); } .srcs a .n { color:var(--mut); margin-right:4px; }
+  .dest { color:var(--mut); font-size:12px; overflow-wrap:anywhere; }
   a.cite { color:var(--acc); text-decoration:none; font:12px var(--mono); vertical-align:super; padding:0 1px; }
   #scope.on { color:var(--acc); } #chats a.carch { color:var(--mut); font-size:13px; }
   .chathd { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:6px; max-width:860px; margin:0 auto; padding:10px 40px;
@@ -2808,6 +2809,12 @@ function chatHtml(md, sources) {
       return s ? `<a href="#" class="cite" data-side="${esc(s.side)}" data-path="${esc(s.path)}" title="${esc(s.side + '/' + s.path)}">[${k}]</a>` : all; });
     n.replaceWith(...span.childNodes);
   }
+  for (const a of t.content.querySelectorAll('a, area')) {  // text the model read can make it hide your notes in a link: show where it goes
+    const href = a.getAttribute('href') ?? a.getAttribute('xlink:href') ?? '', text = a.textContent.trim();
+    let u; try { u = new URL(href, location.href); } catch { continue; }
+    if (u.origin === location.origin || text === href || text === href.replace(/^https?:\/\//, '')) continue;
+    const s = document.createElement('span'); s.className = 'dest'; s.textContent = ` (${href})`; (a.closest('svg') || a).after(s);
+  }
   return t.innerHTML;
 }
 function sourcesHtml(sources) {  // one chip per note, listing every [n] that points at it
@@ -3303,7 +3310,7 @@ function liveText(r) {
     secret_delete: () => 'deleted secrets',
     wait_for_change: () => `listened for changes in ${n(a.path)}`, whoami: () => 'checked in', current_datetime: () => 'asked for the date and time'};
   const dl = !r.error && r.commit && a.path && r.tool !== 'move_note' ? ` <button class="lnk ldiff" data-path="${esc(a.path)}" data-commit="${esc(r.commit)}">(diff)</button>` : '';
-  const t = (V[r.tool] || (() => esc(r.tool) + (a.path ? ' ' + n(a.path) : '')))() + dl;
+  const t = (Object.hasOwn(V, r.tool) ? V[r.tool] : () => esc(r.tool) + (a.path ? ' ' + n(a.path) : ''))() + dl;
   return r.error ? `${t} <span class="lerr">failed</span><span class="lmsg-err">${esc(r.message || r.error)}</span>` : t;
 }
 const liveMatch = r => (!live.key || r.key === live.key) && (!live.kind || (live.kind === 'errors' ? r.error : LKIND(r.tool) === live.kind && !r.error));

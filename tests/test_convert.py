@@ -1,9 +1,11 @@
 """convert.py: each supported type to Markdown, without markitdown."""
 import io
+import time
 import zipfile
 
 import pytest
 
+from hjernefnutt import convert
 from hjernefnutt.convert import ConvertError, to_markdown
 from test_search_and_isolation import _pdf
 
@@ -52,3 +54,20 @@ def test_unreadable_files_are_refused():
             to_markdown(data, ext)
     with pytest.raises(ConvertError, match="unsupported"):
         to_markdown(b"x", ".doc")
+
+
+def _slow(*_):
+    time.sleep(60)
+
+
+def test_a_file_that_takes_too_long_is_given_up(monkeypatch):
+    real = convert._convert
+    monkeypatch.setattr(convert, "WORKER_TIME", 2)
+    monkeypatch.setattr(convert, "_convert", _slow)
+    start = time.monotonic()
+    with pytest.raises(ConvertError, match="more than 2 seconds"):
+        to_markdown(b"", ".pdf")
+    assert time.monotonic() - start < 20
+    monkeypatch.setattr(convert, "WORKER_TIME", 60)
+    monkeypatch.setattr(convert, "_convert", real)
+    assert "Hello" in to_markdown(_pdf("Hello"), ".pdf")[0]  # the next file gets a fresh worker

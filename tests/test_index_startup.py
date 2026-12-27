@@ -21,7 +21,7 @@ def _settings_tasks(c: Client, name: str) -> int:
 
 @needs_meili
 @pytest.mark.parametrize("embedder", [None, CHEAP])
-def test_setup_sends_settings_only_when_they_differ(tmp_path, embedder):
+def test_setup_sends_settings_only_when_they_differ(tmp_path, embedder, monkeypatch):
     c = Client(os.environ["MEILI_URL"], os.environ.get("MEILI_MASTER_KEY"))
     name = f"t-i10-{uuid.uuid4().hex[:8]}"
     v = Vault(name, tmp_path / "v", c, tmp_path / "f", embedder=embedder)
@@ -31,7 +31,10 @@ def test_setup_sends_settings_only_when_they_differ(tmp_path, embedder):
         assert _settings_tasks(c, name) == 1
         v.setup()  # unchanged: nothing enqueued
         assert v.settings_task is None and _settings_tasks(c, name) == 1
-        v.check_embedder()  # copes with no task
+        warm = []
+        monkeypatch.setattr(v, "search", lambda *a: warm.append(a))
+        v.check_embedder()  # copes with no task, and still warms the model up: every restart unloads it
+        assert warm == ([("warm-up", 1, 1.0)] if embedder else [])
         assert v.index_status()["embedder"] in ("off", "ready")
         v._wait(v.index.update_settings({"searchableAttributes": ["body"]}))
         v.setup()  # a changed setting: exactly one more

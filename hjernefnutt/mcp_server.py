@@ -21,7 +21,7 @@ from mcp.types import TextContent, ToolAnnotations
 from . import reminders
 from .bitwarden import Refused
 from .vault import (ARCHIVE, CHANNELS, EXCLUDE, GUIDE, INBOX, JOURNAL, LAYOUT, TEMPLATES, WEEKLY, ConflictError, PathError, Vault, folders,
-                    _fm_match, _frontmatter, appended_under, edited, find_section, search_all, with_properties)
+                    _fm_match, _frontmatter, appended_under, edited, find_section, search_all, under, with_properties)
 from .vault import link_key, outline as _outline
 
 def _rules(readonly: bool = False) -> str:
@@ -120,7 +120,7 @@ def _read_bounded(v: Vault, path: str, section: str = "", lines: str = "", outli
 
 
 def _no_channel(path: str):
-    if path.lstrip("/").startswith(CHANNELS):
+    if under(path.lstrip("/"), (CHANNELS,)):
         raise ValueError(f"{path} is a channel: append-only. Use append_note to post a message.")
 
 
@@ -408,7 +408,7 @@ def _audited(call_tool, path: Path):
             _audit_record.reset(token)
             try:
                 client = _client_label(context)
-                audit_write(path, {"time": when, "key": _key_name(context), **({"client": client} if client else {}), "tool": name,
+                audit_write(path, {"time": when, "key": _key_name(context), **({"client": client} if client else {}), "tool": short(name),
                                    "args": {} if name in SECRET_TOOLS else {k: short(arguments[k]) for k in AUDIT_ARGS if arguments.get(k) not in (None, "")}
                                    | ({"query": short(arguments["text"])} if name == "grep_notes" and arguments.get("text") else {}),  # its search text; `text` elsewhere is note content
                                    **rec, "ms": round((time.monotonic() - start) * 1000)})
@@ -441,16 +441,27 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     "mcp" ever reaches an agent."""
     _author = functools.partial(_who, require_key=require_key)
 
+    def is_guide(path: str) -> bool:  # any case, see under()
+        return path.casefold() == GUIDE.casefold()
+
+    def visible(path: str) -> str:
+        """EXCLUDE_DIRS is left out entirely for agents: a note in there answers as one that doesn't exist, except the
+        guide, which they're told to read. Returns path."""
+        p = (shared.root / path.lstrip("/")).resolve()  # also "a/../_meta/x.md"
+        if p.is_relative_to(shared.root) and under(rel := p.relative_to(shared.root).as_posix(), EXCLUDE) and not is_guide(rel):
+            raise FileNotFoundError(path)
+        return path
+
     def who(ctx: Context, *paths: str) -> tuple[str, bool]:
         """(author, review). Review is the key's own mode, or, for the agent guide while the owner's setting is on,
         every key's: all agents follow that note, so a change to it waits for the owner."""
         a, review = _author(ctx)
-        return a, review or (GUIDE in paths and bool(guide_review()))
+        return a, review or (any(map(is_guide, paths)) and bool(guide_review()))
 
     def proposed(path: str, content: str, by: str, kind: str = "replace", base: str | None = None) -> str:
         if propose is None:
             raise PermissionError("this key is in review mode, but proposals aren't available here")
-        pid = propose(path, content, f"from {by} ({'agent guide' if path == GUIDE else 'review mode'})", by, kind, base)
+        pid = propose(path, content, f"from {by} ({'agent guide' if is_guide(path) else 'review mode'})", by, kind, base)
         return (f"Saved as proposal {pid} for the owner to review; it is not in the brain until approved. "
                 "Don't retry or write it again.")
     mcp = MCPServer("hjernefnutt", instructions=RULES)
@@ -601,7 +612,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         note into it is fine: that's how agents retire notes)."""
         _no_channel(path)
         for folder in (WEEKLY, TEMPLATES, *EXCLUDE) + (() if dest else (ARCHIVE,)):
-            if path.startswith(folder):
+            if under(path, (folder,)):
                 raise PermissionError(f"{path} is in {folder}, which agents can't change. Ask the owner if it should.")
         if not dest:
             shared.check_generated(path)
@@ -719,7 +730,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         just that section; lines='120-180' returns those lines; head=N / tail=N keep the first / last N lines of the
         note, section or lines (tail=20: the newest entries of an oldest-first log). The revision is always the whole note's.
         Over 40,000 characters you get truncated: true with the outline instead of content: narrow the read."""
-        return _read_bounded(shared, path, section, lines, outline, head, tail)
+        return _read_bounded(shared, visible(path), section, lines, outline, head, tail)
 
     @tool(annotations=ro)
     def read_notes(paths: list[str], section: str = "", outline: bool = False, head: int = 0, tail: int = 0) -> list[dict]:
@@ -730,7 +741,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         out = []
         for p in paths[:20]:
             try:
-                out.append(_read_bounded(shared, p, section, outline=outline, head=head, tail=tail))
+                out.append(_read_bounded(shared, visible(p), section, outline=outline, head=head, tail=tail))
             except (FileNotFoundError, ValueError) as e:
                 out.append({"path": p, "error": f"not found: {e}" if isinstance(e, FileNotFoundError) else str(e)})
         return out
@@ -871,10 +882,10 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         path, new_path = shared.canon(path), shared.canon(new_path)
         a, review = who(ctx, path, new_path)
         if review:
-            raise PermissionError(f"moving the agent guide ({GUIDE}) needs the owner. Ask them to move it." if GUIDE in (path, new_path)
+            raise PermissionError(f"moving the agent guide ({GUIDE}) needs the owner. Ask them to move it." if is_guide(path) or is_guide(new_path)
                                   else "this key is in review mode: moves need the owner. Ask them to move it.")
         def protected(r: str, text: str) -> bool:  # a link update must not become a way to write into these
-            return (r.startswith((CHANNELS, ARCHIVE, WEEKLY, TEMPLATES, *EXCLUDE)) or (r == GUIDE and bool(guide_review()))
+            return (under(r, (CHANNELS, ARCHIVE, WEEKLY, TEMPLATES, *EXCLUDE)) or (is_guide(r) and bool(guide_review()))
                     or _frontmatter(text)[0].get("generated") is True)
         with shared.lock:
             guard(path)
@@ -910,7 +921,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         path: that note's full history instead (the owner's edits included). Use get_diff to see a change."""
         limit = max(1, min(limit, 500))
         if path:
-            return shared.history(path, limit)
+            return shared.history(visible(path), limit)
         # Git guesses at malformed dates and can return plausible but unrelated history.
         try:
             # fromisoformat alone accepts arbitrary separators and overflowing offset minutes.
@@ -934,18 +945,18 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     def get_diff(path: str, commit: str = "") -> str:
         """The change a commit made to a note (commit from list_changes), or with commit "" the changes not committed
         yet. Unified diff, at most 20000 characters."""
-        d = shared.diff(commit, path)
+        d = shared.diff(commit, visible(path))
         return (d[:20000] + "\n… (cut)") if len(d) > 20000 else d or "(no changes)"
 
     @tool(annotations=ro)
     def get_backlinks(path: str) -> list[dict]:
         """Notes that link to this note with [[wikilinks]], with line number and context."""
-        return shared.backlinks(path)
+        return shared.backlinks(visible(path))
 
     @tool(annotations=ro)
     def related_notes(path: str, limit: int = 8) -> list[dict]:
         """Notes semantically similar to this note (good for finding where new knowledge belongs or what to link)."""
-        return shared.related(path, max(1, min(limit, 30)))
+        return shared.related(visible(path), max(1, min(limit, 30)))
 
     @tool(annotations=ro)
     def list_tags() -> list[dict]:
@@ -1037,6 +1048,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         returned; on change read the new messages and reply. On timeout just call it again.
         Returns {changed, revision}, plus on a change: `new` = only the text added since `revision` (a channel
         message), or, when the note changed in another way or before this call, `content` = its last 8000 chars."""
+        visible(path)
         try:  # what the caller last saw, so a change can return just the added text instead of the whole note again
             before = await asyncio.to_thread(shared.read, path)
         except FileNotFoundError:

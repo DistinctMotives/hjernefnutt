@@ -9,7 +9,7 @@ kubectl -n hjernefnutt create secret generic hjernefnutt \
   --from-literal=OWNER_PASSWORD='<12+ chars>' --from-literal=MEILI_MASTER_KEY="$(openssl rand -hex 32)"
 kubectl -n hjernefnutt create secret generic hjernefnutt-ssh \
   --from-file=id_ed25519=./id_ed25519 --from-file=known_hosts=./known_hosts   # only to sync with a git remote
-# edit the ConfigMap (VAULT_REMOTE, PUBLIC_URL) and the Ingress host, then:
+# edit the ConfigMap (VAULT_REMOTE, PUBLIC_URL, FORWARDED_ALLOW_IPS) and the Ingress host, then:
 kubectl apply -f docs/kubernetes.yaml
 ```
 
@@ -42,9 +42,11 @@ clones `VAULT_REMOTE` into the mcp vault. Without `VAULT_REMOTE` the vaults star
 - **SSH:** the Secret `hjernefnutt-ssh` is mounted at `/ssh` with mode `0440`, owned by root and group 1000
   (`fsGroup`). ssh accepts the key because uid 1000 doesn't own the file. `known_hosts` must name the host as ssh sees
   it, with the port when it isn't 22: `[git.example.org]:2222 ssh-ed25519 AAAA...`.
-- **Ingress:** set `PUBLIC_URL` and the host. The app runs with `--proxy-headers`. `FORWARDED_ALLOW_IPS: "*"` trusts
-  `X-Forwarded-For` from any client that reaches the pod. Only do that when nothing but the Ingress controller can
-  reach port 8765 (a NetworkPolicy, or a cluster you alone use); otherwise set it to the controller's pod network.
+- **Ingress:** set `PUBLIC_URL` and the host. The app runs with `--proxy-headers`. Set `FORWARDED_ALLOW_IPS` to the
+  network your Ingress controller's pods are in (`10.244.0.0/16` in the example is a common default). Don't use `"*"`:
+  many proxies add to an `X-Forwarded-For` the visitor sent, and with `"*"` the visitor's own part counts, so someone
+  guessing the password gets around the login lockout with a new made-up address per try. With a wrong network, all
+  visitors share one lockout. If other pods can reach port 8765, limit it to the controller with a NetworkPolicy.
   [remote-access.md](remote-access.md) still applies: put authentication in front of it.
 
 ## Security context

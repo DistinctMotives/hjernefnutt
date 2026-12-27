@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
   workflow_call:
+    inputs:
+      vendor:  # test with this run's "vendor-bundle" artifact (auto-update.yml) in place of the committed one
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,6 +32,13 @@ jobs:
       GIT_COMMITTER_EMAIL: ci@localhost
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - if: inputs.vendor
+        run: rm -rf hjernefnutt/static/vendor
+      - if: inputs.vendor
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: vendor-bundle
+          path: hjernefnutt/static/vendor
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - run: uv sync --frozen
       - run: uv run playwright install --with-deps chromium-headless-shell  # tests/test_pages.py opens every view
@@ -47,6 +58,13 @@ jobs:
     name: image (${{ matrix.apko_arch }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - if: inputs.vendor
+        run: rm -rf hjernefnutt/static/vendor
+      - if: inputs.vendor
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: vendor-bundle
+          path: hjernefnutt/static/vendor
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4
       - name: Build the Wolfi base from this commit's apko.yaml  # not :latest, so a change to apko.yaml is tested
         id: base

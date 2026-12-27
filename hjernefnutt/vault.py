@@ -59,6 +59,11 @@ def _item(n: int, line: str, text: str, section: str, checkbox: bool) -> dict:
             "due": _day(m.group(1)) if m else None}
 
 
+def under(rel: str, folders: tuple[str, ...]) -> bool:
+    """rel is in one of the folders ("archive/"). Any case: on a Mac or Windows disk Archive/ and archive/ are one folder."""
+    return rel.casefold().startswith(tuple(f.casefold() for f in folders))
+
+
 def notifier(url: str, token: str = ""):
     """A (title, text) -> None that POSTs text to url (ntfy takes the body as the message and the Title header) from a
     background thread: a slow or dead endpoint never holds up a sync or a proposal. None when url is empty."""
@@ -687,16 +692,19 @@ class Vault:
         self.settings_task = self.index.update_settings(changed).task_uid if changed else None
 
     def check_embedder(self):
-        """Wait for the embedder setup (the model download can take minutes); gives up quietly on shutdown."""
-        if self.settings_task is None:  # settings were already current
-            return
-        while (done := self.meili.get_task(self.settings_task)).status in ("enqueued", "processing"):
-            if self.stopping.wait(2):
-                return
-        if done.status != "succeeded":
-            log.warning("%s: embedder setup failed (%s); keyword search only", self.name, done.error)
-            self.semantic = False
-            self.embed_error = f"embedder setup failed: {(done.error or {}).get('message', done.error)}"
+        """Wait for the embedder setup (the model download can take minutes), then warm the model up; gives up quietly
+        on shutdown."""
+        if self.settings_task is not None:  # None: settings were already current
+            while (done := self.meili.get_task(self.settings_task)).status in ("enqueued", "processing"):
+                if self.stopping.wait(2):
+                    return
+            if done.status != "succeeded":
+                log.warning("%s: embedder setup failed (%s); keyword search only", self.name, done.error)
+                self.semantic = False
+                self.embed_error = f"embedder setup failed: {(done.error or {}).get('message', done.error)}"
+        if self.semantic:  # the first query loads the model: without this it can use up Meilisearch's search time limit
+            self.search("warm-up", 1, 1.0)  # (1.5 s), and the owner's first search comes back unranked. Meaning only:
+            # a hybrid search with good keyword hits may skip the model
 
     def retry_failed(self):
         """An embedder that can't be reached fails the whole batch: those notes keep their previous version in the
@@ -902,7 +910,7 @@ class Vault:
     # PDFs dropped into the attachments folder (e.g. from Obsidian) are searchable and readable like documents
     def pdfs(self) -> list[Path]:
         d = self.root / ATTACHMENTS
-        return sorted(p for p in d.rglob("*.pdf") if self.inside(p) and not any(
+        return sorted(p for p in d.rglob("*.pdf") if self.inside(p) and not self.skipped(self.rel(p)) and not any(
             x.startswith(".") for x in p.relative_to(self.root).parts)) if d.is_dir() else []
 
     def is_pdf(self, rel: str) -> bool:

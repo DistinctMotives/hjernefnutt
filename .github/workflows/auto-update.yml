@@ -91,11 +91,14 @@ jobs:
       - run: |
           gh pr comment "$PR" --body "Building the vendored front-end libraries failed (see the vendor job), so this can't be merged automatically. vendor-build/build.mjs probably needs updating for this version."
 
-  test:
-    if: github.actor == 'dependabot[bot]'
+  test:  # with the rebuilt bundle, if there is one: that is what gets merged
+    needs: vendor
+    if: always() && github.actor == 'dependabot[bot]' && (needs.vendor.result == 'success' || needs.vendor.result == 'skipped')
     permissions:
       contents: read
     uses: ./.github/workflows/test.yml
+    with:
+      vendor: ${{ needs.vendor.outputs.changed == 'true' }}
 
   merge:
     needs: [vendor, vendor-push, test]
