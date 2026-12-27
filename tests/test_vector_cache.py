@@ -24,7 +24,7 @@ def test_lost_index_rebuilds_from_cached_vectors(tmp_path):
 
         def do_POST(self):
             texts = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["input"]
-            embedded.extend(t for t in texts if t != "test")  # Meilisearch probes the endpoint with "test"
+            embedded.extend(t for t in texts if t not in ("test", "warm-up"))  # Meilisearch's probe, check_embedder's search
             out = json.dumps({"data": [{"embedding": [len(t), 1] + [0] * (dims[0] - 2)} for t in texts]}).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(out)))
