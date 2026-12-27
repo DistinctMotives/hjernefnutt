@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.99 (2026-12-27)
+
+The same as 0.0.98, which has no container image because one of its tests needed updating.
+
 ## 0.0.98 (2026-12-27)
 
 Fixes from a full security review, which found nothing critical or high. Updating is recommended, above all if you use `EXCLUDE_DIRS` or run on Kubernetes.
