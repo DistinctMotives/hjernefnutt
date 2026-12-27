@@ -380,6 +380,30 @@ def test_secret_folders_on_phone(server):
         page.context.close()
 
 
+def test_sidebar_names_open_and_arrows_unfold(server):
+    """A name in the sidebar opens the page and unfolds nothing; the arrow does, and so does a folder in the big view."""
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        root = page.locator('#tree details.root[data-dir="mcp"]')
+        name, arrow = root.locator("> summary > span").first, root.locator("> summary .chev")
+        if root.get_attribute("open") is not None:
+            arrow.click()
+        name.click()
+        sync_api.expect(page.locator("#v-folder h1")).to_have_text("mcp")
+        assert root.get_attribute("open") is None
+        arrow.click()
+        name.click()
+        assert root.get_attribute("open") is not None  # nor does the name fold it
+        arrow.click()
+        card = page.locator("#v-folder .fcard").first
+        folder = root.locator(f'details[data-dir="mcp/{card.get_attribute("data-dir")}"]')
+        card.click()
+        sync_api.expect(page.locator("#v-folder h1")).not_to_have_text("mcp")
+        assert root.get_attribute("open") is not None and folder.get_attribute("open") is not None
+        page.context.close()
+
+
 def test_secrets_sidebar(server):
     """The secrets root acts like a vault: folders open a page, a drop moves (after saying who gains access), Back works."""
     pytest.importorskip("bitwarden_sdk")
@@ -412,10 +436,15 @@ def test_secrets_sidebar(server):
         page.route("**/api/bitwarden/access", access)
         page.route("**/api/bitwarden/delete", delete)
         page.route("**/api/bitwarden/folder", move)
-        page.locator("#secret-nav").click()
+        page.evaluate("openSettings()")
+        page.get_by_role("button", name="Open Secrets").click()
+        sync_api.expect(page.locator("#settings")).to_be_hidden()
         sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Secrets")
+        page.locator("#secret-nav").click()
         assert page.url.endswith("#/secrets")
         folder = page.locator(f'#secret-tree [data-fid="{fid}"]')
+        sync_api.expect(folder).to_be_hidden()  # the name opens the page, the arrow unfolds
+        page.locator("#secret-nav .chev").click()
         page.locator(f'#secret-tree [data-sid="{sid}"]').drag_to(folder.locator("summary"))
         sync_api.expect(page.locator("#ask-b")).to_contain_text("Agent (Read, permanent)")
         page.locator("#ask-ok").click()
@@ -425,6 +454,11 @@ def test_secrets_sidebar(server):
         assert page.url.endswith("#/secrets/" + fid[7:])
         page.go_back()
         sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Secrets")
+        assert folder.get_attribute("open") is None
+        page.locator("#bw a.nm", has_text="Servers").click()  # from the big view, the sidebar unfolds too
+        sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Servers")
+        sync_api.expect(folder).to_have_attribute("open", "")
+        page.go_back()
         page.locator('[data-visible="all"]').check()
         inherited = page.locator(f'[data-visible="{sid}"]')
         sync_api.expect(inherited).to_be_checked()

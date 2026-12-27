@@ -523,11 +523,14 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         if not isinstance(res, dict):
             return res
         readonly = is_readonly(ctx)
-        if readonly and ctx.method == "tools/list":
-            return {**res, "tools": [t for t in res.get("tools", []) if t.get("name") not in writes]}
+        # secrets need a named key and a connected Bitwarden: without both, an agent sees no trace of them
+        usable = getattr(getattr(getattr(ctx, "request", None), "state", None), "kid", "") and (secrets_access() if callable(secrets_access) else secrets_access)
+        if ctx.method == "tools/list":
+            hidden = (writes if readonly else set()) | (set() if usable else SECRET_TOOLS)
+            return {**res, "tools": [t for t in res.get("tools", []) if t.get("name") not in hidden]}
         if ctx.method in ("initialize", "server/discover"):
             rules = READONLY_RULES if readonly else RULES
-            if getattr(getattr(getattr(ctx, "request", None), "state", None), "kid", "") and (secrets_access() if callable(secrets_access) else secrets_access):
+            if usable:
                 rules += SECRET_RULES + ("" if readonly else SECRET_WRITE_RULES)
             return {**res, "instructions": rules}
         return res

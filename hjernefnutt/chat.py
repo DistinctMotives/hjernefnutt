@@ -530,6 +530,8 @@ async def run(messages: list[dict], shared: Vault, private: Vault, base_url: str
             if not calls:
                 yield _sse({"type": "done"})
                 return
+            if content.strip():  # it said something before looking things up: what follows is a new paragraph
+                yield _sse({"type": "token", "text": "\n\n"})
             msgs.append({"role": "assistant", "content": content or None, "tool_calls": [
                 {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["args"]}}
                 for c in calls.values()]})

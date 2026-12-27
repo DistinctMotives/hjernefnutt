@@ -462,7 +462,7 @@
   .klegend { display:grid; gap:4px; font-size:14px; color:var(--mut); margin:10px 0 14px; padding:10px 14px; border:1px solid var(--line); border-radius:12px; } .klegend b { color:var(--fg); }
   /* secrets: folder rows and secret rows share one shape; agents are badges, as everywhere else */
    #v-secrets .glabel { margin:26px 0 6px; }
-  .bw-tools { display:flex; gap:10px; margin:0 0 8px; } .bw-tools .txt { min-width:0; } .bw-tools .btn { white-space:nowrap; } .btn:disabled { opacity:.5; cursor:default; }
+  .bw-tools { display:flex; gap:10px; margin:18px 0 8px; } #v-secrets .glabel + .bw-tools { margin-top:0; } .bw-tools .txt { min-width:0; } .bw-tools .btn { white-space:nowrap; } .btn:disabled { opacity:.5; cursor:default; }
   .bw-group { margin-top:14px; } .bw-item { display:flex; align-items:flex-start; gap:4px; padding-left:8px; }
   .bw-item > input { flex:none; width:16px; height:16px; margin:13px 6px 0 0; accent-color:var(--acc); }
   .bw-row { flex:1; min-width:0; }
@@ -470,8 +470,8 @@
   .bw-row > summary::-webkit-details-marker { display:none; } .bw-row > summary:hover { background:var(--hover); }
   .bw-row > summary .chev { width:12px; height:12px; color:var(--mut); transition:transform .12s; } .bw-row[open] > summary .chev { transform:rotate(90deg); }
   .bw-row > summary svg.i:not(.chev) { color:var(--mut); } .bw-row .badge, .bw-line .badge { white-space:nowrap; flex:none; }
-  .bw-row .nm { overflow-wrap:anywhere; } .bw-fold > summary .nm { font-weight:600; } .bw-fold > summary a { color:inherit; text-decoration:none; } .bw-fold > summary a:hover { text-decoration:underline; }
-  .bw-row summary .mut { font-size:13px; font-weight:400; }
+  .bw-row .nm { overflow-wrap:anywhere; } .bw-row .nm > span:first-child { margin-right:5px; } .bw-adds { margin-top:30px; } .bw-fold > summary .nm { font-weight:600; } .bw-fold > summary a { color:inherit; text-decoration:none; } .bw-fold > summary a:hover { text-decoration:underline; }
+  .bw-row summary .mut { font-size:13px; font-weight:400; white-space:nowrap; }
   .bw-who { margin-left:auto; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 6px; }
   .bw-body { margin:2px 0 12px 13px; padding:2px 8px 4px 16px; border-left:1px solid var(--line); }
   .bw-list { display:grid; grid-template-columns:fit-content(40%) auto auto 1fr; column-gap:22px; margin-bottom:10px; }
@@ -480,15 +480,15 @@
   .bw-line small { font-size:13px; color:var(--mut); } .bw-row[open]:not(.bw-fold) > summary .bw-who { display:none; } .bw-del { margin:12px 0 6px; }
   .bw-opt { display:flex; gap:10px; margin:12px 0 8px; cursor:pointer; } .bw-opt input { flex:none; width:16px; height:16px; margin:2px 0 0; accent-color:var(--acc); }
   .bw-opt small, .bw-id { display:block; color:var(--mut); font-size:13px; } .bw-id { font-family:var(--mono); overflow-wrap:anywhere; }
-  .bw-foot { display:flex; flex-wrap:wrap; align-items:center; gap:0 6px; margin:34px 0 0; padding-top:14px; border-top:1px solid var(--line); color:var(--mut); } .bw-foot .lnk { color:var(--acc); }
-  #bw-setup > summary { cursor:pointer; color:var(--acc); padding:6px 0; width:max-content; } #bw-setup.first > summary { display:none; }
+  .bw-foot { display:flex; flex-wrap:wrap; align-items:center; gap:0 14px; margin:34px 0 0; padding-top:14px; border-top:1px solid var(--line); color:var(--mut); } .bw-foot .lnk { color:var(--acc); padding-left:0; padding-right:0; }
+  #bw-setup > summary { cursor:pointer; color:var(--acc); padding:6px 0; width:max-content; list-style:none; } #bw-setup > summary::-webkit-details-marker { display:none; } #bw-setup.first > summary { display:none; }
   .bw-form label { display:block; margin:0 0 14px; font-weight:500; } .bw-form .txt { display:block; width:100%; margin-top:6px; font-weight:400; } .bw-form p { margin:0 0 16px; }
   #bw-setup form { max-width:560px; margin-top:8px; } #bw-setup .kerr { margin-left:8px; }
   #bw-dlg { width:min(460px, 94vw); } #bw-dlg .body { padding:22px 24px; } #bw-dlg .askt { overflow-wrap:anywhere; } #bw-dlg .askt + p { margin-bottom:18px; }
   #bw-dlg textarea { font:13px/1.5 var(--mono); resize:vertical; } #bw-dlg textarea.masked { -webkit-text-security:disc; } #bw-dlg .bw-opt { display:flex; align-items:center; font-weight:400; margin:-6px 0 14px; } #bw-dlg .bw-opt input { margin:0; } #bw-dlg label small { display:block; margin-top:6px; font-size:13px; font-weight:400; color:var(--mut); } #bw-dlg .row .kerr { flex:1 0 100%; margin:0 0 8px; }
   #bw-dlg .row { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin-top:22px; } #bw-dlg .row > :first-child { margin-right:auto; }
   @media (max-width: 760px) {  /* name first, agents on a second line under it; finger-sized actions */
-    .bw-tools { flex-wrap:wrap; } .bw-tools .txt { flex:1 0 100%; } .bw-tools .btn { flex:1; } .bw-tools .btn:disabled { display:none; }
+    #bw-head .fhead h1 { flex:1 0 100%; } #bw-head .fhead + .sub { margin-top:10px; } .bw-tools { flex-wrap:wrap; } .bw-tools .txt { flex:1 0 100%; } .bw-tools .btn { flex:1; }
     .bw-row > summary { flex-wrap:wrap; } .bw-row .nm { max-width:calc(100% - 24px); } .bw-who { flex-basis:100%; margin-left:21px; justify-content:flex-start; }
     .bw-item { padding-left:0; } .bw-item > input, .bw-opt input { width:22px; height:22px; } .bw-item > input { margin-top:9px; } .bw-body { margin-left:10px; padding-left:12px; padding-right:0; }
     .bw-list { grid-template-columns:minmax(0,1fr) auto; } .bw-line { padding:4px 0 9px; } .bw-line > span:not(.badge) { grid-column:1/-1; font-size:14px; } .bw-line .lnk { grid-area:1/2; }
@@ -788,6 +788,8 @@ paintTheme(themeOf(themeWanted()));
     <input type="checkbox" id="set-guide" aria-label="Approve changes to the agent guide"></div>
   <div class="setrow"><div><b>Remind agents of their tasks</b><div class="mut">Once a day, an agent's first call says how many of its tasks are overdue or due today. It gets only the numbers, never the task text.</div></div>
     <input type="checkbox" id="set-agentrem" aria-label="Remind agents of their tasks"></div>
+  <div class="setrow" id="set-bw" hidden><div><b>Bitwarden</b><div class="mut">Keeps the credentials your agents ask for. Connect it, or change the connection, on the Secrets page.</div></div>
+    <button type="button" class="btn" style="flex:none">Open Secrets</button></div>
   <h3 class="setgrp">Account</h3>
   <div class="setrow" style="display:block"><div style="display:flex;align-items:center;gap:12px"><div><b>Password</b>
       <div class="mut">For signing in to this web UI. Changing it signs out every other browser.</div></div>
@@ -1161,11 +1163,16 @@ function renderPins() {
 $('#pins').onclick = e => { const a = e.target.closest('a[data-path]'); if (a) { e.preventDefault(); toggleNote(a.dataset.side, a.dataset.path); } };
 $('#pins').oncontextmenu = e => { const a = e.target.closest('a[data-path]'); if (!a) return; const {side, path} = a.dataset;
   menu(e, `${side}/${path}`, [{label: 'Open', run: () => openNote(side, path)}, {label: 'Unpin', run: () => togglePin(side, path)}]); };
+// In the sidebar a name only opens the page and the arrow folds; a folder opened in the big view unfolds here, so you see where you are.
+function unfold(id) {  // 'mcp/projects/': that folder and the ones around it
+  for (const d of $$('#tree details[data-dir], #secret-tree details')) if (id.startsWith(d.dataset.dir)) { openDirs.add(d.dataset.dir); d.open = true; }
+  store.openDirs = JSON.stringify([...openDirs]);
+}
 $('#tree').onclick = e => {
   const sum = e.target.closest('summary');
   if (sum && e.detail && !e.target.closest('.chev') && sum.parentElement.dataset.dir) {  // a month fold just folds  // e.detail 0 = keyboard: keep the native fold
-    e.preventDefault(); const d = sum.parentElement; d.open = true;
-    const [side, ...rest] = d.dataset.dir.split('/'); return openFolder(side, rest.join('/'));
+    e.preventDefault();
+    const [side, ...rest] = sum.parentElement.dataset.dir.split('/'); return openFolder(side, rest.join('/'));
   }
   const a = e.target.closest('a[data-path]'); if (!a) return; e.preventDefault();
   toggleNote(a.dataset.side, a.dataset.path);
@@ -1960,8 +1967,10 @@ function openSettings() {
   const opt = (side, p) => `<option value="${side}:${esc(p)}" ${settings.start === side + ':' + p ? 'selected' : ''}>${esc(side)}/${esc(p)}</option>`;
   $('#set-start').innerHTML = `<option value="">Brain (home screen)</option>` + SIDES.map(side =>
     `<optgroup label="${side}">${paths[side].filter(p => !p.startsWith('files/')).map(p => opt(side, p)).join('')}</optgroup>`).join('');
+  $('#set-bw').hidden = !DIR.bitwarden;
   pwReset(false); $('#settings').showModal();
 };
+$('#set-bw button').onclick = () => { $('#settings').close(); openSecrets(); };
 function openKeys() { $('#key-fresh').hidden = true; $('#key-fresh').innerHTML = ''; loadKeys(); }
 $('#key-list').addEventListener('click', e => { const a = e.target.closest('[data-watch]'); if (!a) return;
   e.preventDefault(); live.key = a.dataset.watch; show('live'); });
@@ -2051,7 +2060,7 @@ let bwAsked = false;  // names come from Bitwarden, so ask only once somebody lo
 const bwNeed = () => { if (bwAsked) return; bwAsked = true; bwCatalog().catch(() => { bw = {enabled: false, error: true}; bwTree(); bw = null; bwAsked = false; }); };
 $('#secret-tree').onclick = e => {
   const sum = e.target.closest('summary'), a = e.target.closest('a[data-sid]');
-  if (sum && e.detail && !e.target.closest('.chev')) { e.preventDefault(); sum.parentElement.open = true; return openSecrets(sum.parentElement.dataset.fid); }  // keyboard folds, as in the vaults
+  if (sum && e.detail && !e.target.closest('.chev')) { e.preventDefault(); return openSecrets(sum.parentElement.dataset.fid); }  // keyboard folds, as in the vaults
   if (a) { e.preventDefault(); const s = bw.secrets.find(x => x.id === a.dataset.sid); openSecrets(bwParent(s)?.id || '', s.id); }
 };
 $('#secret-tree').oncontextmenu = e => {
@@ -2172,9 +2181,12 @@ async function bwRefresh(focus = '', known = '') {
 }
 function bwHead(f) {
   const n = f && bw.secrets.filter(s => s.folder === f.id).length;
-  $('#bw-head').innerHTML = f ? `<div class="sub fpath"><a href="#/secrets">secrets</a> / ${esc(f.name)}</div><div class="fhead"><h1>${esc(f.name)}</h1><button class="btn" data-rename>Rename</button><button class="btn danger" data-delete>Delete folder</button></div>
+  $('#bw-head').innerHTML = f ? `<div class="sub fpath"><a href="#/secrets">secrets</a> / ${esc(f.name)}</div><div class="fhead"><h1>${esc(f.name)}</h1><button class="btn p" data-new-secret>New secret…</button><button class="btn" data-rename>Rename</button><button class="btn danger" data-delete>Delete folder</button></div>
       <div class="sub">${n} secret${n === 1 ? '' : 's'}. Agents with access to the folder can use every secret in it, now and later.</div>`
-    : '<h1>Secrets</h1><div class="sub">Credentials kept in Bitwarden Secrets Manager. You decide which agents may use them.</div>';
+    : `<div class="phead"><div><h1>Secrets</h1><div class="sub">Kept in Bitwarden Secrets Manager. You decide which agents may use them.</div></div>
+      ${bw?.enabled ? '<div class="pacts"><button class="btn p" data-new-secret>New secret…</button><button class="btn" data-new>New folder…</button></div>' : ''}</div>`;
+  if (bw?.enabled) $('#bw-head [data-new-secret]').onclick = () => bwNewSecret(f?.id);
+  if (bw?.enabled && !f) $('#bw-head [data-new]').onclick = bwNewFolder;
   if (f) { $('#bw-head [data-rename]').onclick = () => bwRename(f); $('#bw-head [data-delete]').onclick = () => bwDelete(f); setCrumb(null, false, f.name); }
 }
 function bwRender(focus = '') {
@@ -2199,25 +2211,25 @@ function bwRender(focus = '') {
         : keys.length ? '' : '<p class="note-msg">Give each agent its own key under <a href="#/keys" style="color:var(--acc)">API keys</a> first.</p>'}
       ${r === creation ? '' : bwOpt(r)}${secret ? `<span class="bw-id">${esc(r.id)}</span><button class="btn danger bw-del" data-remove="${esc(r.id)}">Delete secret…</button>` : ''}`;
   };
-  const about = r => `${r === creation ? '' : r.visible === false && bwInherits(bwParent(r)) ? '<span class="mut">not requestable</span>' : r.visible ? '<span class="mut">requestable</span>' : ''}
-        <span class="bw-who">${keys.filter(k => bwAllowed(r, k)).map(k => badge(k.name)).join('') || '<span class="mut">No agents</span>'}</span>`;
+  const state = r => r === creation ? '' : r.visible === false && bwInherits(bwParent(r)) ? '<span class="mut">not requestable</span>' : r.visible ? '<span class="mut">requestable</span>' : '';
+  const who = r => `<span class="bw-who">${keys.filter(k => bwAllowed(r, k)).map(k => badge(k.name)).join('') || '<span class="mut">No agents</span>'}</span>`;
   const panel = r => `<details class="bw-row" data-row="${esc(r.id)}" ${bwOpen.has(r.id) ? 'open' : ''}>
-      <summary>${I.chev}<span class="nm">${r === creation ? 'Agents that may add secrets' : esc(r.name)}</span>${about(r)}</summary>
+      <summary>${I.chev}<span class="nm">${r === creation ? 'Agents that may add secrets' : `<span>${esc(r.name)}</span> ${state(r)}`}</span>${who(r)}</summary>
       <div class="bw-body">${body(r)}</div></details>`;
   const items = fid => secrets.filter(s => (bwParent(s)?.id || '') === fid).map(s => `<div class="bw-item" data-name="${esc(s.name)}">
     <input type="checkbox" aria-label="Select ${esc(s.name)}" value="${esc(s.id)}">${panel(s)}</div>`).join('');
   // the arrow folds a folder's secrets, its name opens the folder: the same as in the sidebar
   const group = f => `<details class="bw-group bw-row bw-fold" data-fold="${esc(f?.id || '')}" data-name="${esc(f?.name || '')}" ${bwFolded.has(f?.id || '') ? '' : 'open'}>
-      <summary>${I.chev}${f ? `${folderIcon(bwDirId(f.id))}<a class="nm" href="#/secrets/${esc(f.id.slice(7))}">${esc(f.name)}</a>` : '<span class="nm">No folder</span>'}<span class="mut">${secrets.filter(s => (bwParent(s)?.id || '') === (f?.id || '')).length}</span>${f ? about(f) : ''}</summary>
+      <summary>${I.chev}${f ? `${folderIcon(bwDirId(f.id))}<a class="nm" href="#/secrets/${esc(f.id.slice(7))}">${esc(f.name)}</a>` : '<span class="nm">No folder</span>'}<span class="mut">${secrets.filter(s => (bwParent(s)?.id || '') === (f?.id || '')).length}</span>${f ? state(f) + who(f) : ''}</summary>
       ${items(f?.id || '')}</details>`;
   const loose = items(''), shown = at ? secrets.filter(s => s.folder === at.id) : secrets;
   const requests = !at && pending.length ? `<p><a href="#/inbox" style="color:var(--acc)">${pending.length} request${pending.length === 1 ? '' : 's'} waiting in your Inbox</a></p>` : '';
   box.innerHTML = `${requests}${at || !secrets.length ? '' : bwOpt(creation)}${at ? `<div class="glabel" style="margin-top:0">Access to the folder</div>${body(at)}<div class="glabel">Secrets</div>` : ''}
-    <div class="bw-tools"><input class="txt" type="search" aria-label="Find a secret" placeholder="Find a secret…" id="bw-search" ${shown.length ? '' : 'hidden'}>
-      <button class="btn" data-new-secret>New secret…</button>${at ? '' : '<button class="btn" data-new>New folder…</button>'}<button class="btn" data-move disabled ${shown.length ? '' : 'hidden'}>Move selected</button><button class="btn danger" data-remove-sel hidden>Delete selected</button></div>
+    <div class="bw-tools" ${shown.length ? '' : 'hidden'}><input class="txt" type="search" aria-label="Find a secret" placeholder="Find a secret…" id="bw-search">
+      <button class="btn" data-move hidden>Move selected</button><button class="btn danger" data-remove-sel hidden>Delete selected</button></div>
     <div id="bw-items">${at ? `<div class="bw-group">${items(at.id)}</div>` : folders.map(group).join('') + (!loose ? '' : folders.length ? group() : `<div class="bw-group">${loose}</div>`)}</div>
-    <p class="note-msg" data-empty hidden>${shown.length ? 'No secret with that name.' : at ? 'This folder is empty. Create a secret here, or drag one onto the folder in the sidebar.' : 'No secrets yet. Create the first one here, or add it in Bitwarden and refresh.'}</p>
-    ${at ? '' : `<div class="glabel">New secrets</div>${panel(creation)}
+    <p class="note-msg" data-empty hidden>${shown.length ? 'No secret with that name.' : at ? 'This folder is empty. Choose New secret to add one, or drag one onto the folder in the sidebar.' : 'No secrets yet. Choose New secret to add the first one.'}</p>
+    ${at ? '' : `<div class="bw-group bw-adds">${panel(creation)}</div>
     <div class="bw-foot"><span>Your secrets are stored in <a href="https://vault.bitwarden.${region === 'us' ? 'com' : 'eu'}/#/sm" target="_blank" rel="noopener" style="color:var(--acc)">Bitwarden ${esc(region.toUpperCase())}</a>. To change a value, do it there.</span><button class="lnk" data-refresh>Refresh</button></div>`}`;
   const search = $('#bw-search'), move = box.querySelector('[data-move]'), remove = box.querySelector('[data-remove-sel]');
   const checked = () => $$('#bw-items .bw-item:not([hidden]) > input:checked').map(el => el.value);
@@ -2230,17 +2242,17 @@ function bwRender(focus = '') {
       if (g.dataset.fold !== undefined) g.open = !!q || !bwFolded.has(g.dataset.fold);  // a search looks inside folded folders too
     }
     box.querySelector('[data-empty]').hidden = q ? !!box.querySelector('.bw-group:not([hidden])') : !!shown.length;
-    const n = checked().length; move.disabled = !n; move.textContent = n ? `Move ${n} selected` : 'Move selected';
+    const n = checked().length; move.hidden = !n; move.textContent = `Move ${n} selected`;
     remove.hidden = !n; remove.textContent = `Delete ${n} selected`;
   };
   search.value = bwQuery; search.oninput = filter; $('#bw-items').onchange = filter; filter();
   for (const d of box.querySelectorAll('[data-row]')) d.ontoggle = () => d.open ? bwOpen.add(d.dataset.row) : bwOpen.delete(d.dataset.row);
+  for (const a of box.querySelectorAll('.bw-fold > summary a')) a.onclick = () => unfold(bwDirId(a.closest('[data-fold]').dataset.fold));
   for (const d of box.querySelectorAll('[data-fold]')) d.ontoggle = () => { if (bwQuery.trim()) return;
     d.open ? bwFolded.delete(d.dataset.fold) : bwFolded.add(d.dataset.fold); store.bwFolded = JSON.stringify([...bwFolded]); };
   const last = focus && ([...box.querySelectorAll('[data-row], [data-fold]')].find(d => (d.dataset.row ?? d.dataset.fold) === focus)?.querySelector('summary') || [...box.querySelectorAll('[data-visible]')].find(x => x.dataset.visible === focus));
   if (last) { const g = last.closest('.bw-item')?.closest('[data-fold]'); if (g) g.open = true; last.focus(); }  // the list was redrawn: keep the keyboard's place
-  box.querySelector('[data-new-secret]').onclick = () => bwNewSecret(bwAt);
-  if (!at) { box.querySelector('[data-refresh]').onclick = () => bwRefresh(); box.querySelector('[data-new]').onclick = bwNewFolder; }
+  if (!at) { box.querySelector('[data-refresh]').onclick = () => bwRefresh(); }
   move.onclick = () => bwMove(checked()); remove.onclick = () => bwRemove(checked());
   for (const el of box.querySelectorAll('[data-remove]')) el.onclick = () => bwRemove([el.dataset.remove]);
   for (const el of box.querySelectorAll('[data-visible]')) el.onchange = () => bwSave({sid: el.dataset.visible, mode: el.checked ? 'show' : 'hide'});
@@ -3677,7 +3689,7 @@ async function openFolder(side, dir) {  // dir: '' (vault root) or 'a/b/'
 }
 $('#v-folder').onclick = e => {
   const {side, dir} = folderAt, t = e.target.closest('[data-dir], [data-path], [data-act]'); if (!t) return; e.preventDefault();
-  if (t.dataset.dir != null) return openFolder(side, t.dataset.dir);
+  if (t.dataset.dir != null) { if (t.matches('.fcard')) unfold(`${side}/${t.dataset.dir}`); return openFolder(side, t.dataset.dir); }
   if (t.dataset.path) return openNote(side, t.dataset.path);
   if (t.dataset.act === 'ask') return newChat({side, folder: dir});
   t.dataset.act === 'new' ? newNoteIn(side, dir) : openTable(side, dir.replace(/\/$/, ''));

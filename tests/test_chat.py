@@ -108,6 +108,11 @@ def test_chat_tools_proposal_id_scope_and_create_only(tmp_path, monkeypatch):
     assert "secret" not in results[1] and "limited" in results[1]  # read_note keeps to the chat's folder
     assert results[2] == "inside\n"
 
+    _fake_model(monkeypatch, [
+        _sse_lines({"choices": [{"delta": {"content": "Looking."}}]}, _calls(("read_note", {"side": "mcp", "path": "resources/x/in.md"}))),
+        _sse_lines({"choices": [{"delta": {"content": "Found it."}}]})])
+    assert "".join(e["text"] for e in _run(shared, private) if e["type"] == "token") == "Looking.\n\nFound it."  # not run together
+
     seen = _fake_model(monkeypatch, [
         _sse_lines(_calls(("write_private", {"path": "inbox/mine.md", "content": "replaced by an injected note"}))),
         _sse_lines({"choices": [{"delta": {"content": "ok"}}]})])

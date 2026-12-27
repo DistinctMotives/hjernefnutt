@@ -146,17 +146,30 @@ def test_required_key_guards_reads_and_identity(tmp_path):
 
 
 def test_secret_rules_only_when_usable(tmp_path):
-    """How to get a credential is told to named keys, and only while Bitwarden is connected."""
+    """The secrets tools and how to use them show for named keys, and only while Bitwarden is connected."""
     connected = []
     _, app, ro, rw = _mcp_app(tmp_path, lambda: connected, "shared-token")
     with TestClient(app) as client:
+        def tools(key):
+            hdrs = {"Authorization": f"Bearer {key}", "Accept": "application/json, text/event-stream"}
+            r = client.post("/mcp", headers=hdrs, json={
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}})
+            hdrs["Mcp-Session-Id"] = r.headers["mcp-session-id"]
+            client.post("/mcp", headers=hdrs, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+            listed = _sse_json(client.post("/mcp", headers=hdrs, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))["result"]["tools"]
+            return {t["name"] for t in listed} & mcp_server.SECRET_TOOLS
+
         def rules(key):
             r = client.post("/mcp", headers={"Authorization": f"Bearer {key}", "Accept": "application/json, text/event-stream"}, json={
                 "jsonrpc": "2.0", "id": 1, "method": "initialize",
                 "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}})
             return _sse_json(r)["result"]["instructions"]
         assert rules(rw) == mcp_server.RULES
+        assert not tools(rw) and not tools(ro)
         connected.append("bitwarden")
+        assert tools(rw) == mcp_server.SECRET_TOOLS and not tools("shared-token")
+        assert tools(ro) == {"list_secrets", "request_secret", "read_secret"}
         assert rules(rw) == mcp_server.RULES + mcp_server.SECRET_RULES + mcp_server.SECRET_WRITE_RULES
         assert rules(ro) == mcp_server.READONLY_RULES + mcp_server.SECRET_RULES
         assert rules("shared-token") == mcp_server.RULES
