@@ -61,6 +61,8 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
   note in other words than the ones you typed.
 - "Ask your brain" on the start page, and the Chat page, answer from your notes on a local model. With a model that
   can see images (a vision model), the chat also looks at a note's pictures when you ask about them.
+- Chats you haven't touched for 14 days are archived as notes in `chats/` in the private vault; pinned ones stay.
+  **Archived chats** under the chats in the sidebar opens them, and **Reopen as chat** in a note's menu brings one back.
 - Graph view of how notes link, and Table view of a folder, with its notes' properties as columns. Each top folder has
   its own colour, named in the key under the counts; right-click a note to zoom in on it, and the background to zoom out. "Whole vault" leaves out journal
   notes and weekly digests, which link to whatever was touched that day; "This note" still shows them.
@@ -69,7 +71,7 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
 
 ### The sidebar
 
-- Both vaults as folder trees. Pin notes, give folders a colour, and right-click (or ⋯) to rename, move, archive or
+- Both vaults as folder trees. A name opens the folder's page, the arrow next to it unfolds it. Pin notes, give folders a colour, and right-click (or ⋯) to rename, move, archive or
   create a note in a folder. New folder… asks for the folder's name and then its first note, since a folder only
   exists while it holds a note.
 - Journal notes grouped by month, newest first (Settings can turn that off).
@@ -89,6 +91,9 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
   tasks".
 - **Proposals:** writes waiting for your approval, from review-mode keys, from the chat and from any agent changing
   `AGENT.md`. They're listed at the top of the Inbox.
+- **Secrets** (optional): agents ask for a credential kept in Bitwarden, and you approve it in the Inbox for as long as
+  you choose. Folders, access and new secrets are under **secrets** in the sidebar. Off until you
+  [turn it on](bitwarden.md).
 
 ### Keeping it tidy
 

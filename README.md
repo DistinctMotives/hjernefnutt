@@ -40,7 +40,7 @@ with someone else, each of you runs your own instance.
 - **Chat with your brain** on a local model, with clickable sources. Save what a chat worked out as a note.
 - **Keeps itself tidy:** inbox triage suggests folders, and Brain health finds broken links, orphans, duplicates and
   hidden characters that could carry instructions for an AI.
-- **Secrets, if you want them:** agents ask for a credential kept in Bitwarden, and you approve it for an hour or for good.
+- **Secrets, if you want them:** agents ask for a credential kept in Bitwarden, and you approve it for as long as you choose.
   Off by default; [how to turn it on](docs/bitwarden.md).
 - **Plain Markdown,** so Obsidian keeps working. Installs as an app on your phone.
 
@@ -95,7 +95,8 @@ hjernefnutt ──────┼─ web UI + /api (password) ── both vaults
   locally, so the page never loads code from elsewhere.
 - **Notes are untrusted input.** Agents and clipped pages write notes, so their HTML is sanitised, a shared note can't
   embed a private one, and the page loads no images from other sites (the clipper saves a page's images into the vault).
-- **Uploads, saved chats, API keys, login secrets and settings** live outside both vaults and outside git.
+- **Uploads, saved chats, API keys, login secrets and settings** live outside both vaults and outside git. A chat you
+  archive, or an unpinned one left alone for 14 days, becomes a note in `chats/` in the private vault and follows its git.
 
 ## What you need
 
@@ -148,6 +149,10 @@ once an hour (`PUSH_INTERVAL`; set e.g. `60` if you also edit the notes elsewher
 syncing through the same repo). Starting and stopping always push. You can do the same for the private vault
 with a separate, private repo, or leave it local-only. Never put the private vault in a public repo.
 
+If a note changed both here and on the remote, additions at the same spot are both kept. For any other conflict the vault
+takes the remote's version and keeps your local commits on a branch named `hjernefnutt/conflict-<time>`, for you to merge
+by hand. With `NOTIFY_URL` set you get a message.
+
 ### Without Docker
 
 Needs Python 3.14, [uv](https://docs.astral.sh/uv/), git, and the `meilisearch` binary on your `PATH` (or an existing
@@ -198,12 +203,14 @@ sync. What isn't in git lives in `FILES_DIR`:
 - `chats/`: saved chats
 - `shared/` and `private/`: uploaded documents
 - `api-keys.json` (hashed keys), `owner-password.json`, `session-secret.json`, `prefs.json`
+- `bitwarden-connection.json` (only with Bitwarden connected): the machine account token in plaintext, so protect your
+  backups. `bitwarden-<organization>-<project>.json` holds the folders and who may use what, never secret values.
 - `secret-patterns.txt` (optional): extra regexes, one per line (`#` comments), that MCP writes may not contain,
   on top of the built-in token and key patterns. Read at startup.
 - `shared/.vectors/` and `private/.vectors/`: a copy of each chunk's embedding, so a lost `meili/` is rebuilt without
   embedding everything again. Safe to delete.
 - `mcp-audit.jsonl` (and `.1`, the previous 5 MB): one line per MCP tool call (key, the client's own label, tool, paths
-  and queries, result size, time taken; never note text). Settings counts each key's reads and searches from it.
+  and queries, result size, time taken; never note text). The API keys page counts each key's reads and searches from it.
 - `meili/`: the search index and embedding model. No need to back this up: it's rebuilt from the vaults.
   When a new image brings another Meilisearch version, the index is first copied to `meili/data.ms.pre-<old version>`
   and the copy removed once the upgrade succeeded. If it failed, going back to the previous image restores the copy.

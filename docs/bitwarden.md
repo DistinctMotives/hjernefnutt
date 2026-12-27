@@ -10,7 +10,7 @@ It is off until you do these three things:
 2. [Set up Bitwarden](#2-set-up-bitwarden): a project and a machine account.
 3. [Connect](#3-connect): paste the project URL and token in the web UI.
 
-Each agent needs its own API key (**Settings → API keys**). The shared `MCP_TOKEN` has no access to secrets, and agents that share a key
+Each agent needs its own API key (cog menu → **API keys**). The shared `MCP_TOKEN` has no access to secrets, and agents that share a key
 share its access. Client labels have no effect on permissions.
 
 ## 1. Turn it on
@@ -45,7 +45,6 @@ docker compose exec hjernefnutt python3 -c "import bitwarden_sdk; print('ok')"
 - **From source:** `uv sync --extra bitwarden`. To bake it into an image for yourself:
   `docker build --build-arg BITWARDEN_EXTRA=1 -t hjernefnutt:bitwarden .`
 - **Updates:** when a release changes the `bitwarden-sdk` version in `pyproject.toml`, empty the folder and download that version.
-- Reconnect your MCP clients afterwards, so they see the new tools.
 
 ## 2. Set up Bitwarden
 
@@ -60,11 +59,12 @@ docker compose exec hjernefnutt python3 -c "import bitwarden_sdk; print('ok')"
 
 ## 3. Connect
 
-1. Sign in as owner over HTTPS. Select **secrets** in the sidebar.
+1. Sign in as owner over HTTPS. Select **secrets** in the sidebar, or **Open Secrets** in Settings.
 2. Paste the project URL and machine account token. Check the region selected from the URL, then select **Test and save**.
 3. The server checks project access in the selected region and saves the connection only on success.
    Use **Change connection** at the bottom of the Secrets page to replace the token. The test checks read access to the project.
    Test writes separately with a dummy secret.
+4. Reconnect your MCP clients. Agents with their own key see the secrets tools only while Bitwarden is connected.
 
 The token is stored in plaintext in `FILES_DIR/bitwarden-connection.json` with mode 0600.
 Protect that directory and its backups. The UI never returns the saved token.
@@ -79,7 +79,7 @@ API keys, grants and pending requests must be backed up together. The file in `F
 
 ## Organize access by folder
 
-Folders under **secrets** work like the ones in the vaults: select one to open it, use the arrow to fold it, and right-click (or ⋯) to
+Folders under **secrets** work like the ones in the vaults: select one to open its page, use the arrow to unfold it, and right-click (or ⋯) to
 rename, color or delete it.
 
 1. Right-click **secrets** and choose **New folder…**. Open the folder and choose **Give access…** to let a named key read, or read and write, everything in it.
@@ -89,7 +89,8 @@ rename, color or delete it.
 4. To make an exception, open a secret, choose **Change** next to the agent and then **Block**. **Use folder access** removes the exception. Exceptions follow secrets when moved.
 5. Dragging a secret onto **secrets**, or deleting its folder, removes inherited access. Hjernefnutt stores this grouping locally and leaves the Bitwarden project unchanged.
 
-Agents can put new secrets in folders and make new folders, if you allow it (step 5 below). Only you can move secrets, or rename and delete folders. Permission to create credentials is managed separately.
+Agents can put new secrets in folders and make new folders, if you allow it (step 5 below). Only you can move secrets, or rename and delete folders.
+To let an agent add secrets without asking first, open **Agents that may add secrets** at the bottom of the Secrets page and choose **Give access…**.
 
 **Requestable** lets every agent with its own key see a secret's name and ID and ask you for it. The value stays closed until you approve.
 Turn it on from the right-click menu of a secret, a folder or **secrets** itself, or with the checkbox on its page. On a folder or on

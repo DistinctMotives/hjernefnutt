@@ -42,10 +42,10 @@ with sync_playwright() as p:
     pg.on("pageerror", lambda e: errors.append(str(e)[:150]))
     login(pg)
 
-    # Dark theme, editor and preview side by side, a pinned note, and the interesting folders open
+    # Black theme (what a new install shows on a dark system), editor and preview side by side, a pinned note, and the interesting folders open
     dirs = pg.evaluate("[...document.querySelectorAll('details[data-dir]')].map(d => d.dataset.dir)")
     open_dirs = [d for d in dirs if d.startswith("mcp/") and d.endswith(("inbox/", "projects/", "resources/", "homelab/"))]
-    prefs = {"settings": {"theme": "dark", "mode": "both"}, "pins": ["mcp:resources/homelab/homelab-moc.md"],
+    prefs = {"settings": {"theme": "black", "mode": "both"}, "pins": ["mcp:resources/homelab/homelab-moc.md"],
              "openDirs": open_dirs + ["mcp", "private"]}
     pg.evaluate("b => fetch('/api/prefs', {method: 'PATCH', headers: {'X-Hjernefnutt': '1', "
                 "'Content-Type': 'application/json'}, body: JSON.stringify(b)})",

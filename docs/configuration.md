@@ -5,7 +5,7 @@ All settings are environment variables; [`.env.example`](../.env.example) lists 
 | Variable | What it does |
 |---|---|
 | `OWNER_USERNAME`, `OWNER_PASSWORD` | Web UI login (username defaults to `owner`; password 12+ characters). The password can be changed later in Settings. |
-| `CHAT_BASE_URL`, `CHAT_MODEL` | OpenAI-compatible server for the chat, meant for a local model. Leave empty to turn the chat off. |
+| `CHAT_BASE_URL`, `CHAT_MODEL` | OpenAI-compatible server for the chat, meant for a local model. Leave `CHAT_BASE_URL` empty to turn the chat off. Set `CHAT_MODEL` to a model id or alias your server has. |
 | `RERANK_MODEL`, `RERANK_URL`, `RERANK_API_KEY` | Optional reranker (`/rerank`, e.g. bge-reranker-v2-m3) for better chat sources and MCP search. `RERANK_URL` defaults to `CHAT_BASE_URL`; the key is sent as a Bearer token. It receives every chat question and MCP search query plus the text of the notes found, private ones included for the chat. Empty model = off. |
 | `TZ` | Time zone for dates the app writes, e.g. `Europe/Berlin`. Containers default to UTC. |
 | `SHARED_VAULT`, `PRIVATE_VAULT` | Paths to the two vaults (in the container: `/vault/shared`, `/vault/private`). |

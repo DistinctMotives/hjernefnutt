@@ -43,6 +43,8 @@ own domain:
 
 Caddy, Traefik, nginx and others work too: pass `X-Forwarded-Proto` so login cookies are marked secure,
 and don't use the `Authorization` header for the proxy's own authentication, because hjernefnutt needs it for API keys.
+If the proxy runs in another container or on another machine, set `FORWARDED_ALLOW_IPS` to its address. Otherwise all
+visitors share one login lockout, and the log shows the proxy's address.
 
 ## On your phone
 

@@ -35,7 +35,8 @@ clones `VAULT_REMOTE` into the mcp vault. Without `VAULT_REMOTE` the vaults star
 ## Settings
 
 - **Secret `hjernefnutt`:** `OWNER_PASSWORD` and `MEILI_MASTER_KEY` (the app and Meilisearch both read it). Add
-  `MCP_TOKEN`, `NOTIFY_TOKEN`, `GIT_WEBHOOK_SECRET` or `EMBED_API_KEY` here if you use them.
+  `MCP_TOKEN`, `NOTIFY_TOKEN`, `GIT_WEBHOOK_SECRET`, `EMBED_API_KEY`, `PRIVATE_EMBED_API_KEY` or `RERANK_API_KEY` here if
+  you use them.
 - **ConfigMap `hjernefnutt`:** everything else from [`.env.example`](../.env.example) and
   [configuration.md](configuration.md). `MEILI_URL` points at the Meilisearch Service.
 - **SSH:** the Secret `hjernefnutt-ssh` is mounted at `/ssh` with mode `0440`, owned by root and group 1000

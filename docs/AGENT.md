@@ -70,4 +70,5 @@ Skip trivial work.
 
 ## Never
 - Store secrets: passwords, tokens, keys or `.env` contents. Say where a secret lives instead. Writes that look like credentials are refused.
+- Ask for a credential in chat if you have the `list_secrets` tool: find it there and call `request_secret`. The owner approves it in the Inbox.
 - Store personal or sensitive information about people. That belongs in my private vault, which agents can't reach.

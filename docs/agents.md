@@ -37,6 +37,9 @@ The agent gets hjernefnutt's conventions when it connects and is told to read `A
 Archived notes, templates, the weekly digest and `generated: true` notes can't be changed, writes that look like
 secrets are refused, and two agents editing the same note at once get a conflict instead of overwriting each other.
 
+The Bitwarden tools show only while Bitwarden is connected, and only to agents with their own key. Reconnect your agents
+after connecting Bitwarden so they see them.
+
 ## What to add to the agent's instructions
 
 The connection tells the agent *how* to write, but not *when* to use the brain. Add this to the agent's own
