@@ -2,6 +2,11 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.96 (2026-12-27)
+
+- Add secrets in the web UI: **New secret…** on the Secrets page, on a folder's page or in the right-click menu. Give it a name, a value (several lines are fine) and a folder. Before you create it, you see which agents get access through the folder. The value goes to Bitwarden; hjernefnutt doesn't store, log or show it again.
+- Callout titles are readable in the light theme, and times in Live no longer touch the text on a phone (#83).
+
 ## 0.0.95 (2026-12-26)
 
 - New typefaces: notes are set in Source Serif 4 and code in JetBrains Mono, so they look the same on every device. Both are served by hjernefnutt itself (about 245 KB).
