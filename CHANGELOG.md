@@ -2,6 +2,15 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.97 (2026-12-27)
+
+- In the sidebar, clicking a name (**mcp**, **private**, **secrets** or a folder) opens its page without unfolding it. The arrow folds and unfolds, and a folder you open from the big view unfolds in the sidebar too.
+- Tidier Secrets page: **New secret…** and **New folder…** are in the page header, and **Move** and **Delete** show once you select something. Better alignment on a phone.
+- Settings has a **Bitwarden** row that takes you to the Secrets page, where you connect it.
+- Agents no longer see the secrets tools while Bitwarden isn't connected, or when they use the shared `MCP_TOKEN`, which has no access to secrets. After connecting Bitwarden, reconnect your agents so they see them.
+- In the chat, what the model says before and after looking something up no longer runs together.
+- The guides are up to date with the latest features, and the screenshots are new.
+
 ## 0.0.96 (2026-12-27)
 
 - Add secrets in the web UI: **New secret…** on the Secrets page, on a folder's page or in the right-click menu. Give it a name, a value (several lines are fine) and a folder. Before you create it, you see which agents get access through the folder. The value goes to Bitwarden; hjernefnutt doesn't store, log or show it again.
