@@ -95,6 +95,15 @@ Agents can put new secrets in folders and make new folders, if you allow it (ste
 Turn it on from the right-click menu of a secret, a folder or **secrets** itself, or with the checkbox on its page. On a folder or on
 everything it also covers secrets added later. The closest setting wins, so you can turn it on for everything and off for one folder or secret.
 
+## Add secrets
+
+Choose **New secret…** on the Secrets page, on a folder's page or from the right-click menu of a folder or **secrets**. Enter a name and
+a value (several lines are fine, for keys and certificates) and pick a folder if you want one. Before you create it, you see which agents get access
+through the folder. A secret outside any folder starts with no agents.
+
+The value goes to Bitwarden and isn't kept or logged by hjernefnutt. The web UI never shows it again: to look at a value or change it, open
+the secret in Bitwarden. You can also add secrets there; they show up when you refresh the Secrets page.
+
 ## Delete secrets
 
 Right-click a secret and choose **Delete secret…**, or select several on the Secrets page and choose **Delete selected**. Only you can delete; agents have no tool for it.

@@ -485,9 +485,10 @@
   .bw-form label { display:block; margin:0 0 14px; font-weight:500; } .bw-form .txt { display:block; width:100%; margin-top:6px; font-weight:400; } .bw-form p { margin:0 0 16px; }
   #bw-setup form { max-width:560px; margin-top:8px; } #bw-setup .kerr { margin-left:8px; }
   #bw-dlg { width:min(460px, 94vw); } #bw-dlg .body { padding:22px 24px; } #bw-dlg .askt { overflow-wrap:anywhere; } #bw-dlg .askt + p { margin-bottom:18px; }
+  #bw-dlg textarea { font:13px/1.5 var(--mono); resize:vertical; } #bw-dlg textarea.masked { -webkit-text-security:disc; } #bw-dlg .bw-opt { display:flex; align-items:center; font-weight:400; margin:-6px 0 14px; } #bw-dlg .bw-opt input { margin:0; } #bw-dlg label small { display:block; margin-top:6px; font-size:13px; font-weight:400; color:var(--mut); } #bw-dlg .row .kerr { flex:1 0 100%; margin:0 0 8px; }
   #bw-dlg .row { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin-top:22px; } #bw-dlg .row > :first-child { margin-right:auto; }
   @media (max-width: 760px) {  /* name first, agents on a second line under it; finger-sized actions */
-    .bw-tools { flex-wrap:wrap; } .bw-tools .txt { flex:1 0 100%; } .bw-tools .btn { flex:1; }
+    .bw-tools { flex-wrap:wrap; } .bw-tools .txt { flex:1 0 100%; } .bw-tools .btn { flex:1; } .bw-tools .btn:disabled { display:none; }
     .bw-row > summary { flex-wrap:wrap; } .bw-row .nm { max-width:calc(100% - 24px); } .bw-who { flex-basis:100%; margin-left:21px; justify-content:flex-start; }
     .bw-item { padding-left:0; } .bw-item > input, .bw-opt input { width:22px; height:22px; } .bw-item > input { margin-top:9px; } .bw-body { margin-left:10px; padding-left:12px; padding-right:0; }
     .bw-list { grid-template-columns:minmax(0,1fr) auto; } .bw-line { padding:4px 0 9px; } .bw-line > span:not(.badge) { grid-column:1/-1; font-size:14px; } .bw-line .lnk { grid-area:1/2; }
@@ -2056,12 +2057,12 @@ $('#secret-tree').onclick = e => {
 $('#secret-tree').oncontextmenu = e => {
   const a = e.target.closest('a[data-sid]'), d = e.target.closest('details'), s = a && bw.secrets.find(x => x.id === a.dataset.sid), f = d?.dataset.fid && bw.folders.find(x => x.id === d.dataset.fid);
   if (s) return menu(e, s.name, [{label: 'Open', run: () => openSecrets(bwParent(s)?.id || '', s.id)}, {label: 'Move to…', run: () => bwMove([s.id])}, bwOptItem(s), '-', {label: 'Delete secret…', danger: true, run: () => bwRemove([s.id])}]);
-  if (f) return menu(e, f.name, [{label: 'Open', run: () => openSecrets(f.id)}, bwOptItem(f),
+  if (f) return menu(e, f.name, [{label: 'Open', run: () => openSecrets(f.id)}, {label: 'New secret…', run: () => bwNewSecret(f.id)}, bwOptItem(f),
     {label: 'Folder color…', run: () => { const id = bwDirId(f.id), cur = fcolor(id);
       menu(e, `Color for ${f.name}`, [...FCOLORS.map(([n, c]) => ({label: n + (cur === c ? ' ✓' : ''), dot: c, run: () => setFcolor(id, c)})), '-',
         {label: 'No color' + (cur ? '' : ' ✓'), run: () => setFcolor(id, 'none')}, ...(fcolors[id] ? [{label: 'Default', run: () => setFcolor(id, null)}] : [])]); }}, '-',
     {label: 'Rename…', run: () => bwRename(f)}, '-', {label: 'Delete folder…', danger: true, run: () => bwDelete(f)}]);
-  if (d) menu(e, 'secrets', [{label: 'Open', run: () => openSecrets()}, ...(bw?.enabled ? [{label: 'New folder…', run: bwNewFolder}, bwOptItem(bw.creation)] : [])]);
+  if (d) menu(e, 'secrets', [{label: 'Open', run: () => openSecrets()}, ...(bw?.enabled ? [{label: 'New secret…', run: () => bwNewSecret()}, {label: 'New folder…', run: bwNewFolder}, bwOptItem(bw.creation)] : [])]);
 };
 $('#secret-tree').ondragstart = e => { const a = e.target.closest('a[data-sid]'); if (!a) return e.preventDefault();
   e.dataTransfer.setData('application/x-hjernefnutt-secret', a.dataset.sid); e.dataTransfer.effectAllowed = 'move'; };
@@ -2089,6 +2090,44 @@ async function bwManage(data) {
 async function bwNewFolder() {
   const name = await ask({title: 'New folder in secrets', body: 'Agents you give access to a folder can use every secret in it.', value: '', placeholder: 'folder name', ok: 'Create'});
   if (name?.trim()) bwManage({action: 'new', name});
+}
+// the value is typed or pasted here once and goes straight to Bitwarden; a textarea because keys and certificates have several lines
+function bwNewSecret(fid = '') {
+  const dlg = document.createElement('dialog');
+  dlg.id = 'bw-dlg'; dlg.setAttribute('aria-labelledby', 'bw-t');
+  dlg.innerHTML = `<form class="body bw-form"><div class="askt" id="bw-t">New secret</div>
+    <p class="mut">The value is stored in Bitwarden. Agents may see the name, so keep it harmless.</p>
+    <label>Name <input class="txt" name="name" required maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="off"><small data-taken role="status" hidden>You already have a secret with this name. This makes another one.</small></label>
+    <label>Value <textarea class="txt masked" name="value" rows="3" required maxlength="16384" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea></label>
+    <label class="bw-opt"><input type="checkbox" name="reveal">Show value</label>
+    <label ${bw.folders.length ? '' : 'hidden'}>Folder <select class="txt" name="folder"><option value="">No folder</option>${bw.folders.map(f => `<option value="${esc(f.id)}" ${f.id === fid ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
+    <p class="mut" data-gain aria-live="polite"></p>
+    <div class="row"><span class="kerr" role="alert" hidden></span><span></span><button type="button" class="btn" data-close>Cancel</button><button class="btn p">Create secret</button></div></form>`;
+  document.body.append(dlg);
+  const f = dlg.querySelector('form'), {name, value, reveal, folder} = f.elements, err = f.querySelector('.kerr'), save = f.querySelector('.btn.p');
+  const sync = () => {
+    const at = bw.folders.find(x => x.id === folder.value), gain = at ? bw.keys.filter(k => bwAllowed(at, k)).map(k => k.name).join(', ') : '';
+    f.querySelector('[data-gain]').textContent = (gain ? `Agents that get access through the folder: ${gain}.` : 'No agent gets access yet.')
+      + (bwInherits(at) ? ` ${at ? 'The folder is' : 'All secrets are'} requestable, so every agent with its own key will see the name.` : '');
+    f.querySelector('[data-taken]').hidden = !bw.secrets.some(s => s.name.toLowerCase() === name.value.trim().toLowerCase());
+  };
+  name.oninput = folder.onchange = sync; sync();
+  reveal.onchange = () => value.classList.toggle('masked', !reveal.checked);
+  dlg.onclose = () => dlg.remove();
+  dlg.oncancel = e => { if (save.disabled) e.preventDefault(); };
+  f.onsubmit = async e => {
+    e.preventDefault(); save.disabled = true; err.hidden = true;
+    try {  // one line copied with its line break: the break isn't part of the value
+      const {id} = await api('/api/bitwarden/secret', json('POST', {name: name.value, value: value.value.replace(/^([^\n]*)\n+$/, '$1'), folder: folder.value}));
+      dlg.close(); toast(`Created ${name.value.trim()}`);
+      await openSecrets(folder.value, id);
+    } catch (x) {
+      if (!dlg.open) return toast(x.message, 'bad');
+      err.textContent = x.message; err.hidden = false; save.disabled = false;
+      await bwRefresh(); if (bw.enabled) sync();  // a lost answer can still mean it was created: then the name shows as taken
+    }
+  };
+  dlg.showModal();
 }
 async function bwRename(f) {
   const name = await ask({title: `Rename folder ${f.name}`, value: f.name, ok: 'Rename'});
@@ -2174,12 +2213,12 @@ function bwRender(focus = '') {
   const loose = items(''), shown = at ? secrets.filter(s => s.folder === at.id) : secrets;
   const requests = !at && pending.length ? `<p><a href="#/inbox" style="color:var(--acc)">${pending.length} request${pending.length === 1 ? '' : 's'} waiting in your Inbox</a></p>` : '';
   box.innerHTML = `${requests}${at || !secrets.length ? '' : bwOpt(creation)}${at ? `<div class="glabel" style="margin-top:0">Access to the folder</div>${body(at)}<div class="glabel">Secrets</div>` : ''}
-    <div class="bw-tools" ${shown.length || !at ? '' : 'hidden'}><input class="txt" type="search" aria-label="Find a secret" placeholder="Find a secret…" id="bw-search">
-      ${at ? '' : '<button class="btn" data-new>New folder…</button>'}<button class="btn" data-move disabled>Move selected</button><button class="btn danger" data-remove-sel hidden>Delete selected</button></div>
+    <div class="bw-tools"><input class="txt" type="search" aria-label="Find a secret" placeholder="Find a secret…" id="bw-search" ${shown.length ? '' : 'hidden'}>
+      <button class="btn" data-new-secret>New secret…</button>${at ? '' : '<button class="btn" data-new>New folder…</button>'}<button class="btn" data-move disabled ${shown.length ? '' : 'hidden'}>Move selected</button><button class="btn danger" data-remove-sel hidden>Delete selected</button></div>
     <div id="bw-items">${at ? `<div class="bw-group">${items(at.id)}</div>` : folders.map(group).join('') + (!loose ? '' : folders.length ? group() : `<div class="bw-group">${loose}</div>`)}</div>
-    <p class="note-msg" data-empty hidden>${shown.length ? 'No secret with that name.' : at ? 'This folder is empty. Drag secrets here in the sidebar, or select them on the Secrets page and move them.' : 'No secrets in the Bitwarden project yet. Add one there, then refresh.'}</p>
+    <p class="note-msg" data-empty hidden>${shown.length ? 'No secret with that name.' : at ? 'This folder is empty. Create a secret here, or drag one onto the folder in the sidebar.' : 'No secrets yet. Create the first one here, or add it in Bitwarden and refresh.'}</p>
     ${at ? '' : `<div class="glabel">New secrets</div>${panel(creation)}
-    <div class="bw-foot"><span>Your secrets are stored in <a href="https://vault.bitwarden.${region === 'us' ? 'com' : 'eu'}/#/sm" target="_blank" rel="noopener" style="color:var(--acc)">Bitwarden ${esc(region.toUpperCase())}</a>. To add one or change its value, do it there, then refresh this page.</span><button class="lnk" data-refresh>Refresh</button></div>`}`;
+    <div class="bw-foot"><span>Your secrets are stored in <a href="https://vault.bitwarden.${region === 'us' ? 'com' : 'eu'}/#/sm" target="_blank" rel="noopener" style="color:var(--acc)">Bitwarden ${esc(region.toUpperCase())}</a>. To change a value, do it there.</span><button class="lnk" data-refresh>Refresh</button></div>`}`;
   const search = $('#bw-search'), move = box.querySelector('[data-move]'), remove = box.querySelector('[data-remove-sel]');
   const checked = () => $$('#bw-items .bw-item:not([hidden]) > input:checked').map(el => el.value);
   const filter = () => {
@@ -2200,6 +2239,7 @@ function bwRender(focus = '') {
     d.open ? bwFolded.delete(d.dataset.fold) : bwFolded.add(d.dataset.fold); store.bwFolded = JSON.stringify([...bwFolded]); };
   const last = focus && ([...box.querySelectorAll('[data-row], [data-fold]')].find(d => (d.dataset.row ?? d.dataset.fold) === focus)?.querySelector('summary') || [...box.querySelectorAll('[data-visible]')].find(x => x.dataset.visible === focus));
   if (last) { const g = last.closest('.bw-item')?.closest('[data-fold]'); if (g) g.open = true; last.focus(); }  // the list was redrawn: keep the keyboard's place
+  box.querySelector('[data-new-secret]').onclick = () => bwNewSecret(bwAt);
   if (!at) { box.querySelector('[data-refresh]').onclick = () => bwRefresh(); box.querySelector('[data-new]').onclick = bwNewFolder; }
   move.onclick = () => bwMove(checked()); remove.onclick = () => bwRemove(checked());
   for (const el of box.querySelectorAll('[data-remove]')) el.onclick = () => bwRemove([el.dataset.remove]);
@@ -3224,7 +3264,7 @@ const agentTabs = () => '<h1 class="atitle">Agent stats</h1>';
 let liveTimer = 0;
 const live = {recs: [], key: '', kind: '', paused: false, unseen: 0, lastShown: null, ready: false};
 const LKIND = t => ['search', 'grep_notes', 'list_notes', 'related_notes'].includes(t) ? 'search'
-  : ['write_note', 'edit_note', 'append_note', 'update_properties', 'move_note', 'roll_over_log', 'create_secret', 'update_secret', 'request_secret', 'request_create_secret', 'secret_access', 'secret_folder', 'secret_delete'].includes(t) ? 'write' : 'read';
+  : ['write_note', 'edit_note', 'append_note', 'update_properties', 'move_note', 'roll_over_log', 'create_secret', 'update_secret', 'request_secret', 'request_create_secret', 'secret_access', 'secret_folder', 'secret_create', 'secret_delete'].includes(t) ? 'write' : 'read';
 function liveStop() { clearTimeout(liveTimer); }
 function liveText(r) {
   const a = r.args || {}, n = x => x ? `<a href="#mcp/${enc(x)}">${esc(x)}</a>` : '?', q = `“${esc(a.query || '')}”`;
@@ -3247,6 +3287,7 @@ function liveText(r) {
       return {show: `made ${s} requestable`, hide: `made ${s} no longer requestable`, deny: `ended access to ${s} for ${k}`, block: `blocked ${k} from ${s}`, inherit: `cleared the exception on ${s} for ${k}`,
         dismiss: `dismissed the request from ${k} for ${s}`, once: `let ${k} add one secret`}[a.mode] || `gave ${k} ${a.sid === 'create' ? '' : a.mode === 'write' ? 'read/write ' : 'read '}access to ${s}`; },
     secret_folder: () => ({new: 'created the secret folder ', rename: 'renamed the secret folder ', delete: 'deleted a secret folder', move: a.fid ? 'moved secrets to ' : 'took secrets out of their folder'}[a.action] || 'changed a secret folder ') + (a.action === 'delete' || !a.fid ? '' : sec(a.fid)),
+    secret_create: () => 'created the secret ' + sec(a.sid) + (a.fid ? ' in ' + sec(a.fid) : ''),
     secret_delete: () => 'deleted secrets',
     wait_for_change: () => `listened for changes in ${n(a.path)}`, whoami: () => 'checked in', current_datetime: () => 'asked for the date and time'};
   const dl = !r.error && r.commit && a.path && r.tool !== 'move_note' ? ` <button class="lnk ldiff" data-path="${esc(a.path)}" data-commit="${esc(r.commit)}">(diff)</button>` : '';

@@ -807,4 +807,16 @@ def test_secret_folder_api(app, client, tmp_path, monkeypatch):
     assert client.post("/api/bitwarden/access", json={"sid":fid, "kid":key["id"], "mode":"read"}).is_success
     assert client.post(route, json={"action":"move", "revision":revision(), "ids":[provider.sid], "fid":fid}).is_success
     assert access.call(key["id"], "read", provider.sid)["value"] == provider.value
+    # the owner adds a secret: the value shows up in no answer and not in the log, also when something is wrong
+    route = "/api/bitwarden/secret"
+    made = client.post(route, json={"name": "New", "value": "hush-hush-1", "folder": fid})
+    assert made.is_success and access._state()[made.json()["id"]] == {"folder": fid}
+    for bad in ({"name": 5, "value": "hush-hush-1"}, {"value": "hush-hush-1"}, ["hush-hush-1"], {"name": "x", "value": "hush-hush-1", "folder": "folder:x"}):
+        r = client.post(route, json=bad)
+        assert r.status_code == 400 and "hush" not in r.text
+    log = app.AUDIT.read_text()
+    assert "secret_create" in log and "hush" not in log
+    from fastapi.testclient import TestClient
+    agent = TestClient(app.app, headers={"Authorization": "Bearer " + key["key"], "X-Hjernefnutt": "1"})
+    assert agent.post(route, json={"name": "x", "value": "y"}).status_code == 401
     app.keys.revoke(key["id"])

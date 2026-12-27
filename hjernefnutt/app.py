@@ -392,6 +392,24 @@ def secret_folder(body: SecretFolder):
     return {"id": fid}
 
 
+@app.post("/api/bitwarden/secret")
+async def secret_create(request: Request):
+    # Parse manually so validation errors never include the submitted value.
+    if not (access := secrets_access):
+        raise HTTPException(404)
+    try:
+        data = await request.json()
+        name, value, fid = data["name"], data["value"], data.get("folder", "")
+        if not all(isinstance(x, str) for x in (name, value, fid)):
+            raise TypeError
+    except (TypeError, ValueError, KeyError, AttributeError):
+        raise HTTPException(400, "Enter a name and a value") from None
+    sid = await asyncio.to_thread(access.create, name, value, fid)
+    mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
+                                  "tool": "secret_create", "args": {"sid": sid, "fid": fid}, "ms": 0})
+    return {"id": sid}
+
+
 class SecretDelete(BaseModel):
     ids: list[UUID] = Field(min_length=1)
 

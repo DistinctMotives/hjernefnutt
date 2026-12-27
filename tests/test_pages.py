@@ -438,4 +438,28 @@ def test_secrets_sidebar(server):
         page.locator("#ask-ok").click()
         sync_api.expect(page.locator(f'[data-sid="{sid}"]')).to_have_count(0)
         assert deleted == [sid]
+
+        def create(route):
+            made.append(route.request.post_data_json)
+            if len(made) == 1:
+                return route.fulfill(status=400, json={"error": "Bitwarden unavailable."})
+            rows.append({"id": "new", "name": made[-1]["name"], "folder": fid})
+            route.fulfill(json={"id": "new"})
+
+        made = []
+        page.route("**/api/bitwarden/secret", create)
+        folder.locator("summary").click(button="right")
+        page.get_by_role("menuitem", name="New secret…").click()
+        dialog = page.locator("#bw-dlg")
+        sync_api.expect(dialog).to_contain_text("through the folder: Agent.")  # the folder is picked: says who gains access
+        dialog.locator('[name="name"]').fill("Mail")
+        dialog.locator('[name="value"]').fill("dummy\n")
+        dialog.get_by_role("button", name="Create secret").click()
+        sync_api.expect(dialog.get_by_role("alert")).to_have_text("Bitwarden unavailable.")
+        sync_api.expect(dialog.locator('[name="value"]')).to_have_value("dummy\n")  # nothing to type again
+        dialog.get_by_role("button", name="Create secret").click()
+        sync_api.expect(dialog).to_have_count(0)
+        assert made[-1] == {"name": "Mail", "value": "dummy", "folder": fid}
+        sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Servers")
+        sync_api.expect(page.locator('[data-row="new"]')).to_have_attribute("open", "")
         page.context.close()

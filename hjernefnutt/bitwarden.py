@@ -156,6 +156,26 @@ class Access:
             _write_private(self.path, state)
             return fid
 
+    @staticmethod
+    def _check(value, name=None):
+        if not value or len(value) > 16384:
+            raise ValueError("Supply a nonempty value up to 16384 characters")
+        if name is not None and (not name.strip() or len(name) > 128):
+            raise ValueError("Supply a name up to 128 characters")
+
+    def create(self, name, value, fid=""):
+        """The owner adds a secret, in a folder or outside them. Only agents with access to that folder can use it."""
+        self._check(value, name)
+        with self.lock:
+            state = self._state()
+            if fid and (not fid.startswith("folder:") or fid not in state):
+                raise ValueError("That folder is gone. Refresh and try again.")
+            sid = remote(self.provider.perform, "create", "", value, name.strip())["id"]
+            if fid:
+                state.setdefault(sid, {})["folder"] = fid
+                _write_private(self.path, state)
+            return sid
+
     def delete(self, ids):
         """The owner deletes secrets. Their access rules go too, so one restored in Bitwarden comes back with no agents."""
         gone = remote(self.provider.delete, ids)
@@ -292,10 +312,8 @@ class Access:
                 return {"pending": True}
             if not grant or (action != "read" and (grant["mode"] != "write" or key["readonly"] or key["review"])):
                 raise PermissionError("Access denied")
-            if action != "read" and (not value or len(value) > 16384):
-                raise ValueError("Supply a nonempty value up to 16384 characters")
-            if action == "create" and (not name.strip() or len(name) > 128):
-                raise ValueError("Supply a name up to 128 characters")
+            if action != "read":
+                self._check(value, name if action == "create" else None)
             if action == "create" and grant.get("once"):
                 folder = folder or grant.get("folder", "")  # one secret, where the owner approved it
             if folder and not self._may_add_to(state, grant, key, folder):

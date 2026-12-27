@@ -232,6 +232,28 @@ def test_agent_adds_to_folders(setup):
             a.call(k, "request_create", "create", folder=bad)
 
 
+def test_owner_creates_secrets(setup):
+    a, k, _ = setup
+    fid = a.folder("new", name="Media", revision=a.revision(a._state()))
+    a.set_access(fid, k, "read", 0)
+    sent = []
+    a.provider.perform = lambda *args: sent.append(args) or {"id": f"new-{len(sent)}"}
+    assert a.create(" one ", "two\nlines\n", fid) == "new-1" and sent == [("create", "", "two\nlines\n", "one")]
+    a.provider.catalog = lambda: {"new-1": "one", "new-2": "two"}
+    assert [r["name"] for r in a.catalog(k)] == ["one"]  # the folder's agents can use it
+    a.create("two", "dummy")
+    assert [r["name"] for r in a.catalog(k)] == ["one"] and "new-2" not in a._state()  # outside folders: nobody
+    for bad in (("", "x"), ("x" * 129, "x"), ("x", ""), ("x", "y" * 16385), ("x", "y", "folder:gone"), ("x", "y", "create")):
+        with pytest.raises(ValueError):
+            a.create(*bad)
+    assert len(sent) == 2
+    a.provider.perform = lambda *_: 1 / 0
+    before = a._state()
+    with pytest.raises(bitwarden.Unavailable):
+        a.create("three", "dummy", fid)
+    assert a._state() == before
+
+
 def test_owner_deletes_secrets(setup):
     a, k, sid = setup
     kept = str(uuid4())
