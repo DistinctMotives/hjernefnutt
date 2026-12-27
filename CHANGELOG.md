@@ -2,6 +2,20 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.98 (2026-12-27)
+
+Fixes from a full security review, which found nothing critical or high. Updating is recommended, above all if you use `EXCLUDE_DIRS` or run on Kubernetes.
+
+- Agents can no longer read a note in an `EXCLUDE_DIRS` folder by giving its path. Search, lists and writes already left these folders out. PDFs in such a folder are no longer indexed either. The agent guide stays readable if it is in one.
+- **Kubernetes: change your own copy of `kubernetes.yaml`.** The example set `FORWARDED_ALLOW_IPS: "*"`, which behind some proxies let someone guessing the password get around the login lockout. Set it to your cluster's pod network; docs/kubernetes.md explains how.
+- The login lockout counts an IPv6 network (/64) as one visitor.
+- Archive, templates, channels, the agent guide and other protected notes are protected however an agent spells the path, such as `Archive/`. On a Mac or Windows disk that is the same folder.
+- A tool call with a made-up name can no longer stop the Live page from showing.
+- Links to other sites in chat answers show their full address, so a malicious note can't get the model to hide your text in one.
+- A PDF or Office file that takes more than two minutes to read is given up on, instead of blocking other files.
+- The first search after a restart is ranked properly. The language model is now loaded at startup; before, that search could run out of time and return mostly unranked results.
+- Automatic updates of the web libraries are tested with the new files before they are merged.
+
 ## 0.0.97 (2026-12-27)
 
 - In the sidebar, clicking a name (**mcp**, **private**, **secrets** or a folder) opens its page without unfolding it. The arrow folds and unfolds, and a folder you open from the big view unfolds in the sidebar too.
