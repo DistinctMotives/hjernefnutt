@@ -2,6 +2,16 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.101 (2026-12-29)
+
+See and end secret access in one place, replace an API key without losing its permissions or history, and an Inbox that keeps itself up to date.
+
+- **Checked out:** the Secrets page starts with what each agent can use right now and how long it has left, soonest to end first, with Revoke on every line. Permanent access is folded away below.
+- **Regenerate** on the API keys page replaces a key. The old one stops working at once; the name, permissions, secret access and history stay.
+- The Inbox shows new items while it is open: what an agent adds or asks for within a couple of seconds, everything else within 15. Ticked rows and open diffs stay as they are.
+- API keys no longer have a "stats" link, which showed every key's numbers. They are under Agent stats in the cog menu, with a table per key. "Watch live" still shows only that key.
+- Rows in the Inbox and Tasks no longer leave a gap for buttons that aren't showing, and an agent's name on a request is no longer cut off.
+
 ## 0.0.100 (2026-12-29)
 
 Complete what's due without opening the note.
