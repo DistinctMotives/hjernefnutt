@@ -60,7 +60,8 @@ def test_one_popup_per_new_request(tmp_path, monkeypatch):
     a.call(kid, "request", sid, mode="read")  # still waiting: the same request
     assert len(calls) == 1
     t, = push.popups(a.catalog(), keys.list())
-    assert t["title"] == "scout wants to read NAS_API_KEY" and t["answer"] == {"sid": sid, "kid": kid, "asked": "read"}
+    assert t["title"] == "scout wants to read NAS_API_KEY" and t["answer"] == {"sid": sid, "kid": kid, "asked": "read", "minutes": 60, "time": "1 hour"}
+    assert push.popups(a.catalog(), keys.list(), 480)[0]["answer"]["time"] == "8 hours"
     a.call(kid, "request_create", "create", folder="Media")
     a.call(kid, "request_create", "create", folder="Media")
     assert len(calls) == 2

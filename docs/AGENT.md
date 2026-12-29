@@ -40,6 +40,9 @@ add the block from hjernefnutt's `docs/agents.md` ("What to add to the agent's i
 - Link related notes with `[[note-name]]`. Links resolve by name, so moving a note doesn't break them.
 - Diagrams: use ```` ```mermaid ```` blocks; they render in hjernefnutt and on GitHub.
 - Keep it short and factual. In logs, use dated bullets (`**YYYY-MM-DD:** …`).
+- Under a heading like `## Open items`, `## Todo` or `## Next steps`, every bullet that isn't ticked counts as an open task in
+  the owner's Tasks list. Put only things still to do there, as `- [ ]` lines, and tick them when done. What happened
+  (releases, decisions, findings) goes under `## Log`.
 - To change part of a note use `edit_note` (exact old text → new text; several changes to the
   same note go in one call, as `edits`). To rewrite a whole note: `read_note`, change
   it, `write_note` with the `base_revision` you read; on a conflict, re-read and merge, never overwrite blindly. Use

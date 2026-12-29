@@ -100,10 +100,12 @@ everything it also covers secrets added later. The closest setting wins, so you 
 
 Turn on **Popups for secret requests** in Settings, on each device that should get them. When an agent asks for a secret, or to add one, a
 notification appears, also when hjernefnutt is closed. **Allow 1 hour** and **Dismiss** answer it right there, with your login on that device.
+**Popups allow a secret for** in Settings changes the hour, from 15 minutes to a day, for all your devices.
 Tap the notification itself to open the Inbox and choose another duration. When an agent wants to add a secret, or already
 has some access to this one, there are no buttons and you answer in the Inbox. With more than four requests waiting you get one popup for all.
 Anyone who can use notifications on your locked screen may be able to press the buttons; hide the content of notifications there if that matters to you.
-It needs HTTPS. On Android, install the app from the browser's menu first if you want the popups to come from hjernefnutt and not from Chrome.
+It needs HTTPS and your browser's permission to show notifications. If you get told they are blocked, allow them for the site with the icon next
+to the address, or in the browser's settings, and also in the phone's own settings for the browser or app. On Android, install the app from the browser's menu first if you want the popups to come from hjernefnutt and not from Chrome.
 
 The server sends an empty push through the browser's push service (Google's for Chrome and Android), so it must be able to reach the internet.
 That service doesn't learn who asks for what: your device fetches the text from your own server. If you are logged out, the popup only

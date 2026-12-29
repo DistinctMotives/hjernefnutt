@@ -160,6 +160,12 @@ def test_secure_cookie_from_first_forwarded_proto(app):
     assert "secure" in r.headers["set-cookie"].lower()
 
 
+def test_popup_minutes(app, client):
+    for v, want in ({"popupMinutes": "240"}, 240), ({"popupMinutes": "0"}, 60), ({"popupMinutes": "99999"}, 60), ({}, 60), ([], 60):  # 0 would be permanent
+        client.patch("/api/prefs", json={"settings": json.dumps(v)})
+        assert app.popup_minutes() == want
+
+
 def test_prefs_private_and_survive_corruption(app, client):
     assert client.patch("/api/prefs", json={"a": "1"}).status_code == 200
     assert stat.S_IMODE(app.PREFS.stat().st_mode) == 0o600

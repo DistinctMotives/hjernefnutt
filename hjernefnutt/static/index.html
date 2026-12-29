@@ -787,7 +787,7 @@ paintTheme(themeOf(themeWanted()));
     <input type="checkbox" id="set-taskcount" aria-label="Count on the Tasks button"></div>
   <div class="setrow"><div><b>Group the journal by month</b><div class="mut">Daily notes in the sidebar under one fold per month, newest first. The files stay where they are.</div></div>
     <input type="checkbox" id="set-jmonths" aria-label="Group the journal by month"></div>
-  <div class="setrow" id="set-push-row"><div><b>Popups for secret requests</b><div class="mut" id="set-push-note">A notification on this device when an agent asks for a secret, also when hjernefnutt is closed. Allow it for an hour or dismiss it right there, or tap it to open the Inbox.</div></div>
+  <div class="setrow" id="set-push-row"><div><b>Popups for secret requests</b><div class="mut" id="set-push-note">A notification on this device when an agent asks for a secret, also when hjernefnutt is closed. Allow or dismiss it right there, or tap it to open the Inbox.</div></div>
     <input type="checkbox" id="set-push" aria-label="Popups for secret requests"></div>
   <h3 class="setgrp">For the whole brain</h3>
   <div class="setrow"><div><b>Weekly digest</b><div class="mut">A note per week in the mcp vault with new and changed notes and tasks.</div></div>
@@ -800,6 +800,8 @@ paintTheme(themeOf(themeWanted()));
     <input type="checkbox" id="set-guide" aria-label="Approve changes to the agent guide"></div>
   <div class="setrow"><div><b>Remind agents of their tasks</b><div class="mut">Once a day, an agent's first call says how many of its tasks are overdue or due today. It gets only the numbers, never the task text.</div></div>
     <input type="checkbox" id="set-agentrem" aria-label="Remind agents of their tasks"></div>
+  <div class="setrow" id="set-allow-row"><div><b>Popups allow a secret for</b><div class="mut">What the Allow button in a popup gives, on all your devices. For another time, tap the popup and choose in the Inbox.</div></div>
+    <select class="txt" id="set-allow" aria-label="Popups allow a secret for"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="480">8 hours</option><option value="1440">1 day</option></select></div>
   <div class="setrow" id="set-bw" hidden><div><b>Bitwarden</b><div class="mut">Keeps the credentials your agents ask for. Connect it, or change the connection, on the Secrets page.</div></div>
     <button type="button" class="btn" style="flex:none">Open Secrets</button></div>
   <h3 class="setgrp">Account</h3>
@@ -1974,7 +1976,7 @@ function openSettings() {
   $('#set-homeask').checked = settings.homeAsk !== false;
   $('#set-taskcount').checked = !!settings.taskCount;
   $('#set-jmonths').checked = settings.journalMonths !== false;
-  $('#set-push-row').hidden = !DIR.bitwarden;
+  $('#set-push-row').hidden = $('#set-allow-row').hidden = !DIR.bitwarden;
   if (canPush) pushSub().then(s => { $('#set-push').checked = !!s; }).catch(() => {});
   $('#set-agentrem').checked = settings.agentReminders !== false;
   $('#set-guide').checked = settings.guideReview !== false; $('#set-guide-name').textContent = DIR.guide;
@@ -2487,18 +2489,24 @@ $('#set-remind').onchange = () => { settings.remind = $('#set-remind').value; st
 $('#set-writes').value = settings.notifyWrites || 'off';
 if (!DIR.notify) { $('#set-writes').disabled = true; $('#set-writes-note').textContent = 'Needs NOTIFY_URL (an ntfy topic or other webhook) in the container settings.'; }
 $('#set-writes').onchange = () => { settings.notifyWrites = $('#set-writes').value; store.settings = JSON.stringify(settings); };
+$('#set-allow').value = settings.popupMinutes || '60';
+$('#set-allow').onchange = () => { settings.popupMinutes = $('#set-allow').value; store.settings = JSON.stringify(settings); };
 $('#set-guide').onchange = () => { settings.guideReview = $('#set-guide').checked; store.settings = JSON.stringify(settings); };
 $('#set-agentrem').onchange = () => { settings.agentReminders = $('#set-agentrem').checked; store.settings = JSON.stringify(settings); };
 // popups on this device (push.py, sw.js): the browser's own push address for this device is what the server keeps
 const canPush = window.isSecureContext && 'PushManager' in window && 'serviceWorker' in navigator && 'Notification' in window;
 const pushSub = async () => (await navigator.serviceWorker.ready).pushManager.getSubscription();
 async function pushOn(test) {
-  if (await Notification.requestPermission() !== 'granted') throw new Error("notifications are blocked for this site. Allow them in the browser's or the app's settings.");
+  const may = await Notification.requestPermission();
+  if (may !== 'granted') throw new Error(may === 'denied' ? "your browser blocks notifications from this site. Allow them with the icon next to the address, or in the browser's or app's settings, and try again."
+    : 'the browser asked if hjernefnutt may show notifications, and needs a yes. Turn this on again and choose Allow.');
   const {key} = await api('/api/push'), {pushManager} = await navigator.serviceWorker.ready;
   let sub = await pushManager.getSubscription();
-  const its = sub && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  if (sub && its !== key) { await sub.unsubscribe(); sub = null; }  // the server has a new key: the old address no longer works
-  sub ||= await pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key});
+  // Firefox on Android doesn't say which server key an address belongs to (null), so this device remembers it. Unknown: keep the address
+  const raw = sub?.options.applicationServerKey;
+  const its = raw ? btoa(String.fromCharCode(...new Uint8Array(raw))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : localStorage.pushKey;
+  if (sub && its && its !== key) { await sub.unsubscribe(); sub = null; }  // the server has a new key: the old address no longer works
+  if (!sub) { sub = await pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key}); localStorage.pushKey = key; }
   try { await api('/api/push', json('POST', {endpoint: sub.endpoint, test})); }
   catch (e) { if (test) await sub.unsubscribe(); throw e; }
 }

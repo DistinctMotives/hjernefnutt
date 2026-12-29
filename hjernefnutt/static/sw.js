@@ -29,15 +29,16 @@ self.addEventListener('push', e => e.waitUntil((async () => {
   catch { return popup('An agent is asking for a secret', 'Open the Inbox to see what it needs.', 'secrets', {renotify: true}); }
   const shown = await self.registration.getNotifications();
   for (const n of shown) if (!items.some(m => m.tag === n.tag)) n.close();  // answered elsewhere
-  for (const m of items) if (!shown.some(n => n.tag === m.tag && n.title === m.title)) await popup(m.title, m.body, m.tag, {renotify: true, data: m,
-    actions: m.answer ? [{action: 'allow', title: 'Allow 1 hour'}, {action: 'dismiss', title: 'Dismiss'}] : []});
+  // one that's on screen already is replaced without a sound, not skipped: a browser may still list popups that were swiped away
+  for (const m of items) await popup(m.title, m.body, m.tag, {renotify: !shown.some(n => n.tag === m.tag && n.title === m.title), data: m,
+    actions: m.answer ? [{action: 'allow', title: `Allow ${m.answer.time}`}, {action: 'dismiss', title: 'Dismiss'}] : []});
 })()));
-async function answer({title, tag, answer: {sid, kid, asked}}, allow) {  // with the owner's login on this device; the server refuses it if the request has changed
+async function answer({title, tag, answer: {sid, kid, asked, minutes, time}}, allow) {  // with the owner's login on this device; the server refuses it if the request has changed
   try {
     const r = await fetch('/api/bitwarden/access', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Hjernefnutt': '1'}, signal: AbortSignal.timeout(15000),
-      body: JSON.stringify({sid, kid, asked, mode: allow ? asked : 'dismiss', minutes: 60})});
+      body: JSON.stringify({sid, kid, asked, mode: allow ? asked : 'dismiss', minutes})});
     if (!r.ok || r.redirected) throw 0;
-    if (allow) await popup('Allowed for 1 hour', title, tag, {silent: true});
+    if (allow) await popup(`Allowed for ${time}`, title, tag, {silent: true});
   } catch { await popup('That didn’t work', `${title}. Tap to answer in the Inbox.`, tag); }
 }
 self.addEventListener('notificationclick', e => { const n = e.notification; n.close();

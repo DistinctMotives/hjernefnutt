@@ -32,6 +32,7 @@ from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, JOUR
 from .vault import _frontmatter as vault_frontmatter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs every address in full: devices' push addresses, the ntfy topic
 log = logging.getLogger("hjernefnutt")
 
 env = os.environ
@@ -382,7 +383,7 @@ def push_off(body: Device):
 def push_popups():
     """For the service worker, when a push woke it. Without Bitwarden's names it answers 503 and a general popup is shown."""
     try:
-        return push.popups(secrets_access.catalog() if secrets_access else [], keys.list())
+        return push.popups(secrets_access.catalog() if secrets_access else [], keys.list(), popup_minutes())
     except bitwarden.Unavailable:
         raise HTTPException(503, "Bitwarden unavailable") from None
 
@@ -848,6 +849,15 @@ def notify_writes() -> int | None:
     except (ValueError, TypeError, AttributeError):
         return None
     return min(int(m), 1440) if m.isdecimal() and int(m) else None
+
+
+def popup_minutes() -> int:
+    """Settings > "Popups allow a secret for": how long the Allow button in a popup gives access; an hour unless changed."""
+    try:
+        m = str(json.loads(_prefs().get("settings") or "{}").get("popupMinutes"))
+    except (ValueError, TypeError, AttributeError):
+        return 60
+    return int(m) if m in map(str, push.ALLOW) else 60
 
 
 @app.get("/")

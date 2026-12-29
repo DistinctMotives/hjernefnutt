@@ -22,6 +22,7 @@ log = logging.getLogger("hjernefnutt.push")
 CONTACT = "https://github.com/DistinctMotives/hjernefnutt"  # push services want one; the software, not the owner
 MAX_DEVICES = 20
 MAX_POPUPS = 4  # more requests than this waiting: one popup for all of them
+ALLOW = {15: "15 minutes", 60: "1 hour", 120: "2 hours", 240: "4 hours", 480: "8 hours", 1440: "1 day"}  # for the Allow button, in minutes
 
 
 class Push:
@@ -76,10 +77,9 @@ class Push:
         except (httpx.HTTPError, ValueError, OSError) as e:
             log.warning("push failed: %s", type(e).__name__)  # not the address: whoever has it can send there
             return False
+        log.log(logging.INFO if r.is_success else logging.WARNING, "push to %s: %s", u.hostname, r.status_code)
         if r.status_code in (404, 410):
             self.remove(endpoint)
-        elif not r.is_success:
-            log.warning("push refused: %s", r.status_code)
         return r.is_success
 
     def send(self):
@@ -90,9 +90,9 @@ class Push:
             threading.Thread(target=lambda: [self.wake(d) for d in devices], daemon=True).start()
 
 
-def popups(rows: list[dict], keys: list[dict]) -> list[dict]:
+def popups(rows: list[dict], keys: list[dict], minutes: int = 60) -> list[dict]:
     """What the device should show, from Access.catalog(): {tag, title, body, answer} per waiting request. answer: what its
-    Allow and Dismiss buttons are about; None when the owner has to look at it in the Inbox."""
+    Allow and Dismiss buttons are about, with the time Allow gives; None when the owner has to look at it in the Inbox."""
     names, out = {k["id"]: k["name"] for k in keys}, []
     for r in rows:
         for kid, q in (r.get("requests") or {}).items():
@@ -101,9 +101,9 @@ def popups(rows: list[dict], keys: list[dict]) -> list[dict]:
             what = (f"add a secret in {q['folder']}" if isinstance(q, dict) else "add a secret") if r["id"] == "create" \
                 else f"{'read and write' if q == 'write' else 'read'} {r['name']}"
             # with access already, Allow would replace what the owner set before
-            answer = {"sid": r["id"], "kid": kid, "asked": q} if q in ("read", "write") and not (r.get("grants") or {}).get(kid) else None
+            answer = {"sid": r["id"], "kid": kid, "asked": q, "minutes": minutes, "time": ALLOW[minutes]} if q in ("read", "write") and not (r.get("grants") or {}).get(kid) else None
             out.append({"tag": f"{r['id']} {kid}", "title": f"{names[kid]} wants to {what}",
-                        "body": "Tap to choose for how long." if answer else "Tap to answer in the Inbox.", "answer": answer})
+                        "body": "Tap to choose another time." if answer else "Tap to answer in the Inbox.", "answer": answer})
     if len(out) > MAX_POPUPS:
         return [{"tag": "secrets", "title": f"{len(out)} secret requests", "body": "\n".join(x["title"] for x in out), "answer": None}]
     # none: answered on another device meanwhile, or the test when popups are turned on
