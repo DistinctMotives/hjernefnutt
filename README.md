@@ -41,7 +41,7 @@ with someone else, each of you runs your own instance.
 - **Keeps itself tidy:** inbox triage suggests folders, and Brain health finds broken links, orphans, duplicates and
   hidden characters that could carry instructions for an AI.
 - **Secrets, if you want them:** agents ask for a credential kept in Bitwarden, and you approve it for as long as you choose.
-  Off by default; [how to turn it on](docs/bitwarden.md).
+  You can answer from a popup on your phone. Off by default; [how to turn it on](docs/bitwarden.md).
 - **Plain Markdown,** so Obsidian keeps working. Installs as an app on your phone.
 
 ## Screenshots
@@ -205,6 +205,7 @@ sync. What isn't in git lives in `FILES_DIR`:
 - `api-keys.json` (hashed keys), `owner-password.json`, `session-secret.json`, `prefs.json`
 - `bitwarden-connection.json` (only with Bitwarden connected): the machine account token in plaintext, so protect your
   backups. `bitwarden-<organization>-<project>.json` holds the folders and who may use what, never secret values.
+- `push.json` (only with popups turned on): this server's key for push notifications and the address of each device.
 - `secret-patterns.txt` (optional): extra regexes, one per line (`#` comments), that MCP writes may not contain,
   on top of the built-in token and key patterns. Read at startup.
 - `shared/.vectors/` and `private/.vectors/`: a copy of each chunk's embedding, so a lost `meili/` is rebuilt without

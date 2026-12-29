@@ -96,6 +96,19 @@ To let an agent add secrets without asking first, open **Agents that may add sec
 Turn it on from the right-click menu of a secret, a folder or **secrets** itself, or with the checkbox on its page. On a folder or on
 everything it also covers secrets added later. The closest setting wins, so you can turn it on for everything and off for one folder or secret.
 
+## Popups on your phone or computer
+
+Turn on **Popups for secret requests** in Settings, on each device that should get them. When an agent asks for a secret, or to add one, a
+notification appears, also when hjernefnutt is closed. **Allow 1 hour** and **Dismiss** answer it right there, with your login on that device.
+Tap the notification itself to open the Inbox and choose another duration. When an agent wants to add a secret, or already
+has some access to this one, there are no buttons and you answer in the Inbox. With more than four requests waiting you get one popup for all.
+Anyone who can use notifications on your locked screen may be able to press the buttons; hide the content of notifications there if that matters to you.
+It needs HTTPS. On Android, install the app from the browser's menu first if you want the popups to come from hjernefnutt and not from Chrome.
+
+The server sends an empty push through the browser's push service (Google's for Chrome and Android), so it must be able to reach the internet.
+That service doesn't learn who asks for what: your device fetches the text from your own server. If you are logged out, the popup only
+says that an agent is asking for a secret.
+
 ## Add secrets
 
 Choose **New secret…** on the Secrets page, on a folder's page or from the right-click menu of a folder or **secrets**. Enter a name and

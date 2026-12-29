@@ -787,6 +787,8 @@ paintTheme(themeOf(themeWanted()));
     <input type="checkbox" id="set-taskcount" aria-label="Count on the Tasks button"></div>
   <div class="setrow"><div><b>Group the journal by month</b><div class="mut">Daily notes in the sidebar under one fold per month, newest first. The files stay where they are.</div></div>
     <input type="checkbox" id="set-jmonths" aria-label="Group the journal by month"></div>
+  <div class="setrow" id="set-push-row"><div><b>Popups for secret requests</b><div class="mut" id="set-push-note">A notification on this device when an agent asks for a secret, also when hjernefnutt is closed. Allow it for an hour or dismiss it right there, or tap it to open the Inbox.</div></div>
+    <input type="checkbox" id="set-push" aria-label="Popups for secret requests"></div>
   <h3 class="setgrp">For the whole brain</h3>
   <div class="setrow"><div><b>Weekly digest</b><div class="mut">A note per week in the mcp vault with new and changed notes and tasks.</div></div>
     <select class="txt" id="set-digest" aria-label="Weekly digest"><option value="auto">Automatic</option><option value="manual">Only when I ask</option><option value="off">Off</option></select></div>
@@ -1972,6 +1974,8 @@ function openSettings() {
   $('#set-homeask').checked = settings.homeAsk !== false;
   $('#set-taskcount').checked = !!settings.taskCount;
   $('#set-jmonths').checked = settings.journalMonths !== false;
+  $('#set-push-row').hidden = !DIR.bitwarden;
+  if (canPush) pushSub().then(s => { $('#set-push').checked = !!s; }).catch(() => {});
   $('#set-agentrem').checked = settings.agentReminders !== false;
   $('#set-guide').checked = settings.guideReview !== false; $('#set-guide-name').textContent = DIR.guide;
   const opt = (side, p) => `<option value="${side}:${esc(p)}" ${settings.start === side + ':' + p ? 'selected' : ''}>${esc(side)}/${esc(p)}</option>`;
@@ -2485,6 +2489,28 @@ if (!DIR.notify) { $('#set-writes').disabled = true; $('#set-writes-note').textC
 $('#set-writes').onchange = () => { settings.notifyWrites = $('#set-writes').value; store.settings = JSON.stringify(settings); };
 $('#set-guide').onchange = () => { settings.guideReview = $('#set-guide').checked; store.settings = JSON.stringify(settings); };
 $('#set-agentrem').onchange = () => { settings.agentReminders = $('#set-agentrem').checked; store.settings = JSON.stringify(settings); };
+// popups on this device (push.py, sw.js): the browser's own push address for this device is what the server keeps
+const canPush = window.isSecureContext && 'PushManager' in window && 'serviceWorker' in navigator && 'Notification' in window;
+const pushSub = async () => (await navigator.serviceWorker.ready).pushManager.getSubscription();
+async function pushOn(test) {
+  if (await Notification.requestPermission() !== 'granted') throw new Error("notifications are blocked for this site. Allow them in the browser's or the app's settings.");
+  const {key} = await api('/api/push'), {pushManager} = await navigator.serviceWorker.ready;
+  let sub = await pushManager.getSubscription();
+  const its = sub && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  if (sub && its !== key) { await sub.unsubscribe(); sub = null; }  // the server has a new key: the old address no longer works
+  sub ||= await pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key});
+  try { await api('/api/push', json('POST', {endpoint: sub.endpoint, test})); }
+  catch (e) { if (test) await sub.unsubscribe(); throw e; }
+}
+if (!canPush) { $('#set-push').disabled = true; $('#set-push-note').textContent = 'Needs HTTPS and a browser with push notifications. On an iPhone, add hjernefnutt to the home screen first.'; }
+else if (DIR.bitwarden && Notification.permission === 'granted') pushSub().then(s => s && pushOn(false)).catch(() => {});  // the server may have lost this device
+$('#set-push').onchange = async e => { const box = e.target, on = box.checked; box.disabled = true;
+  try {
+    if (on) { await pushOn(true); toast('Popups are on. A test is on its way.'); }
+    else { const s = await pushSub(); if (s) { await api('/api/push/off', json('POST', {endpoint: s.endpoint})); await s.unsubscribe(); } }
+  } catch (err) { box.checked = !on; toast(`Could not turn popups ${on ? 'on' : 'off'}: ${err.message}`, 'bad'); }
+  box.disabled = false; };
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data === 'inbox') { $$('dialog[open]').forEach(d => d.close('')); show('inbox'); } });  // a popup was tapped
 $('#set-jmonths').onchange = () => { settings.journalMonths = $('#set-jmonths').checked; store.settings = JSON.stringify(settings); loadTree(paths); };
 $('#set-taskcount').onchange = () => { settings.taskCount = $('#set-taskcount').checked; store.settings = JSON.stringify(settings); refreshCounts().catch(() => {}); };
 $('#set-homeask').onchange = () => { settings.homeAsk = $('#set-homeask').checked; store.settings = JSON.stringify(settings); $('#homeask').hidden = !settings.homeAsk; };

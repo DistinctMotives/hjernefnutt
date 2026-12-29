@@ -87,6 +87,8 @@ def remote(fn, *args):
 
 
 class Access:
+    on_request = staticmethod(lambda: None)  # called when a key asks for something it wasn't already waiting for
+
     def __init__(self, provider, path, keys):
         self.provider, self.path, self.keys = provider, path, keys
         self.lock = threading.Lock()
@@ -241,9 +243,10 @@ class Access:
         with self.lock:
             return [{"folder": r["name"], **g} for fid, r in self._state().items() if fid.startswith("folder:") and (g := self._grant(r, key))]
 
-    def set_access(self, sid, kid, mode, minutes, folder="", folder_mode="write"):
+    def set_access(self, sid, kid, mode, minutes, folder="", folder_mode="write", asked=""):
         """folder: with a creation grant, the folder the owner approved adding to (by name: it may not exist yet).
-        folder_mode: the key's access to that folder if creating a secret makes it (read, write or none)."""
+        folder_mode: the key's access to that folder if creating a secret makes it (read, write or none).
+        asked: an answer from a popup, which may be old: refused unless this is still what the key is waiting for."""
         extra = {"folder": self._folder_name(folder), "folder_mode": folder_mode} if folder and sid == "create" else {}
         is_folder = sid.startswith("folder:")
         if not is_folder and mode not in ("hide", "deny", "dismiss", "block", "inherit") and sid not in ("create", "all") and sid not in remote(self.provider.catalog):
@@ -257,6 +260,8 @@ class Access:
             if sid == "create" and mode in ("block", "inherit"):
                 raise ValueError("Invalid permission")
             row = state.setdefault(sid, {})
+            if asked and (row.get("requests", {}).get(kid) != asked or row.get("grants", {}).get(kid)):
+                raise ValueError("That request was already answered or has changed")
             if mode in ("show", "hide"):
                 if sid == "create":
                     raise ValueError("Invalid permission")
@@ -287,6 +292,13 @@ class Access:
                 row.setdefault("requests", {}).pop(kid, None)
             _write_private(self.path, state)
 
+    def _ask(self, state, row, kid, what):
+        waiting = row.setdefault("requests", {})
+        if waiting.get(kid) != what:  # agents repeat a request to see if it was answered
+            waiting[kid] = what
+            _write_private(self.path, state)
+            self.on_request()
+
     def call(self, kid, action, sid, *, mode="", value="", name="", folder=""):
         folder = self._folder_name(folder) if folder.strip() else ""
         with self.lock:
@@ -299,16 +311,14 @@ class Access:
                     raise PermissionError("Creation requires a direct writer")
                 if grant and (not folder or self._may_add_to(state, grant, key, folder)):
                     return {"granted": True, **grant}
-                row.setdefault("requests", {})[kid] = {"folder": folder} if folder else "create"
-                _write_private(self.path, state)
+                self._ask(state, row, kid, {"folder": folder} if folder else "create")
                 return {"pending": True}
             if action == "request":
                 if not row and self._visible(state, row) and sid not in remote(self.provider.catalog):
                     raise PermissionError("Access denied")  # everything is requestable, but this isn't a secret
                 if not (self._visible(state, row) or grant) or mode == "write" and (key["readonly"] or key["review"]):
                     raise PermissionError("Access denied")
-                row.setdefault("requests", {})[kid] = mode
-                _write_private(self.path, state)
+                self._ask(state, row, kid, mode)
                 return {"pending": True}
             if not grant or (action != "read" and (grant["mode"] != "write" or key["readonly"] or key["review"])):
                 raise PermissionError("Access denied")

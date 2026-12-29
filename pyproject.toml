@@ -12,6 +12,7 @@ dependencies = [
     "openpyxl>=3.1.5",
     "pillow>=13.0.0",
     "pdfminer-six>=20260107",
+    "pyjwt[crypto]>=2.15.1",
     "python-pptx>=1.0.2",
     "mcp>=2.3.0",
     "meilisearch>=0.43.2",

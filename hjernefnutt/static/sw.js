@@ -21,3 +21,27 @@ self.addEventListener('fetch', e => {
     return r;
   }, () => copy()));
 });
+// A push is empty and only means "an agent is asking for a secret": what to show comes from the server, with the owner's login
+const popup = (title, body, tag, more) => self.registration.showNotification(title, {body, tag, icon: '/pwa/icon-192.png', badge: '/pwa/badge-96.png', ...more});
+self.addEventListener('push', e => e.waitUntil((async () => {
+  let items;
+  try { const r = await fetch('/api/push/popups', {signal: AbortSignal.timeout(8000)}); if (!r.ok || r.redirected) throw 0; items = await r.json(); }
+  catch { return popup('An agent is asking for a secret', 'Open the Inbox to see what it needs.', 'secrets', {renotify: true}); }
+  const shown = await self.registration.getNotifications();
+  for (const n of shown) if (!items.some(m => m.tag === n.tag)) n.close();  // answered elsewhere
+  for (const m of items) if (!shown.some(n => n.tag === m.tag && n.title === m.title)) await popup(m.title, m.body, m.tag, {renotify: true, data: m,
+    actions: m.answer ? [{action: 'allow', title: 'Allow 1 hour'}, {action: 'dismiss', title: 'Dismiss'}] : []});
+})()));
+async function answer({title, tag, answer: {sid, kid, asked}}, allow) {  // with the owner's login on this device; the server refuses it if the request has changed
+  try {
+    const r = await fetch('/api/bitwarden/access', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Hjernefnutt': '1'}, signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({sid, kid, asked, mode: allow ? asked : 'dismiss', minutes: 60})});
+    if (!r.ok || r.redirected) throw 0;
+    if (allow) await popup('Allowed for 1 hour', title, tag, {silent: true});
+  } catch { await popup('That didn’t work', `${title}. Tap to answer in the Inbox.`, tag); }
+}
+self.addEventListener('notificationclick', e => { const n = e.notification; n.close();
+  if (e.action && n.data?.answer) return e.waitUntil(answer(n.data, e.action === 'allow'));
+  e.waitUntil(self.clients.matchAll({type: 'window'}).then(async cs => {  // the open app, if there is one: it may hold unsaved text, so it goes there itself
+    if (!cs.length) return self.clients.openWindow('/#/inbox');
+    await cs[0].focus(); cs[0].postMessage('inbox'); })); });

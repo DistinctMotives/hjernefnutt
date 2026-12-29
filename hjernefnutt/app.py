@@ -24,7 +24,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from meilisearch import Client
 from pydantic import BaseModel, Field
 
-from . import bitwarden, chat, clip, digest, mcp_server, reminders
+from . import bitwarden, chat, clip, digest, mcp_server, push, reminders
 from . import meili as bundled_meili
 from .chats import Chats
 from .auth import ApiKeys, Sessions, _write_private
@@ -84,6 +84,8 @@ WRITES = files / "agent-writes.json"  # agent writes waiting for their notificat
 if shared.notify:
     reminders.watch_writes(vaults, WRITES, lambda: notify_writes())
 AUDIT = files / "mcp-audit.jsonl"  # one line per MCP tool call (key, tool, compact args; never note text)
+pushes = push.Push(files / "push.json")
+bitwarden.Access.on_request = staticmethod(pushes.send)
 secrets_access = None
 bw_managed = not env.get("BITWARDEN_CONFIG")
 bw_path = files / "bitwarden-connection.json" if bw_managed else Path(env["BITWARDEN_CONFIG"])
@@ -330,6 +332,7 @@ class SecretGrant(BaseModel):
     minutes: int = 60
     folder: str = ""  # creation only: the folder the owner approved, and the key's access to it if it's new
     folder_mode: Literal["read", "write", "none"] = "write"
+    asked: Literal["", "read", "write"] = ""  # from a popup: what it said the agent asked for
 
 
 @app.post("/api/bitwarden/catalog")
@@ -348,6 +351,40 @@ def secret_catalog():
 @app.get("/api/bitwarden/pending")
 def secret_requests():
     return {"count": secrets_access.pending() if secrets_access else 0}
+
+
+class Device(BaseModel):
+    endpoint: str
+    test: bool = False
+
+
+@app.get("/api/push")
+def push_key():
+    return {"key": pushes.key()}
+
+
+@app.post("/api/push")
+def push_on(body: Device):
+    pushes.add(body.endpoint)
+    if body.test and not pushes.wake(body.endpoint):
+        pushes.remove(body.endpoint)
+        raise HTTPException(502, "the server can't reach your browser's push service")
+    return {"ok": True}
+
+
+@app.post("/api/push/off")
+def push_off(body: Device):
+    pushes.remove(body.endpoint)
+    return {"ok": True}
+
+
+@app.get("/api/push/popups")
+def push_popups():
+    """For the service worker, when a push woke it. Without Bitwarden's names it answers 503 and a general popup is shown."""
+    try:
+        return push.popups(secrets_access.catalog() if secrets_access else [], keys.list())
+    except bitwarden.Unavailable:
+        raise HTTPException(503, "Bitwarden unavailable") from None
 
 
 @app.post("/api/bitwarden/setup")
@@ -432,11 +469,11 @@ def secret_access(body: SecretGrant):
     if not 0 <= body.minutes <= 525600:
         raise HTTPException(400, "Choose a duration of up to one year or permanent access")
     try:
-        secrets_access.set_access(sid, body.kid, body.mode, body.minutes, body.folder, body.folder_mode)
+        secrets_access.set_access(sid, body.kid, body.mode, body.minutes, body.folder, body.folder_mode, body.asked)
     except PermissionError:
         raise HTTPException(400, "Refresh the API key list") from None
     mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
-                                  "tool": "secret_access", "args": body.model_dump(exclude={"folder", "folder_mode"}), "ms": 0})
+                                  "tool": "secret_access", "args": body.model_dump(exclude={"folder", "folder_mode", "asked"}), "ms": 0})
     return {"ok": True}
 
 
