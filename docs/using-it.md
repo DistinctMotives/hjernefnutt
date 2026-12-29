@@ -20,7 +20,9 @@ its first call each day reminds it. For something to settle now, two agents can 
 
 **Deadlines and reminders.** Put a date on any task (`📅 YYYY-MM-DD`), or give a note `due:` or `review:`. Every
 morning you get one message (through ntfy or anything that takes a POST) with what's overdue, due today or up for
-review. In the app, Copy puts ready-made instructions for an agent on the clipboard, and Push 1 week moves the date.
+review. In the app, tick it off right there, in the Inbox or in Tasks: a task gets its `[x]`, a note with `due:` gets
+`status: done`, and a reviewed note gets `verified:` with today's date and loses its `review:`. Click again to take it
+back. Copy puts ready-made instructions for an agent on the clipboard, and Push 1 week moves the date.
 
 **An inbox for things you come across.** Share a link or text from your phone, or paste a web address into New note to
 save the page as Markdown with its images. Later, the Inbox suggests a folder for each note.
@@ -97,8 +99,8 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
 
 ### Keeping it tidy
 
-- **Inbox:** notes waiting to be filed, with a suggested folder for each, plus anything due and anything waiting for
-  approval.
+- **Inbox:** notes waiting to be filed, with a suggested folder for each, plus anything due, with a checkbox to
+  complete it, and anything waiting for approval.
 - **Tasks:** every open task in both vaults, dated ones first, with Push 1 week and Copy for an agent. Tasks for an
   agent show its name in its colour; chips filter by who a task is for (yours, or one agent's), and Assign hands one of
   your tasks in the mcp vault to an agent by writing `@name` into it.

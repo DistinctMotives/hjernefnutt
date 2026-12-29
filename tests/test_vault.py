@@ -497,6 +497,28 @@ def test_push_a_date_a_week(tmp_path):
         reminders.push(v, stale, "o", today=today)
 
 
+def test_close_a_notes_date_and_take_it_back(tmp_path):
+    from datetime import date
+    from hjernefnutt import reminders
+    v = mk(tmp_path / "v")
+    before = "---\nstatus: active  # mine\ndue: 2026-12-01\nreview: 2026-12-02\n---\n# Proj\n"
+    v.write("proj.md", before, "o")
+    item = lambda kind: next((x for x in reminders.dated({"mcp": v}) if x["kind"] == kind), None)
+    due, review, today = item("due"), item("review"), date(2026, 12, 12)
+    was = reminders.done(v, review, "o", today=today)
+    assert item("review") is None and "verified: '2026-12-12'" in v.read("proj.md") and "status: active" in v.read("proj.md")
+    with pytest.raises(ValueError):
+        reminders.done(v, review, "o", today=today)  # already closed, in another tab say
+    reminders.done(v, review, "o", undo=was)
+    assert item("review") == review and "verified" not in v.read("proj.md")
+    was = reminders.done(v, due, "o")
+    assert was == {"status": "active"} and "status: done" in v.read("proj.md") and item("due") is None
+    reminders.done(v, due, "o", undo=was)
+    assert item("due") == due and "status: active" in v.read("proj.md")
+    with pytest.raises(ValueError):
+        reminders.done(v, due, "o", undo=was)  # nothing left to take back
+
+
 # ---- 2026-12-12 repo audit ----
 
 def test_move_by_agent_cannot_write_into_protected_notes(tmp_path):

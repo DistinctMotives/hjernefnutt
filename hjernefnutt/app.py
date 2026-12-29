@@ -1013,6 +1013,23 @@ def due_push(body: DueIn, days: int = 7):
         raise HTTPException(409, str(e))
 
 
+class DoneIn(DueIn):
+    undo: dict | None = None  # what ticking it answered with: put that back
+
+
+@app.post("/api/due/done")
+def due_done(body: DoneIn):
+    """Close a note's due: or review: date, or open it again: the checkbox in the Inbox and Tasks."""
+    if body.kind not in ("due", "review"):
+        raise HTTPException(400, "kind must be due or review")
+    try:
+        return reminders.done(vault(body.side), body.model_dump(), OWNER, body.undo)
+    except FileNotFoundError:
+        raise HTTPException(404, "that note is gone")
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
 @app.get("/api/due")
 def due():
     """Everything open with a date (task `📅`, note `due:` / `review:`), oldest first, and today's date on the server."""

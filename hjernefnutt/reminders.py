@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
-from .vault import _day, _frontmatter
+from .vault import DONE_STATUS, _day, _frontmatter
 
 log = logging.getLogger("hjernefnutt.reminders")
 MAX_LINES = 12  # one message, however many dates agents write
@@ -31,7 +31,7 @@ def dated_in(side: str, notes: list[dict]) -> list[dict]:
     out = []
     for t in notes:
         out += [{"side": side, "path": t["path"], "line": i["line"], "text": i["text"], "raw": i["raw"],
-                 "date": i["due"], "kind": "task"}
+                 "checkbox": i["checkbox"], "date": i["due"], "kind": "task"}
                 for i in t["items"] if i["due"]]
         out += [{"side": side, "path": t["path"], "line": 0, "text": "", "raw": "", "date": t[k], "kind": k}
                 for k in ("due", "review") if t.get(k)]
@@ -88,6 +88,21 @@ def push(v, x: dict, author: str, days: int = 7, today: date | None = None) -> s
     lines[i] = lines[i].replace(f"📅 {x['date']}", f"📅 {new}", 1)
     v.write(x["path"], "\n".join(lines), author, v.revision(text))
     return new
+
+
+def done(v, x: dict, author: str, undo: dict | None = None, today: date | None = None) -> dict:
+    """Close a note's own date: `due:` sets `status: done`; `review:` sets `verified:` to today and goes away. Returns the
+    values from before; handed back as `undo` they are put back. (The page ticks a task in its line itself.)"""
+    kind = x["kind"]
+    new = {"status": "done"} if kind == "due" else {"verified": (today or datetime.now().date()).isoformat(), "review": None}
+    with v.lock:
+        fm = _frontmatter(v.read(x["path"]))[0]
+        still_open = _day(fm.get(kind)) == x["date"] and (kind == "review" or str(fm.get("status") or "").strip().lower() not in DONE_STATUS)
+        if still_open == (undo is not None):
+            raise ValueError("that date changed in the note")
+        want = new if undo is None else {k: undo.get(k) for k in new}
+        v.update_properties(x["path"], {k: w for k, w in want.items() if w is not None}, [k for k, w in want.items() if w is None], author)
+    return {k: fm.get(k) for k in new}
 
 
 def tick(vaults: dict, notify, state: Path, hour: int, now: datetime | None = None) -> bool:

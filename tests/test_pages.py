@@ -269,6 +269,41 @@ def test_brain_health_moves_old_log_entries(server):
         page.context.close()
 
 
+def test_tick_what_is_due_in_the_inbox(server):
+    """A checkbox closes each kind of dated thing without opening its note, and a second click takes it back."""
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        text = "---\nstatus: active\ndue: 2026-01-02\nreview: 2026-01-03\n---\n# Tick\n\n- [ ] renew it 📅 2026-01-01\n\n## Open items\n- a bullet 📅 2026-01-04\n"
+        read = lambda: page.evaluate("async () => (await api('/api/note/mcp/projects/tick-me.md')).content")
+        page.evaluate("text => api('/api/note/mcp/projects/tick-me.md', json('PUT', {content: text}))", text)
+        page.goto(server + "/#/inbox")
+        page.reload()
+        rows = page.locator('#v-inbox .drow[data-path="projects/tick-me.md"]')
+        sync_api.expect(rows).to_have_count(4)
+        count = int(page.locator("#dcount").inner_text())
+        for i, want in enumerate(["- [x] renew it 📅 2026-01-01", "status: done", "verified: ", "- [x] a bullet 📅 2026-01-04"]):
+            box = rows.nth(i).locator("input")
+            box.click()
+            sync_api.expect(rows.nth(i)).to_have_class("drow done")
+            sync_api.expect(box).to_be_enabled()
+            assert want in read() and box.is_checked() and "#/inbox" in page.url
+        sync_api.expect(page.locator("#dcount")).to_have_text(str(count - 4) if count > 4 else "")
+        for i in range(4):
+            rows.nth(i).locator("input").click()
+            sync_api.expect(rows.nth(i)).to_have_class("drow")
+        assert sorted(read().replace("'", "").splitlines()) == sorted(text.splitlines())
+        page.goto(server + "/#/tasks")  # the same task is in two lists there
+        page.reload()
+        dated = page.locator('#v-tasks .drow[data-path="projects/tick-me.md"]').first
+        dated.locator("input").click()
+        sync_api.expect(page.locator("#v-tasks .titem.done", has_text="renew it").locator("input")).to_be_checked()
+        page.locator('#v-tasks .tgrp[data-path="projects/tick-me.md"] .titem', has_text="renew it").locator("input").click()
+        sync_api.expect(dated).to_have_class("drow")
+        assert "- [ ] renew it" in read()
+        page.context.close()
+
+
 def test_secret_requests_in_inbox(server):
     """Requests wait in the Inbox; the dialog starts from what was asked, and access can also be given unasked."""
     with sync_api.sync_playwright() as p, p.chromium.launch() as browser:

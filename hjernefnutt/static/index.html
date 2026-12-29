@@ -360,7 +360,9 @@
   .due { display:inline-block; font-size:12px; font-weight:600; padding:0 7px; border-radius:99px; line-height:19px; margin-right:8px; color:var(--mut); background:var(--hover); white-space:nowrap; text-indent:0; }
   .due.late { color:var(--bad); background:color-mix(in srgb, var(--bad) 16%, transparent); } .due.now { color:var(--warn); background:color-mix(in srgb, var(--warn) 16%, transparent); }
   .titem .due { margin:0 0 0 8px; }
-  .drow { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 0; padding:6px 8px; border-radius:8px; cursor:pointer; } .drow:hover { background:var(--sel); }
+  .drow { position:relative; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 0; padding:6px 8px 6px 34px; border-radius:8px; cursor:pointer; } .drow:hover { background:var(--sel); }
+  .dtick { position:absolute; left:0; top:0; padding:9px 7px 9px 10px; line-height:0; cursor:pointer; } .dtick input { margin:0; accent-color:var(--c-green); cursor:pointer; }  /* the label is the target: a near miss must not open the note */
+  .drow.done .tx { text-decoration:line-through; color:var(--mut); } .drow.done .dacts { visibility:hidden; } .done .due { color:var(--mut); background:var(--hover); }
   .drow .tx { margin-right:10px; } .drow .dn { color:var(--fg); font-size:13px; } .drow .dn .dir { color:var(--mut); }
   .drow a { color:var(--acc); text-decoration:none; } .dlist { margin:0 0 26px; }
   .drow .dacts .btn, .dhd .btn { padding:1px 9px; font-size:12px; font-weight:500; } .drow .dacts { margin-left:auto; display:flex; gap:6px; opacity:0; }
@@ -570,6 +572,7 @@
     .phead { flex-wrap:wrap; } .phead .pacts { margin-left:0; flex:0 1 auto; flex-wrap:wrap; } .phead .sub { margin-bottom:6px; } .phead { margin-bottom:16px; }
     .thread { padding:20px 16px 24px; } .thhd .cn { flex-basis:100%; margin-left:0; } .welcome .tip { padding:0 16px; } .tip span { display:none; }
     .titem { padding:6px 4px 6px 32px; text-indent:-28px; } .titem input { vertical-align:-6px; } .titem .due, .titem .sec { text-indent:0; }
+    .drow { padding-left:44px; } .dtick { padding:6px 10px 12px 10px; }
     .titem .tassign { padding:4px 12px; } .drow .dacts .btn, .dhd .btn, .hjump { padding:8px 12px; } .hsec .lnk { padding:10px 8px; } .icard summary { padding:10px 0; } .bw-fold a.nm, .bw-foot a { padding:8px 0; }
     .ib .dotc { top:2px; right:1px; }  /* the tool row scrolls sideways, which clips anything above it */
     .logo { padding:9px 0; } .chathd .lnk, .krow .lnk { padding-top:10px; padding-bottom:10px; } .cbar select, .lbar select, .krow .ro { min-height:38px; }
@@ -2546,7 +2549,8 @@ const dueTag = (x, today) => { const r = x.kind === 'review', d = x.date;
 let dueShown = {};  // list name -> the items drawn, for the Copy buttons
 const dueRows = (items, today, list) => { dueShown[list] = {items, today}; return items.map((x, i) => { const [dir, name] = split(x.path);
   const what = x.kind === 'task' ? clean(marked.parseInline(linkify(x.text, x.side))) : x.kind === 'review' ? 'Look at this note again' : 'The note is due';
-  return `<div class="drow" data-side="${x.side}" data-path="${esc(x.path)}">${dueTag(x, today)}<span class="tx">${what}</span><span class="dn">${x.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name.replace(/\.md$/, ''))}</span>`
+  const [verb, how] = x.kind === 'task' ? ['Done', 'Mark done (writes [x] into the note)'] : x.kind === 'due' ? ['Done', 'Mark done (sets status: done in the note)'] : ['Reviewed', 'Mark reviewed (sets verified: to today and removes the review: date)'];
+  return `<div class="drow${x.done ? ' done' : ''}" data-side="${x.side}" data-path="${esc(x.path)}"><label class="dtick" title="${how}"><input type="checkbox" data-dl="${list}" data-di="${i}" aria-label="${esc(`${verb}: ${x.text || name.replace(/\.md$/, '')}`)}"${x.done ? ' checked' : ''}></label>${dueTag(x, today)}<span class="tx">${what}</span><span class="dn">${x.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name.replace(/\.md$/, ''))}</span>`
     + `<span class="dacts"><button class="btn dpush" data-dl="${list}" data-di="${i}" title="Move the date to a week from now">Push 1 week</button>`
     + `<button class="btn dcopy" data-dl="${list}" data-di="${i}" title="Copy instructions for an AI agent with hjernefnutt's MCP tools">Copy</button></span></div>`; }).join(''); };
 // What an agent needs to act on a dated thing without asking: what, where (note + line + exact text), and how to close it
@@ -2574,7 +2578,8 @@ async function copyText(t) {
 }
 document.addEventListener('click', async e => { const b = e.target.closest('.dcopy, .dcopyall, .dpush'); if (!b) return; e.stopPropagation();
   const l = dueShown[b.dataset.dl]; if (!l) return;
-  if (!b.classList.contains('dpush')) return copyText(dueBrief(b.dataset.di ? [l.items[+b.dataset.di]] : l.items, l.today));
+  if (!b.classList.contains('dpush')) { const xs = b.dataset.di ? [l.items[+b.dataset.di]] : l.items.filter(x => !x.done);
+    return xs.length ? copyText(dueBrief(xs, l.today)) : toast('Everything here is done'); }
   b.disabled = true;
   try { const r = await api('/api/due/push', json('POST', l.items[+b.dataset.di])); toast(`Moved to ${r.date}`); }
   catch (err) { toast(err.status === 409 ? 'That line changed in the note; showing it fresh.' : 'Could not move it: ' + err.message, 'bad'); }
@@ -2593,6 +2598,8 @@ async function loadTasks() {
   $('#dcount').textContent = dueNow(du).length || '';
   const keys = new Map(ks.map(k => [slugOf(k.name), k.name]));
   taskRows = r.flatMap(t => t.items.map(i => ({...i, side: t.side, path: t.path, done: false, who: mentionsOf(i.text, keys)})));
+  // a dated task is the same object in both lists, so a tick in one shows in the other
+  du.items = du.items.map(x => { const t = x.kind === 'task' && taskRows.find(t => t.side === x.side && t.path === x.path && t.line === x.line && t.raw === x.raw); return t ? Object.assign(t, x) : x; });
   tasksData = {r, du, keys, agents: ks.map(k => k.name).sort()};
   renderTasks();
 }
@@ -2630,14 +2637,19 @@ async function setTaskLine(t, from, to) {
   await api(`/api/note/${t.side}/${enc(t.path)}`, json('PUT', {content: lines.join('\n'), base_revision: n.revision}));
   return true;
 }
-const taskFailed = e => { toast(e.status === 409 ? 'The note was just edited elsewhere; reloading the list.' : 'Could not update: ' + e.message, 'bad'); if (e.status === 409) loadTasks(); };
+const taskFailed = (e, reload = loadTasks) => { toast(e.status === 409 ? 'The note was just edited elsewhere; reloading the list.' : 'Could not update: ' + e.message, 'bad'); if (e.status === 409) reload(); };
+const tickBoxes = 'input[data-t], .dtick input', boxItem = b => b.dataset.t ? taskRows[b.dataset.t] : dueShown[b.dataset.dl].items[b.dataset.di];
+// A ticked row stays, struck through, until the list loads again: a tick by mistake can be taken back.
 async function tickTask(box) {
-  const t = taskRows[box.dataset.t], from = t.done ? tickLine(t) : t.raw, to = t.done ? t.raw : tickLine(t);
+  const reload = box.dataset.dl === 'inbox' ? loadInbox : loadTasks;
+  const t = boxItem(box), from = t.done ? tickLine(t) : t.raw, to = t.done ? t.raw : tickLine(t);
   box.disabled = true;
   try {
-    if (!await setTaskLine(t, from, to)) { toast('That line changed in the note; reloading the list.', 'bad'); return loadTasks(); }
-    t.done = !t.done; box.closest('.titem').classList.toggle('done', t.done);
-  } catch (e) { taskFailed(e); } finally { box.checked = t.done; box.disabled = false; }
+    if (t.kind === 'due' || t.kind === 'review') t.undo = await api('/api/due/done', json('POST', {...t, undo: t.done ? t.undo : null}));
+    else if (!await setTaskLine(t, from, to)) { toast('That line changed in the note; reloading the list.', 'bad'); return reload(); }
+    t.done = !t.done; refreshCounts().catch(() => {});
+    for (const b of box.closest('.page').querySelectorAll(tickBoxes)) if (boxItem(b) === t) { b.checked = t.done; b.closest('.titem, .drow').classList.toggle('done', t.done); }
+  } catch (e) { taskFailed(e, reload); } finally { box.checked = !!t.done; box.disabled = false; box.focus(); }
 }
 async function assignTask(t, name, btn) {
   btn.disabled = true;
@@ -2648,7 +2660,8 @@ async function assignTask(t, name, btn) {
   } catch (e) { taskFailed(e); btn.disabled = false; }
 }
 $('#v-tasks').onclick = e => {
-  if (e.target.matches('input[data-t]')) return tickTask(e.target);
+  if (e.target.matches(tickBoxes)) return tickTask(e.target);
+  if (e.target.closest('.dtick')) return;  // the label's own click; the checkbox gets one too
   const c = e.target.closest('.tchips [data-who]'); if (c) { taskWho = c.dataset.who; return renderTasks(); }
   const a = e.target.closest('.tassign');
   if (a) { const t = taskRows[a.closest('.titem').querySelector('input[data-t]').dataset.t], r = a.getBoundingClientRect();
@@ -3228,6 +3241,8 @@ $('#v-inbox').onclick = async e => {
     try { await api(`/api/proposals/${encodeURIComponent(pa.dataset.id)}/${pa.dataset.pa}`, {method: 'POST'}); } catch (err) { return toast(proposalErr(err), 'bad'); }
     loadInbox(); if (pa.dataset.pa === 'approve') loadTree(); return;
   }
+  if (e.target.matches(tickBoxes)) return tickTask(e.target);
+  if (e.target.closest('.dtick')) return;
   const dr = e.target.closest('.drow'); if (dr && !e.target.closest('a.wl')) return openNote(dr.dataset.side, dr.dataset.path);
   const card = e.target.closest('.icard:not(.pin)'); if (!card) return;
   const n = inboxRows[+card.dataset.i], b = e.target.closest('button');
