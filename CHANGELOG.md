@@ -2,6 +2,15 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.100 (2026-12-29)
+
+Complete what's due without opening the note.
+
+- Everything under "Due or overdue" in the Inbox has a checkbox, and so does the dated list in Tasks. Ticking a task writes `[x]` in its line, a note with `due:` gets `status: done`, and a reviewed note gets `verified:` with today's date and loses its `review:`.
+- A ticked row stays, struck through, until the list loads again. Click it again to put the note back as it was.
+- A task that is in both lists on the Tasks page is ticked in both.
+- Copy all leaves out what you have just ticked.
+
 ## 0.0.99 (2026-12-27)
 
 The same as 0.0.98, which has no container image because one of its tests needed updating.
