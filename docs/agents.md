@@ -1,7 +1,9 @@
 # Connect an agent
 
 Create a key on the **API keys** page (the cog menu, top right), one per agent, so each agent's changes are recorded
-under its own name. Keys can write, have their writes reviewed, or be read-only, and can be renamed and revoked there. Then point the MCP client at:
+under its own name. Keys can write, have their writes reviewed, or be read-only, and can be renamed and revoked there.
+Regenerate replaces a key that got out or was lost: the old one stops working at once, and the agent's name, permissions
+and history stay. Then point the MCP client at:
 
 ```
 URL:     http://<host>:8765/mcp      (streamable HTTP)

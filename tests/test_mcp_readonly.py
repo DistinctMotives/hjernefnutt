@@ -49,6 +49,20 @@ def _mcp_app(tmp_path, secrets=None, env_token=""):
     return mcp, app, ro, rw
 
 
+def test_regenerated_key_replaces_the_old_one(tmp_path):
+    keys = ApiKeys(tmp_path / "keys.json", "")
+    old = keys.create("scout")
+    keys.set_access(old["id"], review=True)
+    keys.identity(old["key"])
+    new = keys.regenerate(old["id"])
+    assert new["key"] != old["key"] and new["last_used"] is None
+    for k in (keys, ApiKeys(tmp_path / "keys.json", "")):  # also after a restart
+        assert k.identity(old["key"]) is None and k.identity(new["key"]) == ("scout", False, True, old["id"])
+    assert new["key"] not in (tmp_path / "keys.json").read_text()
+    with pytest.raises(FileNotFoundError):
+        keys.regenerate("nope")
+
+
 def test_tool_annotations_on_every_tool(tmp_path):
     v = Vault("s", tmp_path / "v", Client("http://unused"), tmp_path / "f")
     tools = {t.name: t for t in asyncio.run(mcp_server.build(v).list_tools())}

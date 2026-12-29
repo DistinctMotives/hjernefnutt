@@ -238,7 +238,7 @@
   .icard { border-top:1px solid var(--line); padding:14px 2px; } .icard:last-child { border-bottom:1px solid var(--line); }
   .icard.pin { border:1px solid color-mix(in srgb, var(--acc) 35%, var(--line)); background:color-mix(in srgb, var(--acc) 6%, var(--bg)); border-radius:12px; padding:14px 16px; margin:0 0 10px; } .icard.pin .t { cursor:default; } .icard.pin details { margin:6px 0 10px; } .icard.pin summary { cursor:pointer; font-size:13px; } .icard.pin pre.diff { margin:6px 0 0; max-height:320px; overflow:auto; }
   .icard .t { font-weight:600; cursor:pointer; } .icard .t .dir, .hrow .dir { color:var(--mut); font-weight:400; }
-  .icard .pv { color:var(--mut); font-size:13px; margin:6px 0 10px; white-space:pre-wrap; max-height:4.6em; overflow:hidden; }
+  .icard .pv { color:var(--mut); font-size:13px; margin:4px 0 8px; padding:2px 0; white-space:pre-wrap; max-height:4.6em; overflow:hidden; }
   .icard .acts { display:flex; flex-wrap:wrap; gap:6px; } .icard .acts .btn { padding:4px 10px; font-size:13px; display:inline-flex; align-items:center; gap:6px; }
   .hrow .hbtns { margin-left:auto; display:flex; gap:6px; } .hrow .hbtns:empty { display:none; }  /* the buttons wrap as one group */
   .hrow .hs { padding:1px 8px; font-size:12px; color:var(--mut); border-color:transparent; } .hrow:hover .hs, .hrow .hs:focus-visible { color:var(--fg); border-color:var(--line2); }
@@ -362,11 +362,12 @@
   .titem .due { margin:0 0 0 8px; }
   .drow { position:relative; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 0; padding:6px 8px 6px 34px; border-radius:8px; cursor:pointer; } .drow:hover { background:var(--sel); }
   .dtick { position:absolute; left:0; top:0; padding:9px 7px 9px 10px; line-height:0; cursor:pointer; } .dtick input { margin:0; accent-color:var(--c-green); cursor:pointer; }  /* the label is the target: a near miss must not open the note */
-  .drow.done .tx { text-decoration:line-through; color:var(--mut); } .drow.done .dacts { visibility:hidden; } .done .due { color:var(--mut); background:var(--hover); }
+  .drow.done .tx { text-decoration:line-through; color:var(--mut); } .drow.done .dacts { display:none; } .done .due { color:var(--mut); background:var(--hover); }
   .drow .tx { margin-right:10px; } .drow .dn { color:var(--fg); font-size:13px; } .drow .dn .dir { color:var(--mut); }
   .drow a { color:var(--acc); text-decoration:none; } .dlist { margin:0 0 26px; }
   .drow .dacts .btn, .dhd .btn { padding:1px 9px; font-size:12px; font-weight:500; } .drow .dacts { margin-left:auto; display:flex; gap:6px; opacity:0; }
   .drow:hover .dacts, .drow .dacts:focus-within { opacity:1; } .dhd { display:flex; align-items:center; gap:10px; } @media (hover:none) { .drow .dacts { opacity:1; } }
+  @media (hover:hover) { .drow .dacts { position:absolute; right:0; top:0; padding:5px 8px 5px 14px; border-radius:8px; background:var(--sel); } .drow:has(.dacts :focus-visible) { background:var(--sel); } }
   .titem a { color:var(--acc); text-decoration:none; } .titem a:hover { text-decoration:underline; } .titem .br { color:var(--mut); font:.75em var(--mono); }
   /* what agents changed since you last looked: bar above the note, marks on the lines (editor) or blocks (preview) */
   .chgbar { display:flex; align-items:center; gap:10px; padding:8px 14px; background:color-mix(in srgb, var(--acc) 10%, transparent); border-bottom:1px solid var(--line); font-size:13px; }
@@ -457,9 +458,10 @@
   .setrow .mut { font-size:13px; } #settings { width:min(760px, 94vw); }
   .setrow > input[type=checkbox] { flex:none; width:18px; height:18px; accent-color:var(--acc); }  /* flex:none: a long description must not shrink it */
   .setrow code { font:12px var(--mono); background:var(--hover); padding:.1em .35em; border-radius:4px; white-space:pre; }
-  .krow { display:grid; grid-template-columns:12rem minmax(0,1fr) auto auto auto; align-items:center; gap:4px 14px; padding:9px 2px;
+  .krow { display:grid; grid-template-columns:12rem minmax(0,1fr) auto auto auto auto; align-items:center; gap:4px 14px; padding:9px 2px;
     border-bottom:1px solid var(--line); } .krow:last-child { border:0; }
   .krow > :first-child { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .krow [data-revoke] { margin-right:-10px; }
   .krow code { font:12px var(--mono); color:var(--mut); } .krow .r a { color:var(--acc); text-decoration:none; } .kerr { color:var(--bad); }
   .kwarn { color:var(--warn); } .krow.kold > :first-child { opacity:.55; }
   .klegend { display:grid; gap:4px; font-size:14px; color:var(--mut); margin:10px 0 14px; padding:10px 14px; border:1px solid var(--line); border-radius:12px; } .klegend b { color:var(--fg); }
@@ -480,6 +482,9 @@
   .bw-list { display:grid; grid-template-columns:fit-content(40%) auto auto 1fr; column-gap:22px; margin-bottom:10px; }
   .bw-line { display:grid; grid-column:1/-1; grid-template-columns:subgrid; align-items:center; min-height:40px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
   .bw-line .badge { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; } .bw-line .lnk { justify-self:end; color:var(--acc); padding-right:0; }
+  .bw-line [data-end] { color:var(--bad); } #bw-now { margin:0 0 26px; } #bw-now .glabel { margin-top:0; } #bw-now .bw-list { grid-template-columns:12rem minmax(0,1fr) auto auto; } #bw-now .left { font-variant-numeric:tabular-nums; white-space:nowrap; } #bw-now .lnk { grid-column:4; }
+  #bw-now summary { display:flex; align-items:center; gap:7px; width:max-content; color:var(--mut); padding:6px 0; cursor:pointer; list-style:none; } #bw-now summary::-webkit-details-marker { display:none; }
+  #bw-now summary .chev { width:12px; height:12px; transition:transform .12s; } #bw-now details[open] .chev { transform:rotate(90deg); }
   .bw-line small { font-size:13px; color:var(--mut); } .bw-row[open]:not(.bw-fold) > summary .bw-who { display:none; } .bw-del { margin:12px 0 6px; }
   .bw-opt { display:flex; gap:10px; margin:12px 0 8px; cursor:pointer; } .bw-opt input { flex:none; width:16px; height:16px; margin:2px 0 0; accent-color:var(--acc); }
   .bw-opt small, .bw-id { display:block; color:var(--mut); font-size:13px; } .bw-id { font-family:var(--mono); overflow-wrap:anywhere; }
@@ -495,13 +500,14 @@
     .bw-row > summary { flex-wrap:wrap; } .bw-row .nm { max-width:calc(100% - 24px); } .bw-who { flex-basis:100%; margin-left:21px; justify-content:flex-start; }
     .bw-item { padding-left:0; } .bw-item > input, .bw-opt input { width:22px; height:22px; } .bw-item > input { margin-top:9px; } .bw-body { margin-left:10px; padding-left:12px; padding-right:0; }
     .bw-list { grid-template-columns:minmax(0,1fr) auto; } .bw-line { padding:4px 0 9px; } .bw-line > span:not(.badge) { grid-column:1/-1; font-size:14px; } .bw-line .lnk { grid-area:1/2; }
-    .bw-line .lnk, .bw-foot .lnk, #bw-setup > summary { padding-top:10px; padding-bottom:10px; }
+    #bw-now .bw-list { grid-template-columns:auto minmax(0,1fr) auto; column-gap:10px; } #bw-now .left { grid-area:1/2; } #bw-now .lnk { grid-area:1/3; }
+    .bw-line .lnk, .bw-foot .lnk, #bw-now summary, #bw-setup > summary { padding-top:10px; padding-bottom:10px; }
   }
   .icard .t .keyc { vertical-align:-2px; margin-right:3px; color:var(--c-purple); }
   .tree-end { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); } #secret-nav .keyc { color:var(--c-purple); } #secret-tree .empty { color:var(--mut); padding:2px 8px 2px 28px; }
   #key-fresh { border:1px solid var(--line2); border-radius:12px; padding:14px; margin:8px 0 14px; } #key-fresh pre { white-space:pre-wrap; word-break:break-all; } .krow .r { color:var(--mut); font-size:13px; grid-column:1 / -1; grid-row:2; }  /* details under the name */
-  #key-fresh { margin:12px 0 6px; padding:12px 14px; border:1px solid var(--ok); border-radius:12px; background:rgb(62 207 142 / .07); }
-  #key-fresh pre { margin:8px 0 0; font:12px var(--mono); white-space:pre-wrap; word-break:break-all; user-select:all; } #set-start { max-width:360px; } #mv .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
+  #key-fresh { overflow:hidden; scroll-margin-top:16px; margin:12px 0 6px; padding:12px 14px; border:1px solid var(--ok); border-radius:12px; background:rgb(62 207 142 / .07); }
+  #key-fresh pre { margin:8px 0; font:12px var(--mono); white-space:pre-wrap; word-break:break-all; user-select:all; } #set-start { max-width:360px; } #mv .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
   select.txt { background:var(--panel); border:1px solid var(--line2); border-radius:8px; padding:9px 10px; color:var(--fg); font:inherit; }
   .tree .drop-target { background:var(--sel) !important; outline:1px dashed var(--acc); } #ask-up .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
   .lockc { color:var(--warn); }
@@ -543,7 +549,7 @@
     #menubtn { display:inline-flex; }
     .logo { margin-right:0; } #crumb, #searchbar kbd { display:none; }
     #searchbar { flex:1 1 0; min-width:0; margin:0; height:38px; }
-    .krow { grid-template-columns:auto auto 1fr; } .krow code { display:none; } .krow > :first-child { grid-column:1 / -1; } .krow .r { grid-row:3; }
+    .krow { grid-template-columns:auto auto minmax(0,1fr); } .krow code { display:none; } .krow > :first-child { grid-column:1 / 3; } .krow .ro { max-width:100%; justify-self:end; } .krow .r { grid-row:3; } .krow [data-rename] { margin-left:-10px; } .krow [data-revoke] { justify-self:end; }
     #idx { order:5; margin:0; font-size:0; } #idx::before { margin:0 4px; }
     .tools { order:10; width:100%; justify-content:space-between; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; }
     .ib { padding:11px; }  /* finger-sized: 40px */
@@ -2045,6 +2051,35 @@ const bwCells = (r, k) => {  // [what the agent may do, the folder that gives it
 const bwLevel = (r, k) => { const [may, from, time] = bwCells(r, k); return may + from + (time && ', ' + time); };
 const bwUntil = t => { const d = new Date(t * 1000), time = fmtTime(d);
   return 'until ' + (d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString([], {day: 'numeric', month: 'short', year: 'numeric'}) + ' ' + time); };
+// "Checked out": what each key can use right now, the access that ends first at the top, permanent access folded away
+const bwLeft = t => { const m = Math.ceil((t * 1000 - Date.now()) / 60e3), h = Math.floor(m / 60);
+  return m < 60 ? `${m} min left` : h < 48 ? `${h} h${m % 60 ? ` ${m % 60} min` : ''} left` : `${Math.floor(h / 24)} days left`; };
+let bwNowHtml = '', bwPerm = false;
+function bwNow() {
+  const el = $('#bw-now'); if (!el) return;
+  const held = bw.rows.flatMap(r => bw.keys.filter(k => ['read', 'write'].includes(bwDirect(r, k)?.mode) && (r !== bw.creation || bwWriter(k))).map(k => ({r, k, until: bwDirect(r, k).until})));
+  const line = ({r, k, until}) => `<div class="bw-line">${badge(k.name)}<span>${r === bw.creation ? 'New secrets' : esc(r.name)} <small>${r === bw.creation ? 'may add ' : bw.folders.includes(r) ? 'every secret in the folder, ' : ''}${esc(bwCells(r, k)[0].replace(/^./, c => c.toLowerCase()))}</small></span>
+    ${until ? `<span class="left" title="${esc(bwUntil(until).replace(/^./, c => c.toUpperCase()))}">${bwLeft(until)}</span>` : ''}<button class="lnk" data-end="${esc(r.id)}" data-kid="${esc(k.id)}" aria-label="Revoke access to ${esc(r === bw.creation ? 'new secrets' : r.name)} for ${esc(k.name)}">Revoke</button></div>`;
+  const timed = held.filter(x => x.until).sort((a, b) => a.until - b.until), perm = held.filter(x => !x.until).sort((a, b) => a.k.name.localeCompare(b.k.name));
+  const html = `<div class="glabel">Checked out</div>${timed.length ? `<div class="bw-list">${timed.map(line).join('')}</div>` : '<p class="note-msg">No agent has a secret for a limited time right now.</p>'}
+    ${perm.length ? `<details><summary>${I.chev}Permanent access (${perm.length})</summary><div class="bw-list">${perm.map(line).join('')}</div></details>` : ''}`;
+  if (html === bwNowHtml && el.innerHTML) return;
+  const f = el.contains(document.activeElement) && document.activeElement.dataset;
+  el.innerHTML = bwNowHtml = html;
+  const d = el.querySelector('details'); if (d) { d.open = bwPerm; d.ontoggle = () => { bwPerm = d.open; }; }
+  if (f) (el.querySelector(`[data-end="${f.end}"][data-kid="${f.kid}"]`) || el.querySelector('[data-end], summary'))?.focus();
+}
+setInterval(() => { if (view === 'secrets' && bw?.enabled) bwNow(); }, 15000);  // the minutes count down, and what has ended goes away
+$('#bw').addEventListener('click', async e => {
+  const b = e.target.closest('[data-end]'); if (!b) return;
+  const r = bw.rows.find(x => x.id === b.dataset.end), k = bw.keys.find(x => x.id === b.dataset.kid), up = bwParent(r);
+  // a folder that also gives this key access would let it straight back in: then "deny" blocks the key from this secret
+  b.disabled = true;
+  try { await api('/api/bitwarden/access', json('POST', {sid: r.id, kid: k.id, mode: up && !bwDirect(up, k) ? 'inherit' : 'deny'}));
+    toast(r === bw.creation ? `${k.name} can no longer add secrets.` : `${k.name} can no longer use ${r.name}. It may still know a value it has read.`); }
+  catch (err) { toast(err.message, 'bad'); }
+  await bwRefresh(); $('#bw-now')?.querySelector('[data-end], summary')?.focus();
+});
 // the sidebar's third root: folders and secrets fold, drag and open a menu like the ones in mcp and private
 const bwDirId = fid => `secrets/${fid.slice(7)}/`;
 function bwTree() {
@@ -2228,13 +2263,14 @@ function bwRender(focus = '') {
       ${items(f?.id || '')}</details>`;
   const loose = items(''), shown = at ? secrets.filter(s => s.folder === at.id) : secrets;
   const requests = !at && pending.length ? `<p><a href="#/inbox" style="color:var(--acc)">${pending.length} request${pending.length === 1 ? '' : 's'} waiting in your Inbox</a></p>` : '';
-  box.innerHTML = `${requests}${at || !secrets.length ? '' : bwOpt(creation)}${at ? `<div class="glabel" style="margin-top:0">Access to the folder</div>${body(at)}<div class="glabel">Secrets</div>` : ''}
+  box.innerHTML = `${requests}${at ? '' : '<div id="bw-now"></div>'}${at || !secrets.length ? '' : bwOpt(creation)}${at ? `<div class="glabel" style="margin-top:0">Access to the folder</div>${body(at)}<div class="glabel">Secrets</div>` : ''}
     <div class="bw-tools" ${shown.length ? '' : 'hidden'}><input class="txt" type="search" aria-label="Find a secret" placeholder="Find a secret…" id="bw-search">
       <button class="btn" data-move hidden>Move selected</button><button class="btn danger" data-remove-sel hidden>Delete selected</button></div>
     <div id="bw-items">${at ? `<div class="bw-group">${items(at.id)}</div>` : folders.map(group).join('') + (!loose ? '' : folders.length ? group() : `<div class="bw-group">${loose}</div>`)}</div>
     <p class="note-msg" data-empty hidden>${shown.length ? 'No secret with that name.' : at ? 'This folder is empty. Choose New secret to add one, or drag one onto the folder in the sidebar.' : 'No secrets yet. Choose New secret to add the first one.'}</p>
     ${at ? '' : `<div class="bw-group bw-adds">${panel(creation)}</div>
     <div class="bw-foot"><span>Your secrets are stored in <a href="https://vault.bitwarden.${region === 'us' ? 'com' : 'eu'}/#/sm" target="_blank" rel="noopener" style="color:var(--acc)">Bitwarden ${esc(region.toUpperCase())}</a>. To change a value, do it there.</span><button class="lnk" data-refresh>Refresh</button></div>`}`;
+  bwNow();
   const search = $('#bw-search'), move = box.querySelector('[data-move]'), remove = box.querySelector('[data-remove-sel]');
   const checked = () => $$('#bw-items .bw-item:not([hidden]) > input:checked').map(el => el.value);
   const filter = () => {
@@ -2314,7 +2350,7 @@ async function loadKeys() {
   const w = k => ` · 7 days: ${n(k.writes_7d, 'write')}, ${n(k.reads_7d, 'read')}, ${n(k.searches_7d, 'search', 'searches')}`
     + (k.errors_7d ? `, <span class="kerr">${n(k.errors_7d, 'error')}</span>` : '');
   const old = k => Date.now() - Date.parse(k.last_used || k.created) > 60 * 864e5;  // unused for 60+ days
-  const links = name => ` · <a href="#/live" data-watch="${esc(name)}">watch live</a> · <a href="#/activity">stats</a>`;
+  const links = name => ` · <a href="#/live" data-watch="${esc(name)}">watch live</a>`;
   $('#key-list').innerHTML = (tok ? `<div class="krow"><b>MCP_TOKEN</b><code>from .env</code><span class="r">built-in and shared${w(tok)}<br>
       <span class="kwarn">Agents using it can call themselves anything. Give each agent its own key above, then remove MCP_TOKEN from .env.</span></span></div>` : '') +
     (ks.length ? '' : '<p class="note-msg">No keys yet. Make one per agent with New key.</p>') +
@@ -2323,23 +2359,29 @@ async function loadKeys() {
         ${[['write', 'Can write'], ['review', 'Review writes'], ['read', 'Read-only']].map(([v, t]) =>
           `<option value="${v}" ${(k.readonly ? 'read' : k.review ? 'review' : 'write') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <button type="button" class="lnk" data-rename="${esc(k.id)}" data-name="${esc(k.name)}">Rename</button>
+      <button type="button" class="lnk" data-regen="${esc(k.id)}" data-name="${esc(k.name)}" title="Replace the key with a new one">Regenerate</button>
       <button type="button" class="lnk" style="color:var(--bad)" data-revoke="${esc(k.id)}" data-name="${esc(k.name)}">Revoke</button></div>`).join('');
+}
+// The one time a key is shown: a new one, or an existing one's replacement
+function showKey(k, isNew) {
+  const box = $('#key-fresh'), cc = `claude mcp add --transport http hjernefnutt ${location.origin}/mcp --header "Authorization: Bearer ${k.key}"`;
+  box.hidden = false;
+  box.innerHTML = `<b>${isNew ? 'Key' : 'New key'} for ${esc(k.name)}</b>: copy it now, it won't be shown again.
+      <pre>${esc(k.key)}</pre><button type="button" class="btn" data-copy="key">Copy key</button>
+      ${isNew ? `<div class="mut" style="margin-top:14px">Any MCP client: address <code>${esc(location.origin)}/mcp</code> (streamable HTTP) with the header <code>Authorization: Bearer &lt;key&gt;</code>.</div>
+      <div class="mut" style="margin-top:8px">Claude Code:</div><pre>${esc(cc)}</pre><button type="button" class="btn" data-copy="cc">Copy command</button>`
+      : `<div class="mut" style="margin-top:14px">The old key no longer works. In the agent's MCP settings, change the header to <code>Authorization: Bearer &lt;key&gt;</code> with this key. "Last used" below says never until the agent connects with it.</div>`}
+      <button type="button" class="lnk" data-close-fresh style="float:right;margin-right:-10px">Done, hide the key</button>`;
+  box.onclick = ev => { const b = ev.target.closest('[data-copy],[data-close-fresh]'); if (!b) return;
+    if (b.dataset.closeFresh !== undefined) { box.hidden = true; box.innerHTML = ''; return; }
+    navigator.clipboard.writeText(b.dataset.copy === 'key' ? k.key : cc).then(() => toast('Copied'), () => toast('Select it and copy it', 'bad')); };
+  box.scrollIntoView({block: 'nearest'}); box.querySelector('[data-copy]').focus({preventScroll: true});
 }
 $('#key-new').onclick = async () => {
   const name = await ask({title: 'New API key', body: 'Name it after the AI that will use it: every change it makes shows under this name. Pick what it may do in the list afterwards (it starts as Can write).', ok: 'Create key', value: '', placeholder: 'e.g. scout'});
   if (!name?.trim()) return;
   try {
-    const k = await api('/api/keys', json('POST', {name}));
-    $('#key-fresh').hidden = false;
-    const cc = `claude mcp add --transport http hjernefnutt ${location.origin}/mcp --header "Authorization: Bearer ${k.key}"`;
-    $('#key-fresh').innerHTML = `<b>Key for ${esc(k.name)}</b>: copy it now, it won't be shown again.
-      <pre>${esc(k.key)}</pre><button type="button" class="btn" data-copy="key">Copy key</button>
-      <div class="mut" style="margin-top:14px">Any MCP client: address <code>${esc(location.origin)}/mcp</code> (streamable HTTP) with the header <code>Authorization: Bearer &lt;key&gt;</code>.</div>
-      <div class="mut" style="margin-top:8px">Claude Code:</div><pre>${esc(cc)}</pre><button type="button" class="btn" data-copy="cc">Copy command</button>
-      <button type="button" class="lnk" data-close-fresh style="float:right">Done, hide the key</button>`;
-    $('#key-fresh').onclick = ev => { const b = ev.target.closest('[data-copy],[data-close-fresh]'); if (!b) return;
-      if (b.dataset.closeFresh !== undefined) { $('#key-fresh').hidden = true; $('#key-fresh').innerHTML = ''; return; }
-      navigator.clipboard.writeText(b.dataset.copy === 'key' ? k.key : cc).then(() => toast('Copied'), () => toast('Select it and copy it', 'bad')); };
+    showKey(await api('/api/keys', json('POST', {name})), true);
   } catch (e) { toast(e.message, 'bad'); }
   loadKeys();
 };
@@ -2356,6 +2398,12 @@ $('#key-list').onclick = async e => {
     const name = await ask({title: `Rename ${rn.dataset.name}`, body: 'The key itself stays the same. New changes are recorded under the new name; earlier ones keep the old name.', ok: 'Rename', value: rn.dataset.name});
     if (!name?.trim() || name.trim() === rn.dataset.name) return;
     try { await api(`/api/keys/${rn.dataset.rename}`, json('PATCH', {name})); toast('Key renamed.'); } catch (err) { toast(err.message, 'bad'); }
+    return loadKeys();
+  }
+  const rg = e.target.closest('[data-regen]');
+  if (rg) {
+    if (!await ask({title: `Regenerate the key for ${rg.dataset.name}?`, body: 'The current key stops working immediately, and the agent is locked out until you give it the new one. Its name, permissions and history stay.', ok: 'Regenerate', danger: true})) return;
+    try { showKey(await api(`/api/keys/${rg.dataset.regen}/regenerate`, {method: 'POST'}), false); } catch (err) { toast(err.message, 'bad'); }
     return loadKeys();
   }
   const b = e.target.closest('[data-revoke]'); if (!b) return;
@@ -3173,6 +3221,7 @@ async function refreshCounts() {
   $('#scount').textContent = sr?.count || '';
   $('#pcount').textContent = ps.length || ''; $('#dcount').textContent = dueNow(du).length || '';
   $('#tbadge').textContent = ts ? ts.reduce((a, t) => a + t.items.length, 0) || '' : '';  // optional (Settings), off by default
+  return inboxSig(ps, du, $('#scount').textContent);
 }
 async function status() {
   const s = await api('/api/status');
@@ -3196,25 +3245,38 @@ navigator.serviceWorker?.register('/sw.js').catch(e => console.warn('offline rea
   // the Changes view follows new agent edits too, redrawn only when the list changed
   const refreshChanges = async () => { if (view !== 'changes') return; const before = JSON.stringify(changes);
     await fetchChanges(); if (JSON.stringify(changes) !== before) loadChanges(false); };
-  setInterval(() => { if (!document.hidden) { refreshTree().catch(() => {}); loadChats(); loadChannels(); refreshChanges().catch(() => {}); loadTemplates().catch(() => {}); } }, 15000);
+  // so does the Inbox, unless the owner is in the middle of something there
+  const refreshInbox = async () => { if (view !== 'inbox') return; await refreshTree();
+    if (await refreshCounts() !== inboxSeen && view === 'inbox' && !document.querySelector('dialog[open], #v-inbox :disabled, #v-inbox .sug:not([hidden])')) await loadInbox(true); };
+  let wrote = 0; agentWrote = () => { clearTimeout(wrote); wrote = setTimeout(() => (view === 'inbox' ? refreshInbox() : refreshCounts()).catch(() => {}), 1000); };
+  setInterval(() => { if (!document.hidden) { refreshInbox().catch(() => {}); refreshTree().catch(() => {}); loadChats(); loadChannels(); refreshChanges().catch(() => {}); loadTemplates().catch(() => {}); } }, 15000);
   setInterval(() => { status(); refreshCounts(); }, 60000);
-  resync = () => { agentStream(); refreshTree().catch(() => {}); refreshChanges().catch(() => {}); loadChats(); loadChannels(); refreshCounts().catch(() => {}); status().catch(() => {}); pollIndex(); loadTemplates().catch(() => {}); };
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshCounts().catch(() => {}); refreshTree().catch(() => {}); loadChats(); loadChannels(); } });
+  resync = () => { agentStream(); refreshInbox().catch(() => {}); refreshTree().catch(() => {}); refreshChanges().catch(() => {}); loadChats(); loadChannels(); refreshCounts().catch(() => {}); status().catch(() => {}); pollIndex(); loadTemplates().catch(() => {}); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshInbox().catch(() => {}); refreshCounts().catch(() => {}); refreshTree().catch(() => {}); loadChats(); loadChannels(); } });
   agentStream();
   route(true);
   window.addEventListener('popstate', () => route(false));
 })();
 // ---------- inbox triage ----------
-let inboxRows = [], chatOn = null;
-async function loadInbox() {
+let inboxRows = [], chatOn = null, inboxLoad = 0, inboxSeen = '';
+// what the Inbox is showing, in short: when this differs, something came or went
+const inboxSig = (ps, du, asks) => JSON.stringify([SIDES.map(s => paths[s].filter(p => p.startsWith(DIR.inbox))), ps.map(p => p.id), dueNow(du), asks || 0]);
+async function loadInbox(auto) {  // auto: redrawn under the owner's eyes, so ticked rows, open diffs and the keyboard's place stay
+  const load = ++inboxLoad;
   if (chatOn === null) await status().catch(() => {});
-  let ps, du; [inboxRows, ps, du] = await Promise.all([api('/api/inbox'), api('/api/proposals'), api('/api/due')]);
-  const dn = dueNow(du);
+  const [rows, ps, du] = await Promise.all([api('/api/inbox'), api('/api/proposals'), api('/api/due')]);
+  if (load !== inboxLoad) return;
+  const dn = dueNow(du), same = (a, b) => ['side', 'path', 'kind', 'date', 'raw'].every(k => a[k] === b[k]);
+  const order = x => [x.date, x.side, x.path, String(x.line).padStart(6, '0')].join('\n');
+  const ticked = auto ? (dueShown.inbox?.items || []).filter(x => x.done && !dn.some(y => same(x, y))) : [];
+  const dueList = ticked.length ? [...dn, ...ticked].sort((a, b) => order(a) < order(b) ? -1 : 1) : dn;
   let asks = [];  // agents asking for a secret; Bitwarden is only called when somebody does
   if (DIR.bitwarden) { const {count} = await api('/api/bitwarden/pending'); $('#scount').textContent = count || '';
-    if (count) asks = (await bwCatalog().catch(() => null))?.pending || [[null, count]]; }
+    if (count) asks = (await bwCatalog().catch(() => null))?.pending || [[null, count]];
+    if (load !== inboxLoad) return; }
+  inboxRows = rows; inboxSeen = inboxSig(ps, du, $('#scount').textContent);
   $('#icount').textContent = inboxRows.length || ''; $('#pcount').textContent = ps.length || ''; $('#dcount').textContent = dn.length || '';
-  const dueHtml = dn.length ? `<div class="glabel dhd">Due or overdue <button class="btn dcopyall" data-dl="inbox" title="Copy instructions for all of them, for an AI agent with hjernefnutt's MCP tools">Copy all</button></div><div class="dlist">${dueRows(dn, du.today, 'inbox')}</div>` : '';
+  const dueHtml = dueList.length ? `<div class="glabel dhd">Due or overdue <button class="btn dcopyall" data-dl="inbox" title="Copy instructions for all of them, for an AI agent with hjernefnutt's MCP tools">Copy all</button></div><div class="dlist">${dueRows(dueList, du.today, 'inbox')}</div>` : '';
   // approvals first: they wait on you just like unsorted notes do (the same proposals as on the Proposals page)
   const waiting = ps.length || asks.length ? `<div class="glabel">Waiting for your approval</div>${asks.map(([r, k]) => !r ? `<p class="note-msg">${k} secret request${k === 1 ? '' : 's'}: Bitwarden can't be reached, so ${k === 1 ? 'it' : 'they'} can't be shown yet.</p>`
       : `<div class="icard pin"><div class="t">${I.key} ${r.id === 'create' ? 'New secret' : esc(r.name)}</div><div class="pv">${badge(k.name)} wants to ${esc(bwWants(r, k))}</div>
@@ -3224,6 +3286,9 @@ async function loadInbox() {
       <div class="acts"><button class="btn p" data-pa="approve" data-id="${esc(p.id)}">Approve</button><button class="btn" data-pa="reject" data-id="${esc(p.id)}">Reject</button></div></div>`).join('')}
     ${inboxRows.length ? '<div class="glabel" style="margin-top:22px">Notes to sort</div>' : ''}` : '';
   const what = [dn.length ? `${dn.length} thing${dn.length === 1 ? '' : 's'} due or overdue` : '', ps.length ? `${ps.length} change${ps.length === 1 ? '' : 's'} waiting for your approval` : '', asks.length ? `${$('#scount').textContent} secret request${$('#scount').textContent === '1' ? '' : 's'}` : '', `${inboxRows.length} note${inboxRows.length === 1 ? '' : 's'} waiting in ${esc(DIR.inbox)}`].filter(Boolean).join(', ');
+  const cards = () => $$('#v-inbox .drow, #v-inbox .icard'), id = c => [c.dataset.path, c.querySelector('[data-id]')?.dataset.id, c.querySelector('[data-kid]')?.dataset.kid, c.querySelector('.t, .tx')?.textContent].join('|');
+  const parts = c => [...c.querySelectorAll('button, input, summary')], had = auto && document.activeElement?.closest('#v-inbox .drow, #v-inbox .icard');
+  const place = had && [id(had), parts(had).indexOf(document.activeElement)], unfolded = auto ? cards().filter(c => c.querySelector('details[open]')).map(id) : [];
   $('#v-inbox').innerHTML = `<div class="page"><h1>Inbox</h1>
     <div class="sub">${what}. The suggested folders are where the most similar notes live.</div>${dueHtml}${waiting}
     ${inboxRows.map((n, i) => `<div class="icard" data-i="${i}"><div class="t" data-open>${n.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(n.side)}/${esc(split(n.path)[0])}</span>${esc(split(n.path)[1])}</div>
@@ -3231,7 +3296,9 @@ async function loadInbox() {
       <div class="acts">${n.suggest.map(d => `<button class="btn" data-to="${esc(d)}" title="Move to ${esc(n.side + '/' + d)}">${I.folder.replace('class="i"', 'class="i sm"')}${esc(d)}</button>`).join('')}
         <button class="btn" data-act="move">Move to…</button><button class="btn" data-act="archive">Archive</button>
         ${chatOn ? `<button class="btn" data-act="suggest" title="Ask the local model for a folder, name, tags and links">Suggest</button>` : ''}</div><div class="sug" hidden></div></div>`).join('')
-      || (ps.length || asks.length || dn.length ? '' : '<p class="note-msg">Inbox is empty.</p>')}</div>`;
+      || (ps.length || asks.length || dueList.length ? '' : '<p class="note-msg">Inbox is empty.</p>')}</div>`;
+  for (const c of cards()) { if (unfolded.includes(id(c))) c.querySelector('details').open = true;
+    if (place && id(c) === place[0]) parts(c)[place[1]]?.focus({preventScroll: true}); }
 }
 $('#v-inbox').onclick = async e => {
   const sa = e.target.closest('[data-ask]');
@@ -3400,7 +3467,7 @@ function openLive() {
   if (live.ready) { liveKeys(); liveRender(); }
 }
 // One stream of MCP calls for the whole page: it fills the Live view and makes the Agents button pulse while agents work.
-let agentES = null, beatTimer = 0;
+let agentES = null, beatTimer = 0, agentWrote = () => {};  // agentWrote: an agent just changed or asked for something, so the counts and the Inbox may be old
 function beat(recs) {  // pulse for a minute after the newest call (history older than that doesn't count)
   const newest = Math.max(...recs.map(r => Date.parse(r.time) || 0)), left = 60e3 - (Date.now() - newest);
   if (left <= 0) return;
@@ -3417,7 +3484,7 @@ function agentStream() {
   agentES.addEventListener('reset', () => { live.recs = []; live.lastShown = null; live.ready = false; first = true; });
   agentES.onmessage = e => { batch.push(JSON.parse(e.data)); if (batch.length === 1) setTimeout(() => {  // the history arrives as one burst: handle it in one go
     const b = batch; batch = []; beat(b);
-    if (first) { first = false; live.recs.push(...b); live.ready = true; if (view === 'live') { liveKeys(); liveRender(); } } else liveAdd(b); }); };
+    if (first) { first = false; live.recs.push(...b); live.ready = true; if (view === 'live') { liveKeys(); liveRender(); } } else { liveAdd(b); if (b.some(r => LKIND(r.tool) === 'write')) agentWrote(); } }); };
 }
 async function loadActivity() {
   const el = $('#v-activity'), sub = 'What agents did over MCP. Your own use of the web UI is not counted.';

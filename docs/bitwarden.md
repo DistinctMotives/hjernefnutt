@@ -118,7 +118,8 @@ Deleting doesn't revoke the credential: an agent that already read it can still 
 2. Call `list_secrets` from an agent and then `request_secret(secret_id, mode="read")`. For both read and
    update access request `mode="write"`. Requests only record the key ID, secret ID and requested level.
 3. The request waits in your **Inbox** and counts in the bell. Choose **Give access…** and pick how long: 15 minutes to 30 days (1 hour by default),
-   or Permanent. Dismissing a request preserves any existing grant. To change or revoke a grant, open the secret and choose **Change**.
+   or Permanent. Dismissing a request preserves any existing grant. **Checked out**, at the top of the Secrets page, shows what each key can
+   use right now and how long it has left, with **Revoke** on every line. To change a grant, open the secret and choose **Change**.
 4. Call `list_secrets` again to check the grant. Try `read_secret` with the dummy ID. Revoke it and verify
    that the same call fails. A grant follows the two IDs through renames. A recreated key starts with no grants.
 5. To add credentials, call `request_create_secret(folder="Media")`, or leave out `folder`. Repeat to check approval.

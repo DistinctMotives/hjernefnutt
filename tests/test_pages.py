@@ -304,6 +304,71 @@ def test_tick_what_is_due_in_the_inbox(server):
         page.context.close()
 
 
+def test_inbox_follows_along(server):
+    """What comes in shows up while the Inbox is open; a ticked row, its undo and the keyboard's place survive the redraw."""
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        put = "([path, content]) => api('/api/note/mcp/' + path, json('PUT', {content}))"
+        page.evaluate(put, ["projects/follow.md", "# Follow\n\n- [ ] first 📅 2026-01-05\n"])
+        page.goto(server + "/#/inbox")
+        page.reload()
+        first = page.locator("#v-inbox .drow", has_text="first")
+        first.locator("input").click()
+        sync_api.expect(first).to_have_class("drow done")
+        sync_api.expect(first.locator("input")).to_be_focused()
+        page.evaluate(put, ["projects/follow-2.md", "# Follow 2\n\n- [ ] second 📅 2026-01-04\n"])
+        page.evaluate(put, ["inbox/just-in.md", "# Just in\n"])
+        page.evaluate("() => { document.dispatchEvent(new Event('visibilitychange')); }")  # as when the tab is shown again; else every 15 s
+        sync_api.expect(page.locator("#v-inbox .drow", has_text="second")).to_be_visible()
+        sync_api.expect(page.locator("#v-inbox .icard", has_text="just-in")).to_be_visible()
+        sync_api.expect(first).to_have_class("drow done")
+        sync_api.expect(first.locator("input")).to_be_focused()
+        first.locator("input").click()
+        sync_api.expect(first).to_have_class("drow")
+        assert "- [ ] first" in page.evaluate("async () => (await api('/api/note/mcp/projects/follow.md')).content")
+        page.context.close()
+
+
+def test_checked_out_secrets(server):
+    """The Secrets page lists each key's access with the time left, soonest first, and revokes from there."""
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        if not page.evaluate("DIR.bitwarden"):
+            pytest.skip("needs the Bitwarden SDK")
+        now, saved = int(time.time()), []
+        fid, inside, alone = "folder:" + str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+        grant = lambda minutes: {"mode": "read", "until": now + minutes * 60 if minutes else None}
+        rows = [{"id": "create", "name": "Create new secrets"}, {"id": fid, "name": "Media", "grants": {"k2": grant(3000)}},
+                {"id": inside, "name": "INSIDE", "folder": fid, "grants": {"k1": grant(150), "k2": grant(20)}},
+                {"id": alone, "name": "ALONE", "grants": {"k1": grant(0), "k2": grant(-5)}}]
+        keys = [{"id": "k1", "name": "scout"}, {"id": "k2", "name": "coder"}]
+        page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={"enabled": True, "keys": keys, "rows": rows}))
+
+        def access(route):
+            saved.append(route.request.post_data_json)
+            next(r for r in rows if r["id"] == saved[-1]["sid"])["grants"].pop(saved[-1]["kid"])
+            route.fulfill(json={"ok": True})
+
+        page.route("**/api/bitwarden/access", access)
+        page.goto(server + "/#/secrets")
+        page.reload()
+        lines = page.locator("#bw-now > .bw-list .bw-line")
+        sync_api.expect(lines).to_have_count(3)
+        for i, (who, what, left) in enumerate([("coder", "INSIDE", "20 min left"), ("scout", "INSIDE", "2 h 30 min left"), ("coder", "Media", "2 days left")]):
+            assert all(x in lines.nth(i).inner_text() for x in (who, what, left)), lines.nth(i).inner_text()
+        page.locator("#bw-now summary").click()  # permanent access is folded away
+        sync_api.expect(page.locator("#bw-now details .bw-line")).to_contain_text("ALONE")
+        lines.nth(0).get_by_text("Revoke").click()
+        sync_api.expect(lines).to_have_count(2)
+        lines.nth(0).get_by_text("Revoke").click()
+        sync_api.expect(lines).to_have_count(1)
+        # the folder lets coder in too, so it has to be blocked; scout has nothing but its own grant
+        assert [(x["kid"], x["mode"]) for x in saved] == [("k2", "deny"), ("k1", "inherit")]
+        page.context.close()
+
+
 def test_secret_requests_in_inbox(server):
     """Requests wait in the Inbox; the dialog starts from what was asked, and access can also be given unasked."""
     with sync_api.sync_playwright() as p, p.chromium.launch() as browser:

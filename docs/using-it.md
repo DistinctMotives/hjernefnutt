@@ -100,7 +100,7 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
 ### Keeping it tidy
 
 - **Inbox:** notes waiting to be filed, with a suggested folder for each, plus anything due, with a checkbox to
-  complete it, and anything waiting for approval.
+  complete it, and anything waiting for approval. New items appear while the page is open.
 - **Tasks:** every open task in both vaults, dated ones first, with Push 1 week and Copy for an agent. Tasks for an
   agent show its name in its colour; chips filter by who a task is for (yours, or one agent's), and Assign hands one of
   your tasks in the mcp vault to an agent by writing `@name` into it.

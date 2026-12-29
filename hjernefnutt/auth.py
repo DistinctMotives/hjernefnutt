@@ -158,6 +158,18 @@ class ApiKeys:
             self._save()
         return {**self.public(k), "key": raw}
 
+    def regenerate(self, kid: str) -> dict:
+        """A new raw key in place of the old one, which stops working at once. The id stays, and with it the name, access
+        and secret grants. `last_used` starts over: "never" until the agent has the new key."""
+        raw = "hf_" + secrets.token_urlsafe(32)
+        with self.lock:
+            k = next((k for k in self.keys if k["id"] == kid), None)
+            if not k:
+                raise FileNotFoundError(kid)
+            k.update(hash=self._hash(raw), prefix=raw[:7], created=int(time.time()), last_used=None, last_saved=None)
+            self._save()
+            return {**self.public(k), "key": raw}
+
     def revoke(self, kid: str):
         with self.lock:
             before = len(self.keys)

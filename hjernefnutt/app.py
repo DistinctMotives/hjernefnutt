@@ -691,6 +691,14 @@ def patch_key(kid: str, body: KeyPatch):
     return {"ok": True}
 
 
+@app.post("/api/keys/{kid}/regenerate")
+def regenerate_key(kid: str):
+    try:
+        return keys.regenerate(kid)
+    except FileNotFoundError:
+        raise HTTPException(404, "no such key")
+
+
 @app.delete("/api/keys/{kid}")
 def revoke_key(kid: str):
     keys.revoke(kid)
