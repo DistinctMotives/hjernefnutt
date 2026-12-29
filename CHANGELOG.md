@@ -2,6 +2,16 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.102 (2026-12-29)
+
+Answer an agent's secret request from your phone, without opening the app.
+
+- **Popups for secret requests:** turn them on in Settings, on each phone or computer that should get them. A notification appears when an agent asks for a secret, also when hjernefnutt is closed.
+- **Allow 1 hour** and **Dismiss** are in the popup. Tap the popup itself to open the Inbox and choose another duration. A popup whose request has changed or was already answered can't give access.
+- The push that goes through your browser's push service is empty. Your device fetches the text from your own server, with your login.
+- Needs Bitwarden connected, HTTPS, and a server that can reach the internet. See [docs/bitwarden.md](https://github.com/DistinctMotives/hjernefnutt/blob/main/docs/bitwarden.md#popups-on-your-phone-or-computer).
+- Tested in Chromium on a computer, not yet on a phone.
+
 ## 0.0.101 (2026-12-29)
 
 See and end secret access in one place, replace an API key without losing its permissions or history, and an Inbox that keeps itself up to date.
