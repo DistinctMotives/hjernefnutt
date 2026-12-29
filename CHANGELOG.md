@@ -2,6 +2,17 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.103 (2026-12-29)
+
+Popups for secret requests: a fix for Firefox on Android, and you choose how long Allow lasts.
+
+- **Popups allow a secret for** in Settings sets what the Allow button in a popup gives, from 15 minutes to a day. It was always one hour. The button shows the time.
+- Firefox on Android got a new push address each time hjernefnutt was opened, which may have kept popups from arriving. It now keeps its address. If you use popups there, turn them off and on once in Settings after updating.
+- When the browser refuses notifications, the message says where to allow them, and tells a block from a question you didn't answer.
+- A popup you swiped away can no longer keep a later one from showing.
+- The server log has a line for every push, with the push service and its answer. It no longer contains devices' push addresses or the full `NOTIFY_URL`.
+- The agent guide template tells agents to keep finished work out of "Open items", where every bullet counts as a task.
+
 ## 0.0.102 (2026-12-29)
 
 Answer an agent's secret request from your phone, without opening the app.
