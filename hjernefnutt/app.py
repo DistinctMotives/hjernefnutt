@@ -412,6 +412,23 @@ async def setup_bitwarden(request: Request):
     return JSONResponse({"project": name}, headers={"Cache-Control": "no-store"})
 
 
+class SecretNaming(BaseModel):
+    action: Literal["enable", "disable", "restore"]
+    revision: str
+    preview: bool = True
+
+
+@app.post("/api/bitwarden/naming")
+def secret_naming(body: SecretNaming):
+    if not secrets_access:
+        raise HTTPException(404)
+    count = secrets_access.naming(body.action, body.revision, preview=body.preview)
+    if not body.preview:
+        mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
+                                      "tool": "secret_naming", "args": {"action": body.action, "count": count}, "ms": 0})
+    return {"count": count}
+
+
 class SecretFolder(BaseModel):
     action: Literal["new", "rename", "move", "delete"]
     fid: str = ""

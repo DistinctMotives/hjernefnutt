@@ -96,6 +96,31 @@ To let an agent add secrets without asking first, open **Agents that may add sec
 Turn it on from the right-click menu of a secret, a folder or **secrets** itself, or with the checkbox on its page. On a folder or on
 everything it also covers secrets added later. The closest setting wins, so you can turn it on for everything and off for one folder or secret.
 
+## Recover folders from Bitwarden names
+
+**Include folders in Bitwarden names** at the bottom of **Secrets** is off by default for each project.
+Turn it on to store a secret named `Plex` in the Media folder as `Media/Plex` in Bitwarden. Hjernefnutt and MCP still show `Plex`.
+Moves and folder renames update the Bitwarden keys. Deleting a folder or turning the option off removes the corresponding prefixes.
+Turning it off keeps your local folders. The secrets stay in the same Bitwarden project.
+
+Before confirming, check the number of affected names. Other applications that look up keys by name may need updating.
+Keep a backup of the access file and avoid concurrent edits in Bitwarden. Its SDK requires a full update to change a name,
+so hjernefnutt reads each affected secret in memory and sends back the same value and note with the new name.
+If the batch stops halfway, local permissions stay in place. Retry the switch or use **Repair names** to match the current
+local folders, then repeat any interrupted move or folder rename. Keep the current access file while retrying.
+
+On a fresh installation, connect the same project and choose **Restore folders from Bitwarden** before setting up any
+permissions or folders. Only use this for a project that already uses these prefixes. The first slash separates the folder
+from the name. In folder names, `%` and `/` are stored as `%25` and `%2F`. A loose name containing a slash gets an extra
+leading slash. For example, `/Office/Printer` represents the unfiled secret `Office/Printer`.
+Restore turns on the option and rebuilds nonempty folders without granting any access. It cannot recover empty folders,
+API keys, permissions or requests. Keep backing up the files listed above. Manage folder changes in hjernefnutt.
+An external name change never grants access through a folder.
+
+For offline administration, stop the web app and run `python -m hjernefnutt.secret_names enable` in the same environment
+with the same mounts and SDK. It prints counts only. Repeat with `--apply` to migrate and verify, then restart the app.
+Use `disable` to undo prefixes or `restore` to recover on a clean install. Never run the command alongside a live writer.
+
 ## Popups on your phone or computer
 
 Turn on **Popups for secret requests** in Settings, on each device that should get them. When an agent asks for a secret, or to add one, a

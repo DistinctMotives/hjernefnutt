@@ -555,6 +555,19 @@ def test_secrets_sidebar(server):
         page.get_by_role("button", name="Open Secrets").click()
         sync_api.expect(page.locator("#settings")).to_be_hidden()
         sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Secrets")
+        def naming(route):
+            data = route.request.post_data_json
+            assert data["revision"] == "test" and data["action"] == "enable"
+            if not data["preview"]:
+                rows[0]["prefixes"] = True
+            route.fulfill(json={"count": 1})
+
+        page.route("**/api/bitwarden/naming", naming)
+        page.locator("[data-prefixes]").click()
+        sync_api.expect(page.locator("#ask-b")).to_contain_text("rename 1 secret in Bitwarden")
+        with page.expect_response("**/api/bitwarden/catalog"):
+            page.locator("#ask-ok").click()
+        sync_api.expect(page.locator("[data-prefixes]")).to_be_checked()
         page.locator("#secret-nav").click()
         assert page.url.endswith("#/secrets")
         folder = page.locator(f'#secret-tree [data-fid="{fid}"]')

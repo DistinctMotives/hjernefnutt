@@ -765,6 +765,12 @@ def test_bitwarden_owner_only(app, client, tmp_path, monkeypatch):
     req = {"sid": provider.sid, "kid": user["id"], "mode": "read", "minutes": 10}
     agent = TestClient(app.app, headers={"Authorization": "Bearer " + user["key"], "X-Hjernefnutt": "1"})
     assert agent.post("/api/bitwarden/catalog").status_code == 401
+    naming = {"action": "enable", "revision": access.revision({})}
+    assert agent.post("/api/bitwarden/naming", json={**naming, "preview": False}).status_code == 401
+    assert client.post("/api/bitwarden/naming", json=naming).json() == {"count": 0}
+    assert not access.path.exists()
+    assert client.post("/api/bitwarden/naming", json={**naming, "preview": False}).is_success
+    assert access.catalog()[0]["prefixes"]
     assert agent.post("/api/bitwarden/access", json=req).status_code == 401
     assert client.post("/api/bitwarden/access", json=req).status_code == 200
     catalog = client.post("/api/bitwarden/catalog")

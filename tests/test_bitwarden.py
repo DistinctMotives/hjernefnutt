@@ -155,6 +155,9 @@ def test_provider_with_sdk_wire_format(tmp_path, monkeypatch, region, domain):
                 else:
                     if op.get("update"):
                         assert op["update"]["note"] == "keep me" and op["update"]["projectIds"] == [project]
+                        if op["update"]["key"] == "Group/Test":
+                            assert op["update"]["value"] == "example"
+                            return json.dumps(dict(success=True, data={**secret, "key": "Group/Test"}))
                     result = secret
             return json.dumps(dict(success=True, data=result))
 
@@ -164,6 +167,9 @@ def test_provider_with_sdk_wire_format(tmp_path, monkeypatch, region, domain):
     assert eu.perform("read", sid, "", "") == {"value": "example"}
     assert eu.perform("update", sid, "fresh", "") == {"updated": True}
     assert eu.perform("create", "create", "test", "Test") == {"id": sid}
+    eu.rename({sid: ("Test", "Group/Test")})
+    with pytest.raises(bitwarden.Unavailable):
+        eu.rename({sid: ("Stale", "Group/Test")})
     assert eu.delete([sid]) == [sid]
     refuse = True
     assert eu.delete([sid]) == []
@@ -370,3 +376,138 @@ def test_region_mismatch_rejected_before_login(tmp_path, monkeypatch):
     assert name == "us" and access.provider.region == "us"
     _, eu = bitwarden.configure(path, None, url.replace(".com/", ".eu/"), "dummy")
     assert eu.path != access.path and eu.provider.scope == f"{org}-{project}"
+
+
+class NamedSecrets:
+    def __init__(self):
+        self.names = {str(uuid4()): n for n in ("Token", "Old/Token", "a/b", "Loose")}
+        self.fail = False
+
+    def catalog(self):
+        return self.names.copy()
+
+    def rename(self, changes):
+        for sid, (old, new) in changes.items():
+            assert self.names[sid] == old
+            self.names[sid] = new
+            if self.fail:
+                raise RuntimeError("provider error with sensitive details")
+
+    def perform(self, action, sid, value, name):
+        assert action == "create"
+        sid = str(uuid4())
+        self.names[sid] = name
+        return {"id": sid}
+
+
+def test_prefix_migration_and_recovery(setup, tmp_path):
+    a, kid, _ = setup
+    a.provider = p = NamedSecrets()
+    original = p.catalog()
+    one, two, loose, plain = original
+
+    def change(action, **kw):
+        return a.folder(action, revision=a.catalog()[0]["revision"], **kw)
+
+    def sync(action, **kw):
+        return a.naming(action, a.catalog()[0]["revision"], **kw)
+
+    fid = change("new", name="Old")
+    change("move", fid=fid, ids=[one, two])
+    a.set_access(fid, kid, "read", 0)
+    a.set_access(two, kid, "block", 0)
+    grants = a._state()
+    assert p.names == original and sync("enable", preview=True) == 3 and a._state() == grants
+    assert sync("enable") == 3 and sync("enable") == 0
+    assert list(p.names.values()) == ["Old/Token", "Old/Old/Token", "/a/b", "Loose"]
+    assert a._state() == {**grants, "naming": {"enabled": True}}
+    assert [r["name"] for r in a.catalog(kid)] == ["Token"]
+    assert [r["name"] for r in a.catalog() if r["id"] in original] == list(original.values())
+    change("rename", fid=fid, name="100%/Media")
+    assert p.names[one] == "100%25%2FMedia/Token"
+    change("move", ids=[two])
+    assert p.names[two] == "/Old/Token"
+    owner = a.create("new", "dummy", fid)
+    a.set_access("create", kid, "once", 0, "100%/Media")
+    agent = a.call(kid, "create", "create", name="agent", value="dummy", folder="100%/media")["id"]
+    assert p.names[agent] == "100%25%2FMedia/agent" and p.names[owner] == "100%25%2FMedia/new"
+    restored = bitwarden.Access(p, tmp_path / "fresh.json", a.keys)
+    assert restored.catalog()[0]["can_restore"]
+    assert restored.naming("restore", restored.revision({})) == 3
+    assert not restored.folders(kid) and not restored.catalog(kid)
+    rows = {r["id"]: r for r in restored.catalog()}
+    assert rows[rows[agent]["folder"]]["name"] == "100%/Media"
+    assert rows[two]["name"] == "Old/Token" and rows[loose]["name"] == "a/b"
+    with pytest.raises(ValueError):
+        sync("restore")
+    change("delete", fid=fid)
+    assert p.names[agent] == "agent" and p.names[one] == "Token"
+    assert sync("disable") == 2
+    assert all(p.names[sid] == name for sid, name in original.items())
+
+
+def test_interrupted_rename_does_not_change_access(setup):
+    a, kid, _ = setup
+    a.provider = p = NamedSecrets()
+    ids = list(p.names)
+    rev = lambda: a.catalog()[0]["revision"]
+    fid = a.folder("new", name="Private", revision=rev())
+    a.set_access(fid, kid, "read", 0)
+    a.naming("enable", rev())
+    before = p.catalog()
+    p.fail = True
+    with pytest.raises(bitwarden.Unavailable, match="Bitwarden unavailable"):
+        a.folder("move", fid=fid, ids=ids, revision=rev())
+    assert a.catalog()[0]["unfinished"] and not a.catalog(kid)
+    assert "sensitive" not in a.path.read_text() and "Token" not in a.path.read_text()
+    with pytest.raises(ValueError, match="Finish syncing"):
+        a.folder("rename", fid=fid, name="Other", revision=rev())
+    p.fail = False
+    assert a.naming("enable", rev()) == 1 and p.names == before
+    a.folder("move", fid=fid, ids=ids, revision=rev())
+    p.fail = True
+    with pytest.raises(bitwarden.Unavailable):
+        a.naming("disable", rev())
+    p.fail = False
+    assert a.naming("disable", rev()) == len(ids) - 1
+    assert [r["name"] for r in a.catalog(kid)] == ["Token", "Old/Token", "a/b", "Loose"]
+
+
+def test_prefix_failed_enable_retry_and_stale_revision(setup):
+    a, kid, _ = setup
+    a.provider = p = NamedSecrets()
+    fid = a.folder("new", name="Old", revision=a.revision({}))
+    a.folder("move", fid=fid, ids=list(p.names), revision=a.revision(a._state()))
+    stale = a.revision(a._state())
+    p.fail = True
+    with pytest.raises(bitwarden.Unavailable):
+        a.naming("enable", stale)
+    with pytest.raises(ValueError, match="Permissions changed"):
+        a.naming("enable", stale)
+    p.fail = False
+    assert a.naming("enable", a.revision(a._state())) == 3
+    assert list(p.names.values()) == ["Old/Token", "Old/Old/Token", "Old/a/b", "Old/Loose"]
+    assert not a.catalog()[0]["unfinished"]
+
+
+def test_offline_migration(tmp_path, monkeypatch, capsys):
+    import sys
+    from hjernefnutt import secret_names
+
+    p = NamedSecrets()
+    p.scope = "test"
+    monkeypatch.setattr(secret_names, "Bitwarden", lambda path: p)
+    monkeypatch.setenv("FILES_DIR", str(tmp_path))
+    path = tmp_path / "bitwarden-test.json"
+    sid = next(iter(p.names))
+    state = {"folder:1": {"name": "Media"}, sid: {"folder": "folder:1", "grants": {"k": {"mode": "read"}}}}
+    path.write_text(json.dumps(state))
+    monkeypatch.setattr(sys, "argv", ["secret_names", "enable"])
+    secret_names.main()
+    assert json.loads(path.read_text()) == state and p.names[sid] == "Token"
+    sys.argv.append("--apply")
+    secret_names.main()
+    assert p.names[sid] == "Media/Token" and json.loads(path.read_text())[sid] == state[sid]
+    secret_names.main()
+    log = capsys.readouterr().out
+    assert "preview: 3 affected" in log and "applied: 0 affected" in log and "Token" not in log

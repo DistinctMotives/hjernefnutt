@@ -1,9 +1,10 @@
-"""Owner-managed grants. Only opaque IDs, permissions and pending requests persist locally."""
+"""Owner-managed grants. Secret values stay in Bitwarden. Folder names and access rules are local."""
 import hashlib
 import json
 import re
 import threading
 import time
+from copy import deepcopy
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -69,6 +70,19 @@ class Bitwarden:
         api.update(org, secret.id, secret.key, value, secret.note, [project])
         return {"updated": True}
 
+    def rename(self, changes):
+        """Bitwarden requires the entire secret even for a key change. Never return or log the payload."""
+        api, org, project = self.connect()
+        for sid, (old, new) in changes.items():
+            secret = api.get(UUID(sid)).data
+            if (secret.organization_id != org or secret.project_id != project or str(secret.id) != sid
+                    or secret.key != old):
+                raise Unavailable()
+            saved = api.update(org, secret.id, new, secret.value, secret.note, [project]).data
+            if (saved.key != new or saved.id != secret.id or saved.project_id != project
+                    or saved.value != secret.value or (saved.note or "") != (secret.note or "")):
+                raise Unavailable()
+
     def delete(self, ids):
         """Move secrets to Bitwarden's trash. Returns the ones it took; it can refuse some and delete the rest."""
         api, org, project = self.connect()
@@ -130,32 +144,134 @@ class Access:
         fid = self._find_folder(state, name)
         return self._grant(state[fid], key).get("mode") == "write" if fid else not grant.get("once")
 
-    def folder(self, action, fid="", name="", ids=(), revision=""):
-        if action == "move" and (not ids or not set(ids) <= remote(self.provider.catalog).keys()):
-            raise ValueError("Refresh the secrets list")
+    @staticmethod
+    def _prefix(folder, name):
+        # Reserve the first slash. A leading slash quotes a loose name that itself contains a slash.
+        if folder:
+            return folder.replace("%", "%25").replace("/", "%2F") + "/"
+        return "/" if "/" in name else ""
+
+    @classmethod
+    def _stored(cls, state, folder, name):
+        if not state.get("naming", {}).get("enabled"):
+            return name
+        key = cls._prefix(folder, name) + name
+        if len(key) > 500:
+            raise Refused("The Bitwarden name with its folder is too long. Shorten the name first.")
+        return key
+
+    @classmethod
+    def _display(cls, state, sid, raw):
+        naming = state.get("naming", {})
+        pending = naming.get("pending", {}).get(sid)
+        if pending:
+            try:
+                return raw[pending[cls.revision(raw)]:]
+            except KeyError:
+                raise Unavailable("A key changed in Bitwarden during sync. Restore its previous name before retrying.") from None
+        if not naming.get("enabled"):
+            return raw
+        folder = state.get(state.get(sid, {}).get("folder"), {}).get("name", "")
+        prefix = cls._prefix(folder, raw)
+        return raw.removeprefix(prefix)
+
+    @classmethod
+    def _restore(cls, state, names):
+        # Only restore into a clean project. A Bitwarden key must never select an existing grant.
+        if state:
+            raise ValueError("Restore requires a project without local permissions or folders.")
+        for sid, raw in names.items():
+            head, sep, leaf = raw.partition("/")
+            if not sep or not head:
+                continue
+            folder = cls._folder_name(head.replace("%2F", "/").replace("%25", "%"))
+            if not leaf.strip() or cls._prefix(folder, leaf) + leaf != raw:
+                raise ValueError("Check the folder prefixes in Bitwarden before restoring.")
+            fid = cls._find_folder(state, folder) or f"folder:{uuid4()}"
+            if state.setdefault(fid, {"name": folder})["name"] != folder:
+                raise ValueError("Two Bitwarden folders differ only in case.")
+            state[sid] = {"folder": fid}
+        state["naming"] = {"enabled": True}
+
+    def _sync_names(self, before, after, names, ids, preview=False):
+        changes = {}
+        for sid in ids:
+            raw = names[sid]
+            folder = after.get(after.get(sid, {}).get("folder"), {}).get("name", "")
+            leaf = self._display(before, sid, raw)
+            target = self._stored(after, folder, leaf)
+            if target != raw:
+                changes[sid] = (raw, target)
+        if preview:
+            return len(changes)
+        if changes:
+            # Keep old permissions until the whole batch succeeds. A lost reply is recoverable
+            # even if a name already looked like a prefix. Never persist secret keys or values.
+            pending = before.setdefault("naming", {}).setdefault("pending", {})
+            for sid, (raw, target) in changes.items():
+                leaf = self._display(before, sid, raw)
+                pending[sid] = {self.revision(raw): len(raw) - len(leaf), self.revision(target): len(target) - len(leaf)}
+            _write_private(self.path, before)
+            remote(self.provider.rename, changes)
+        _write_private(self.path, after)
+        return len(changes)
+
+    def naming(self, action, revision, *, preview=False):
         with self.lock:
-            state = self._state()
-            if revision != self.revision(state):
+            before = self._state()
+            if revision != self.revision(before):
                 raise ValueError("Permissions changed. Refresh and try again.")
+            names = remote(self.provider.catalog)
+            state = deepcopy(before)
+            if action == "restore":
+                self._restore(state, names)
+                if not preview:
+                    _write_private(self.path, state)
+                return sum("folder" in r for r in state.values())
+            if action not in ("enable", "disable"):
+                raise ValueError("Unknown naming option")
+            state["naming"] = {"enabled": action == "enable"}
+            return self._sync_names(before, state, names, names, preview)
+
+    def folder(self, action, fid="", name="", ids=(), revision=""):
+        with self.lock:
+            before = self._state()
+            if revision != self.revision(before):
+                raise ValueError("Permissions changed. Refresh and try again.")
+            if before.get("naming", {}).get("pending"):
+                raise ValueError("Finish syncing Bitwarden names on the Secrets page first.")
+            state = deepcopy(before)
             if action != "new" and not (action == "move" and not fid):
                 if not fid.startswith("folder:") or fid not in state:
                     raise ValueError("Unknown folder")
+            affected = {sid for sid, row in state.items() if fid and row.get("folder") == fid}
             if action in ("new", "rename"):
                 name = self._folder_name(name)
-                if self._find_folder({k: v for k, v in state.items() if k != fid}, name):
-                    raise ValueError("Folder name already in use")
                 if action == "new":
                     fid = f"folder:{uuid4()}"
+                    affected.clear()
+                if self._find_folder({k: v for k, v in state.items() if k != fid}, name):
+                    raise ValueError("Folder name already in use")
                 state.setdefault(fid, {})["name"] = name
             elif action == "delete":
                 del state[fid]
-                for row in state.values():
-                    if row.get("folder") == fid:
-                        del row["folder"]
+                for sid in affected:
+                    del state[sid]["folder"]
             elif action == "move":
-                for sid in ids:
+                affected = set(ids)
+                if not affected:
+                    raise ValueError("Refresh the secrets list")
+                for sid in affected:
                     state.setdefault(sid, {})["folder"] = fid
-            _write_private(self.path, state)
+            sync = affected and before.get("naming", {}).get("enabled")
+            if sync or action == "move":
+                names = remote(self.provider.catalog)
+                if action == "move" and not affected <= names.keys():
+                    raise ValueError("Refresh the secrets list")
+            if sync:
+                self._sync_names(before, state, names, affected & names.keys())
+            else:
+                _write_private(self.path, state)
             return fid
 
     @staticmethod
@@ -172,7 +288,8 @@ class Access:
             state = self._state()
             if fid and (not fid.startswith("folder:") or fid not in state):
                 raise ValueError("That folder is gone. Refresh and try again.")
-            sid = remote(self.provider.perform, "create", "", value, name.strip())["id"]
+            stored = self._stored(state, state.get(fid, {}).get("name", ""), name.strip())
+            sid = remote(self.provider.perform, "create", "", value, stored)["id"]
             if fid:
                 state.setdefault(sid, {})["folder"] = fid
                 _write_private(self.path, state)
@@ -180,8 +297,8 @@ class Access:
 
     def delete(self, ids):
         """The owner deletes secrets. Their access rules go too, so one restored in Bitwarden comes back with no agents."""
-        gone = remote(self.provider.delete, ids)
         with self.lock:
+            gone = remote(self.provider.delete, ids)
             state = self._state()
             for sid in gone:
                 state.pop(sid, None)
@@ -213,9 +330,9 @@ class Access:
     def catalog(self, kid=None):
         if kid is not None:
             self._key(kid)
-        names = remote(self.provider.catalog)
         with self.lock:
             state = self._state()
+            names = {sid: self._display(state, sid, raw) for sid, raw in remote(self.provider.catalog).items()}
             if kid is None:
                 gone = [r for sid, r in state.items() if r.get("requests") and sid != "create" and sid not in names]
                 if gone:  # deleted in Bitwarden: nothing is left to approve, so don't keep counting them
@@ -224,6 +341,10 @@ class Access:
                     _write_private(self.path, state)
                 create = {"id": "create", "name": "Create new secrets", **state.get("create", {}), "all": bool(state.get("all", {}).get("visible"))}
                 folders = [{"id": fid, **r} for fid, r in state.items() if fid.startswith("folder:")]
+                naming = state.get("naming", {})
+                create["prefixes"] = bool(naming.get("enabled"))
+                create["unfinished"] = bool(naming.get("pending"))
+                create["can_restore"] = not state and any("/" in n for n in names.values())
                 create["revision"] = self.revision(state)
                 return [create, *folders] + [{"id": sid, "name": name, **state.get(sid, {})} for sid, name in names.items()]
             key = self._key(kid)
@@ -328,6 +449,9 @@ class Access:
                 folder = folder or grant.get("folder", "")  # one secret, where the owner approved it
             if folder and not self._may_add_to(state, grant, key, folder):
                 raise Refused("You can't add to that folder yet. Call request_create_secret with the same folder to ask the owner.")
+            if action == "create":
+                canonical = state.get(self._find_folder(state, folder), {}).get("name", folder)
+                name = self._stored(state, canonical, name.strip())
             if grant.get("once"):
                 # Consume before sending. A lost response may still mean Bitwarden created the secret.
                 del row["grants"][kid]

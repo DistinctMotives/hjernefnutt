@@ -2134,6 +2134,24 @@ async function openSecrets(fid = '', sid = '') {
   bwAt = fid; bwSel = sid; if (sid) bwOpen.add(sid);
   await show('secrets');
 }
+async function bwNaming(action) {
+  const {revision} = bw.creation, restore = action === 'restore', enable = action === 'enable';
+  const send = preview => api('/api/bitwarden/naming', json('POST', {action, revision, preview}));
+  const button = $('#bw [data-prefixes]');
+  button.disabled = true;
+  try {
+    const {count} = await send(true);
+    const title = restore ? 'Restore folders from Bitwarden?' : enable ? 'Include folders in Bitwarden names?' : 'Remove folder prefixes?';
+    const body = restore ? `Treat the text before the first slash as a folder for ${count} secrets. This turns on folder prefixes. No agent gets access. Only do this if these names came from hjernefnutt.`
+      : `This will rename ${count} secret${count === 1 ? '' : 's'} in Bitwarden. ${enable ? 'A key such as Media/Plex will still appear as Plex here.' : 'Folders stay in hjernefnutt.'} Tools that use the old names may stop working. IDs, values and permissions stay the same. Avoid editing in Bitwarden until this finishes.`;
+    if (await ask({title, body, ok: restore ? 'Restore folders' : 'Apply'})) {
+      $('#bw-sync').textContent = 'Syncing with Bitwarden…';
+      await send(false);
+      toast(restore ? 'Folders restored.' : 'Bitwarden names updated.');
+    }
+  } catch (e) { toast(e.message, 'bad'); }
+  finally { await bwRefresh(); }
+}
 async function bwManage(data) {
   let id = data.fid;
   try { ({id} = await api('/api/bitwarden/folder', json('POST', {...data, revision: bw.creation.revision}))); }
@@ -2184,11 +2202,11 @@ function bwNewSecret(fid = '') {
   dlg.showModal();
 }
 async function bwRename(f) {
-  const name = await ask({title: `Rename folder ${f.name}`, value: f.name, ok: 'Rename'});
+  const name = await ask({title: `Rename folder ${f.name}`, body: bw.creation.prefixes ? 'This also renames the keys in Bitwarden.' : '', value: f.name, ok: 'Rename'});
   if (name?.trim()) bwManage({action: 'rename', fid: f.id, name});
 }
 async function bwDelete(f) {
-  if (!await ask({title: `Delete folder ${f.name}?`, body: 'Its secrets stay, outside any folder. Agents lose the access they had through the folder. Nothing is deleted in Bitwarden.' + (f.visible === false && bw.creation.all ? '\n\nThe folder is an exception now. Without it, its secrets become requestable like the rest.' : ''), danger: true, ok: 'Delete folder'})) return;
+  if (!await ask({title: `Delete folder ${f.name}?`, body: 'Its secrets stay, outside any folder. Agents lose the access they had through the folder. Nothing is deleted in Bitwarden.' + (bw.creation.prefixes ? ' The keys lose their folder prefix.' : '') + (f.visible === false && bw.creation.all ? '\n\nThe folder is an exception now. Without it, its secrets become requestable like the rest.' : ''), danger: true, ok: 'Delete folder'})) return;
   await bwManage({action: 'delete', fid: f.id});
 }
 async function bwRemove(ids) {
@@ -2211,7 +2229,7 @@ async function bwMove(ids, fid) {  // always says who gains access before it mov
   }
   const target = bw.folders.find(f => f.id === fid);
   const gain = target ? bw.keys.filter(k => bwAllowed(target, k)).map(k => `${k.name} (${bwLevel(target, k)})`).join('\n') : '';
-  if (await ask({title: target ? `Move ${what} to ${target.name}?` : `Take ${what} out of its folder?`, body: `${gain ? `These agents get access through the folder:\n${gain}` : 'No agent gets access through the move.'}${bwInherits(target) && ids.some(id => { const s = bw.secrets.find(x => x.id === id); return s.visible == null && !bwVisible(s); }) ? `\n\n${target ? 'The folder is' : 'All secrets are'} requestable: every agent with its own key will see the name.` : ''}\n\nAccess through the previous folder ends. Access set on a secret itself stays.`, ok: 'Move'})) bwManage({action: 'move', fid, ids});
+  if (await ask({title: target ? `Move ${what} to ${target.name}?` : `Take ${what} out of its folder?`, body: `${gain ? `These agents get access through the folder:\n${gain}` : 'No agent gets access through the move.'}${bwInherits(target) && ids.some(id => { const s = bw.secrets.find(x => x.id === id); return s.visible == null && !bwVisible(s); }) ? `\n\n${target ? 'The folder is' : 'All secrets are'} requestable: every agent with its own key will see the name.` : ''}\n\nAccess through the previous folder ends. Access set on a secret itself stays.${bw.creation.prefixes ? ' This also renames the keys in Bitwarden.' : ''}`, ok: 'Move'})) bwManage({action: 'move', fid, ids});
 }
 async function loadBitwarden() {  // what we already know at once, then what Bitwarden says now
   const known = bw?.enabled && JSON.stringify(bw);
@@ -2275,6 +2293,8 @@ function bwRender(focus = '') {
     <div id="bw-items">${at ? `<div class="bw-group">${items(at.id)}</div>` : folders.map(group).join('') + (!loose ? '' : folders.length ? group() : `<div class="bw-group">${loose}</div>`)}</div>
     <p class="note-msg" data-empty hidden>${shown.length ? 'No secret with that name.' : at ? 'This folder is empty. Choose New secret to add one, or drag one onto the folder in the sidebar.' : 'No secrets yet. Choose New secret to add the first one.'}</p>
     ${at ? '' : `<div class="bw-group bw-adds">${panel(creation)}</div>
+    <label class="bw-opt"><input type="checkbox" data-prefixes ${creation.prefixes ? 'checked' : ''}><span>Include folders in Bitwarden names<small>Store keys as Folder/Name so you can recover folders after a reinstall. Applies to this project.</small></span></label>
+    <div id="bw-sync" role="status">${creation.unfinished ? '<p class="kerr">Some Bitwarden names may have changed. Permissions are unchanged. Retry the switch or repair names using the current folders.</p><button class="btn" data-repair>Repair names</button>' : creation.can_restore ? '<button class="btn" data-restore>Restore folders from Bitwarden…</button>' : ''}</div>
     <div class="bw-foot"><span>Your secrets are stored in <a href="https://vault.bitwarden.${region === 'us' ? 'com' : 'eu'}/#/sm" target="_blank" rel="noopener" style="color:var(--acc)">Bitwarden ${esc(region.toUpperCase())}</a>. To change a value, do it there.</span><button class="lnk" data-refresh>Refresh</button></div>`}`;
   bwNow();
   const search = $('#bw-search'), move = box.querySelector('[data-move]'), remove = box.querySelector('[data-remove-sel]');
@@ -2298,7 +2318,13 @@ function bwRender(focus = '') {
     d.open ? bwFolded.delete(d.dataset.fold) : bwFolded.add(d.dataset.fold); store.bwFolded = JSON.stringify([...bwFolded]); };
   const last = focus && ([...box.querySelectorAll('[data-row], [data-fold]')].find(d => (d.dataset.row ?? d.dataset.fold) === focus)?.querySelector('summary') || [...box.querySelectorAll('[data-visible]')].find(x => x.dataset.visible === focus));
   if (last) { const g = last.closest('.bw-item')?.closest('[data-fold]'); if (g) g.open = true; last.focus(); }  // the list was redrawn: keep the keyboard's place
-  if (!at) { box.querySelector('[data-refresh]').onclick = () => bwRefresh(); }
+  if (!at) {
+    box.querySelector('[data-refresh]').onclick = () => bwRefresh();
+    box.querySelector('[data-prefixes]').onchange = e => bwNaming(e.target.checked ? 'enable' : 'disable');
+    const restore = box.querySelector('[data-restore]'), repair = box.querySelector('[data-repair]');
+    if (restore) restore.onclick = () => bwNaming('restore');
+    if (repair) repair.onclick = () => bwNaming(creation.prefixes ? 'enable' : 'disable');
+  }
   move.onclick = () => bwMove(checked()); remove.onclick = () => bwRemove(checked());
   for (const el of box.querySelectorAll('[data-remove]')) el.onclick = () => bwRemove([el.dataset.remove]);
   for (const el of box.querySelectorAll('[data-visible]')) el.onchange = () => bwSave({sid: el.dataset.visible, mode: el.checked ? 'show' : 'hide'});
