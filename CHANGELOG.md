@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.109 (2026-12-30)
+
+- **Give access…** on the Secrets page lets you pick several agents at once, with **Select all**, for a folder, a secret or permission to add secrets. If you choose Read/write, read-only and review keys among them get read access. A message confirms who got access.
+- A folder or secret that more than four agents can use shows three of them and how many more there are, so its name keeps its place.
+- Agents see how long their access lasts: `list_secrets` and `read_secret` return `expires_in_minutes`, which is `null` when there is no end date.
+- An agent that asks for access it already has is told so, with the time left, and you get no request. It can ask again when the access has expired, or ask for write access when it only has read.
+- When its access has expired, an agent is told that, and whether it can ask again. It used to get a general error.
+
 ## 0.0.108 (2026-12-30)
 
 - **Include folders in Bitwarden names** explains itself with a made-up secret. It used to show the name of one of your own, which could end up in a screenshot. The name only ever came from your own server.
