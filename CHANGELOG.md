@@ -2,6 +2,11 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.104 (2026-12-30)
+
+- When the chat list is empty, select **+ New chat** in the sidebar to start typing. On a phone, the sidebar closes automatically.
+- The Bitwarden guide now covers installing hjernefnutt from Chrome on Android for secret request popups and checking the server log when a popup is missing.
+
 ## 0.0.103 (2026-12-29)
 
 Popups for secret requests: a fix for Firefox on Android, and you choose how long Allow lasts.
