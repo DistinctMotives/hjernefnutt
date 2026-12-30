@@ -2,6 +2,10 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.108 (2026-12-30)
+
+- **Include folders in Bitwarden names** explains itself with a made-up secret. It used to show the name of one of your own, which could end up in a screenshot. The name only ever came from your own server.
+
 ## 0.0.107 (2026-12-30)
 
 Use this instead of 0.0.106, which has no image: one of its tests failed where the Bitwarden SDK isn't installed. The app is the same.
