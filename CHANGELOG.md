@@ -2,6 +2,11 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.110 (2026-12-30)
+
+- No more popups saying that no secret requests are waiting. They came when you had already answered on another device before the push arrived. Now nothing is shown, and old request popups on that device go away.
+- The test popup you get when you turn popups on now says "Popups are on".
+
 ## 0.0.109 (2026-12-30)
 
 - **Give access…** on the Secrets page lets you pick several agents at once, with **Select all**, for a folder, a secret or permission to add secrets. If you choose Read/write, read-only and review keys among them get read access. A message confirms who got access.
