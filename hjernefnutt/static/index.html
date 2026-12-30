@@ -410,7 +410,7 @@
   .srcs a:hover { border-color:var(--acc); } .srcs a .n { color:var(--mut); margin-right:4px; }
   .dest { color:var(--mut); font-size:12px; overflow-wrap:anywhere; }
   a.cite { color:var(--acc); text-decoration:none; font:12px var(--mono); vertical-align:super; padding:0 1px; }
-  #scope.on { color:var(--acc); } #chats a.carch { color:var(--mut); font-size:13px; }
+  #scope.on { color:var(--acc); } #chats a.carch { color:var(--mut); font-size:13px; } #chats a[data-new] { color:var(--acc); } #chats a[data-new] .i { vertical-align:-3px; }
   .chathd { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:6px; max-width:860px; margin:0 auto; padding:10px 40px;
     background:var(--bg); border-bottom:1px solid var(--line); }
   #chattitle { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; font-size:14px; }
@@ -2958,7 +2958,7 @@ async function loadChats() {
   $('#chattitle').textContent = list.find(c => c.id === chatId)?.title || 'New chat';
   $('#chatn').textContent = list.length || '';
   let html = list.length ? list.map(c => `<a href="#" data-chat="${esc(c.id)}" class="${c.id === chatId ? 'cur' : ''}" title="${esc(c.title)}">${c.pinned ? '<svg class="i sm pin" viewBox="0 0 24 24" aria-label="pinned" style="color:var(--c-orange);vertical-align:-3px"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg> ' : ''}${esc(c.title)}${MORE}</a>`).join('')
-    : '<div class="empty">none yet: ask something in Chat</div>';
+    : '<a href="#/chat" data-new><svg class="i sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> New chat</a>';
   const old = (paths.private || []).some(p => p.startsWith('chats/'))
     ? `<a href="#" data-archived class="carch" title="Chats untouched for ${14} days are archived here on their own; pinned ones stay">Archived chats</a>` : '';
   html += old;
@@ -3186,6 +3186,7 @@ async function reopenChat(path) {  // archived transcript -> saved chat again (t
   await loadTree(); openChat(r.id); toast('Back in Chats.');
 }
 $('#chats').onclick = e => { if (e.target.closest('a[data-archived]')) { e.preventDefault(); return openFolder('private', 'chats/'); }
+  if (e.target.closest('a[data-new]')) { e.preventDefault(); return newChat(); }
   const a = e.target.closest('a[data-chat]'); if (!a) return; e.preventDefault();
   a.dataset.chat === chatId && view === 'chat' ? goHome() : openChat(a.dataset.chat); };
 const chatMenu = (e, id, title, pinned, open = true) => menu(e, title, [...(open ? [{label: 'Open', run: () => openChat(id)}] : []),

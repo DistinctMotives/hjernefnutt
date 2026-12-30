@@ -105,9 +105,15 @@ Tap the notification itself to open the Inbox and choose another duration. When 
 has some access to this one, there are no buttons and you answer in the Inbox. With more than four requests waiting you get one popup for all.
 Anyone who can use notifications on your locked screen may be able to press the buttons; hide the content of notifications there if that matters to you.
 It needs HTTPS and your browser's permission to show notifications. If you get told they are blocked, allow them for the site with the icon next
-to the address, or in the browser's settings, and also in the phone's own settings for the browser or app. On Android, install the app from the browser's menu first if you want the popups to come from hjernefnutt and not from Chrome.
+to the address, or in the browser's settings, and also in the phone's own settings for the browser or app.
 
-The server sends an empty push through the browser's push service (Google's for Chrome and Android), so it must be able to reach the internet.
+**On Android, use Chrome:** open hjernefnutt there, install it from the menu, and turn the popups on in the installed app. Firefox can stay your
+default browser. In our test, Firefox on Android accepted the setting but never showed a popup; Firefox on Windows works.
+
+If no popup comes, look in the server log: each push has a line with the push service and its answer. 201 means it was accepted, so check the
+notification settings of the browser and the system. No line means the popups aren't on for any device.
+
+The server sends an empty push through the browser's push service (Google's for Chrome, Mozilla's for Firefox), so it must be able to reach the internet.
 That service doesn't learn who asks for what: your device fetches the text from your own server. If you are logged out, the popup only
 says that an agent is asking for a secret.
 
