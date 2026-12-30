@@ -21,7 +21,7 @@ RUN UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/venv uv sync --frozen ${BI
 # Its own stage on a pinned image: the runtime stage rebuilds whenever a Wolfi package changes, but this one stays
 # cached. Copied to / (not into an existing directory, whose mtime would change), its layer keeps the same digest, so
 # users don't pull 359 MB again on each update.
-FROM python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 AS meili
+FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS meili
 ARG TARGETARCH
 ARG MEILI_VERSION=v1.60.2
 RUN set -e; case "$TARGETARCH" in \
