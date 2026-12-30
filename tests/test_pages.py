@@ -442,6 +442,7 @@ def test_bitwarden_setup_form(server, domain, region):
         page.route("**/api/bitwarden/setup", setup)
         page.goto(server + "/#/secrets")
         page.reload()
+        page.evaluate("DIR.bitwarden = true")  # the server may run without the SDK, as in CI
         url = f"https://vault.bitwarden.{domain}/#/sm/{uuid.uuid4()}/projects/{uuid.uuid4()}/secrets"
         page.get_by_label("Project URL").fill(url)
         page.get_by_label("Machine account access token").fill("dummy-token")
