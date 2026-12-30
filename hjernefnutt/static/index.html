@@ -450,11 +450,12 @@
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:14px; } #cnlist button[aria-selected=true], #cnlist button:hover { background:var(--sel); }
   #cnlist .dir { color:var(--mut); font-size:12px; } #cnlist .hd { color:var(--mut); font-size:12px; padding:4px 8px 2px; }
   #cn .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; } #cntitle { font-size:16px; }
-  .setgrp { font:650 16px/1.25 var(--sans); letter-spacing:-.01em; color:var(--fg); margin:28px 0 0; }
-  .setgrp:first-of-type { margin-top:4px; } .setgrp span { display:block; text-transform:none; letter-spacing:0; font-weight:400; font-size:13px; margin-top:3px; color:var(--mut); }
-  .sethd { position:sticky; top:0; z-index:3; display:flex; align-items:center; gap:12px; margin:-22px -22px 16px; padding:14px 14px 12px 22px;
-           background:var(--panel); border-bottom:1px solid var(--line); } .sethd > span:first-child { font-size:17px; } .sethd .mut { font-size:13px; flex:1; } #settings .row { display:flex; justify-content:flex-end; margin-top:18px; }
-  .setrow { display:flex; align-items:center; gap:24px; justify-content:space-between; padding:14px 0; border-top:1px solid var(--line); }
+  .sethd { position:sticky; top:0; z-index:3; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; margin:-22px -22px 6px; padding:14px 14px 0 22px;
+           background:var(--panel); border-bottom:1px solid var(--line); } .sethd > span { font-size:17px; }
+  .tabs { flex:1 0 100%; display:flex; gap:10px; margin:4px 0 0 -6px; } .tabs button { position:relative; padding:9px 6px 11px; border:0; border-radius:4px; background:none; color:var(--mut); cursor:pointer; }
+  .tabs button:hover { color:var(--fg); } .tabs button[aria-selected=true] { color:var(--fg); } .tabs button[aria-selected=true]::after { content:""; position:absolute; inset:auto 6px -1px; height:2px; background:var(--acc); } .tabs button:focus-visible { outline-offset:-3px; }
+  #settings .row { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:18px; } #settings .row .mut { font-size:13px; }
+  .setrow { display:flex; align-items:center; gap:24px; justify-content:space-between; padding:14px 0; } .setrow:not([hidden]) ~ .setrow { border-top:1px solid var(--line); }
   .setrow .mut { font-size:13px; } #settings { width:min(760px, 94vw); }
   .setrow > input[type=checkbox] { flex:none; width:18px; height:18px; accent-color:var(--acc); }  /* flex:none: a long description must not shrink it */
   .setrow code { font:12px var(--mono); background:var(--hover); padding:.1em .35em; border-radius:4px; white-space:pre; }
@@ -572,7 +573,7 @@
     #connbar { left:8px; right:8px; bottom:12px; transform:none; }
     dialog { width:calc(100vw - 16px); margin-top:5vh; max-height:88vh; overflow:auto; }
     .setrow { flex-wrap:wrap; gap:10px; } .setrow:has(> input[type=checkbox]) { flex-wrap:nowrap; }  /* a checkbox stays beside its text */
-    .setrow > input[type=checkbox] { width:22px; height:22px; }
+    .setrow > input[type=checkbox] { width:22px; height:22px; } .tabs { gap:2px; }
     pre.brain { font-size:12px; }
     /* phone pass: let rows and button groups wrap instead of squeezing their text */
     .phead { flex-wrap:wrap; } .phead .pacts { margin-left:0; flex:0 1 auto; flex-wrap:wrap; } .phead .sub { margin-bottom:6px; } .phead { margin-bottom:16px; }
@@ -773,8 +774,9 @@ paintTheme(themeOf(themeWanted()));
 
 <dialog id="k" aria-label="Search"><input id="k-input" placeholder="Search notes and documents…" aria-label="Search" autocomplete="off"><div id="k-list" role="listbox"></div></dialog>
 <dialog id="settings" aria-label="Settings"><form method="dialog" class="body">
-  <div class="sethd"><span>Settings</span><span class="mut">Changes are saved as you make them.</span><button type="button" class="ib" data-close title="Close (Esc)" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
-  <h3 class="setgrp">On this device<span>Stored in this browser: your phone and computer each keep their own.</span></h3>
+  <div class="sethd"><span>Settings</span><button type="button" class="ib" data-close title="Close (Esc)" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    <div class="tabs" role="tablist" aria-label="Settings"><button type="button" role="tab" id="st-general" aria-controls="sp-general">General</button><button type="button" role="tab" id="st-notify" aria-controls="sp-notify">Notifications</button><button type="button" role="tab" id="st-agents" aria-controls="sp-agents">Agents</button><button type="button" role="tab" id="st-account" aria-controls="sp-account">Account</button></div></div>
+  <div role="tabpanel" id="sp-general" aria-labelledby="st-general">
   <div class="setrow"><div><b>Theme</b><div class="mut">System picks Light or Black to match your device.</div></div>
     <div class="seg" id="set-theme"><button type="button" data-v="">System</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button><button type="button" data-v="black">Black</button></div></div>
   <div class="setrow"><div><b>Open notes in</b><div class="mut">Editor, Preview or both side by side. You can still switch per note.</div></div>
@@ -787,24 +789,28 @@ paintTheme(themeOf(themeWanted()));
     <input type="checkbox" id="set-taskcount" aria-label="Count on the Tasks button"></div>
   <div class="setrow"><div><b>Group the journal by month</b><div class="mut">Daily notes in the sidebar under one fold per month, newest first. The files stay where they are.</div></div>
     <input type="checkbox" id="set-jmonths" aria-label="Group the journal by month"></div>
-  <div class="setrow" id="set-push-row"><div><b>Popups for secret requests</b><div class="mut" id="set-push-note">A notification on this device when an agent asks for a secret, also when hjernefnutt is closed. Allow or dismiss it right there, or tap it to open the Inbox.</div></div>
-    <input type="checkbox" id="set-push" aria-label="Popups for secret requests"></div>
-  <h3 class="setgrp">For the whole brain</h3>
   <div class="setrow"><div><b>Weekly digest</b><div class="mut">A note per week in the mcp vault with new and changed notes and tasks.</div></div>
     <select class="txt" id="set-digest" aria-label="Weekly digest"><option value="auto">Automatic</option><option value="manual">Only when I ask</option><option value="off">Off</option></select></div>
+  </div>
+  <div role="tabpanel" id="sp-notify" aria-labelledby="st-notify">
+  <div class="setrow" id="set-push-row"><div><b>Popups for secret requests</b><div class="mut" id="set-push-note">A notification when an agent asks for a secret, also when hjernefnutt is closed. This switch is only for this device: turn it on wherever you want them.</div></div>
+    <input type="checkbox" id="set-push" aria-label="Popups for secret requests"></div>
+  <div class="setrow" id="set-allow-row"><div><b>Popups allow a secret for</b><div class="mut">What the Allow button in a popup gives. For another time, tap the popup and choose in the Inbox.</div></div>
+    <select class="txt" id="set-allow" aria-label="Popups allow a secret for"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="480">8 hours</option><option value="1440">1 day</option></select></div>
   <div class="setrow"><div><b>Morning summary</b><div class="mut" id="set-remind-note">One notification a day with what's overdue, due today or up for review (tasks with 📅 dates, notes with due: or review:).</div></div>
     <select class="txt" id="set-remind" aria-label="Morning summary"></select></div>
   <div class="setrow"><div><b>Notify on agent writes</b><div class="mut" id="set-writes-note">At most one notification per interval, listing which agent changed which note in the mcp vault and how many lines.</div></div>
     <select class="txt" id="set-writes" aria-label="Notify on agent writes"><option value="off">Off</option><option value="5">Every 5 minutes</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option></select></div>
+  </div>
+  <div role="tabpanel" id="sp-agents" aria-labelledby="st-agents">
   <div class="setrow"><div><b>Approve changes to the agent guide</b><div class="mut">Every agent follows <span id="set-guide-name"></span>, so an agent's change to it becomes a proposal you approve. Off: agents with a write key change it directly.</div></div>
     <input type="checkbox" id="set-guide" aria-label="Approve changes to the agent guide"></div>
   <div class="setrow"><div><b>Remind agents of their tasks</b><div class="mut">Once a day, an agent's first call says how many of its tasks are overdue or due today. It gets only the numbers, never the task text.</div></div>
     <input type="checkbox" id="set-agentrem" aria-label="Remind agents of their tasks"></div>
-  <div class="setrow" id="set-allow-row"><div><b>Popups allow a secret for</b><div class="mut">What the Allow button in a popup gives, on all your devices. For another time, tap the popup and choose in the Inbox.</div></div>
-    <select class="txt" id="set-allow" aria-label="Popups allow a secret for"><option value="15">15 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="480">8 hours</option><option value="1440">1 day</option></select></div>
   <div class="setrow" id="set-bw" hidden><div><b>Bitwarden</b><div class="mut">Keeps the credentials your agents ask for. Connect it, or change the connection, on the Secrets page.</div></div>
     <button type="button" class="btn" style="flex:none">Open Secrets</button></div>
-  <h3 class="setgrp">Account</h3>
+  </div>
+  <div role="tabpanel" id="sp-account" aria-labelledby="st-account">
   <div class="setrow" style="display:block"><div style="display:flex;align-items:center;gap:12px"><div><b>Password</b>
       <div class="mut">For signing in to this web UI. Changing it signs out every other browser.</div></div>
       <button type="button" class="btn" id="pw-open" style="margin-left:auto;flex:none">Change password</button></div>
@@ -815,7 +821,8 @@ paintTheme(themeOf(themeWanted()));
       <div class="mut" id="pw-msg" role="alert"></div>
       <div style="display:flex;gap:8px"><button type="button" class="btn" id="pw-cancel">Cancel</button><button type="button" class="btn p" id="pw-save">Save password</button></div>
     </div></div>
-  <div class="row" style="justify-content:flex-end"><button class="btn p" value="ok">Done</button></div>
+  </div>
+  <div class="row"><span class="mut">Saved as you make changes, for all your devices.</span><button class="btn p" value="ok">Done</button></div>
 </form></dialog>
 <div id="ctx" role="menu" hidden></div>
 <dialog id="imgview"><img alt=""></dialog>
@@ -1970,6 +1977,18 @@ $('#setbtn').onclick = e => { const b = e.currentTarget.getBoundingClientRect();
     {label: 'Settings…', run: openSettings}, '-',
     {label: 'API keys', run: () => show('keys')}, {label: 'Agent stats', run: () => show('activity')}, {label: 'Brain health', run: () => show('health')},
     {label: 'About', run: () => show('about')}, '-', {label: 'Log out', run: logout}]); };
+let settab = 'general';  // stays where you left it until the page is reloaded
+function setTab(t) {
+  settab = t;
+  for (const b of $$('#settings [role=tab]')) { const on = b.id === 'st-' + t; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $('#' + b.getAttribute('aria-controls')).hidden = !on; }
+  $('#settings').scrollTop = 0; return $('#st-' + t);
+}
+$('#settings .tabs').onclick = e => { const b = e.target.closest('[role=tab]'); if (b) setTab(b.id.slice(3)); };
+$('#settings .tabs').onkeydown = e => {
+  const all = $$('#settings [role=tab]'), at = all.indexOf(e.target), to = {ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: -1}[e.key];
+  if (at < 0 || to === undefined) return;
+  e.preventDefault(); setTab(all.at(to % all.length).id.slice(3)).focus();
+};
 function openSettings() {
   $$('#set-mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (settings.mode || 'preview')));
   $$('#set-theme button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (settings.theme || '')));
@@ -1984,7 +2003,7 @@ function openSettings() {
   $('#set-start').innerHTML = `<option value="">Brain (home screen)</option>` + SIDES.map(side =>
     `<optgroup label="${side}">${paths[side].filter(p => !p.startsWith('files/')).map(p => opt(side, p)).join('')}</optgroup>`).join('');
   $('#set-bw').hidden = !DIR.bitwarden;
-  pwReset(false); $('#settings').showModal();
+  pwReset(false); $('#settings').showModal(); setTab(settab).focus();
 };
 $('#set-bw button').onclick = () => { $('#settings').close(); openSecrets(); };
 function openKeys() { $('#key-fresh').hidden = true; $('#key-fresh').innerHTML = ''; loadKeys(); }
@@ -2134,6 +2153,10 @@ async function openSecrets(fid = '', sid = '') {
   bwAt = fid; bwSel = sid; if (sid) bwOpen.add(sid);
   await show('secrets');
 }
+const bwExample = () => {  // with one of the owner's own secrets, if there is one in a folder
+  const x = bw.secrets.find(r => r.folder), f = bw.folders.find(r => r.id === x?.folder);
+  return f ? [x.name, `${f.name}/${x.name}`] : ['Plex', 'Media/Plex'];
+};
 async function bwNaming(action) {
   const {revision} = bw.creation, restore = action === 'restore', enable = action === 'enable';
   const send = preview => api('/api/bitwarden/naming', json('POST', {action, revision, preview}));
@@ -2141,13 +2164,14 @@ async function bwNaming(action) {
   button.disabled = true;
   try {
     const {count} = await send(true);
-    const title = restore ? 'Restore folders from Bitwarden?' : enable ? 'Include folders in Bitwarden names?' : 'Remove folder prefixes?';
-    const body = restore ? `Treat the text before the first slash as a folder for ${count} secrets. This turns on folder prefixes. No agent gets access. Only do this if these names came from hjernefnutt.`
-      : `This will rename ${count} secret${count === 1 ? '' : 's'} in Bitwarden. ${enable ? 'A key such as Media/Plex will still appear as Plex here.' : 'Folders stay in hjernefnutt.'} Tools that use the old names may stop working. IDs, values and permissions stay the same. Avoid editing in Bitwarden until this finishes.`;
-    if (await ask({title, body, ok: restore ? 'Restore folders' : 'Apply'})) {
-      $('#bw-sync').textContent = 'Syncing with Bitwarden…';
+    const n = `${count} secret${count === 1 ? '' : 's'}`;
+    const title = restore ? 'Restore folders from Bitwarden?' : enable ? 'Include folders in Bitwarden names?' : 'Take folders out of Bitwarden names?';
+    const body = restore ? `${n} in Bitwarden ${count === 1 ? 'has' : 'have'} a folder in the name. The folders are made again here, and no agent gets access.\n\nOnly do this if hjernefnutt added those folders.`
+      : `${enable ? bwExample().join(' becomes ') + ' in Bitwarden. Names here stay the same' : 'Your folders stay here'}, and agents keep their access.\n\nOther tools that look up a secret by its old name will stop finding it. Don’t make changes in Bitwarden until this is done.`;
+    if (!restore && !count || await ask({title, body, ok: restore ? 'Restore folders' : `Rename ${n}`})) {
+      $('#bw-sync').textContent = restore ? 'Restoring folders…' : 'Renaming in Bitwarden…';
       await send(false);
-      toast(restore ? 'Folders restored.' : 'Bitwarden names updated.');
+      toast(restore ? 'Folders restored.' : count ? `Renamed ${n} in Bitwarden.` : 'Saved. No names had to change.');
     }
   } catch (e) { toast(e.message, 'bad'); }
   finally { await bwRefresh(); }
@@ -2202,11 +2226,11 @@ function bwNewSecret(fid = '') {
   dlg.showModal();
 }
 async function bwRename(f) {
-  const name = await ask({title: `Rename folder ${f.name}`, body: bw.creation.prefixes ? 'This also renames the keys in Bitwarden.' : '', value: f.name, ok: 'Rename'});
+  const name = await ask({title: `Rename folder ${f.name}`, body: bw.creation.prefixes ? 'This also renames its secrets in Bitwarden.' : '', value: f.name, ok: 'Rename'});
   if (name?.trim()) bwManage({action: 'rename', fid: f.id, name});
 }
 async function bwDelete(f) {
-  if (!await ask({title: `Delete folder ${f.name}?`, body: 'Its secrets stay, outside any folder. Agents lose the access they had through the folder. Nothing is deleted in Bitwarden.' + (bw.creation.prefixes ? ' The keys lose their folder prefix.' : '') + (f.visible === false && bw.creation.all ? '\n\nThe folder is an exception now. Without it, its secrets become requestable like the rest.' : ''), danger: true, ok: 'Delete folder'})) return;
+  if (!await ask({title: `Delete folder ${f.name}?`, body: 'Its secrets stay, outside any folder. Agents lose the access they had through the folder. Nothing is deleted in Bitwarden.' + (bw.creation.prefixes ? ' Their names there lose the folder.' : '') + (f.visible === false && bw.creation.all ? '\n\nThe folder is an exception now. Without it, its secrets become requestable like the rest.' : ''), danger: true, ok: 'Delete folder'})) return;
   await bwManage({action: 'delete', fid: f.id});
 }
 async function bwRemove(ids) {
@@ -2229,7 +2253,7 @@ async function bwMove(ids, fid) {  // always says who gains access before it mov
   }
   const target = bw.folders.find(f => f.id === fid);
   const gain = target ? bw.keys.filter(k => bwAllowed(target, k)).map(k => `${k.name} (${bwLevel(target, k)})`).join('\n') : '';
-  if (await ask({title: target ? `Move ${what} to ${target.name}?` : `Take ${what} out of its folder?`, body: `${gain ? `These agents get access through the folder:\n${gain}` : 'No agent gets access through the move.'}${bwInherits(target) && ids.some(id => { const s = bw.secrets.find(x => x.id === id); return s.visible == null && !bwVisible(s); }) ? `\n\n${target ? 'The folder is' : 'All secrets are'} requestable: every agent with its own key will see the name.` : ''}\n\nAccess through the previous folder ends. Access set on a secret itself stays.${bw.creation.prefixes ? ' This also renames the keys in Bitwarden.' : ''}`, ok: 'Move'})) bwManage({action: 'move', fid, ids});
+  if (await ask({title: target ? `Move ${what} to ${target.name}?` : `Take ${what} out of its folder?`, body: `${gain ? `These agents get access through the folder:\n${gain}` : 'No agent gets access through the move.'}${bwInherits(target) && ids.some(id => { const s = bw.secrets.find(x => x.id === id); return s.visible == null && !bwVisible(s); }) ? `\n\n${target ? 'The folder is' : 'All secrets are'} requestable: every agent with its own key will see the name.` : ''}\n\nAccess through the previous folder ends. Access set on a secret itself stays.${bw.creation.prefixes ? `\n\nThis also renames ${ids.length === 1 ? 'it' : 'them'} in Bitwarden.` : ''}`, ok: 'Move'})) bwManage({action: 'move', fid, ids});
 }
 async function loadBitwarden() {  // what we already know at once, then what Bitwarden says now
   const known = bw?.enabled && JSON.stringify(bw);
@@ -2293,9 +2317,9 @@ function bwRender(focus = '') {
     <div id="bw-items">${at ? `<div class="bw-group">${items(at.id)}</div>` : folders.map(group).join('') + (!loose ? '' : folders.length ? group() : `<div class="bw-group">${loose}</div>`)}</div>
     <p class="note-msg" data-empty hidden>${shown.length ? 'No secret with that name.' : at ? 'This folder is empty. Choose New secret to add one, or drag one onto the folder in the sidebar.' : 'No secrets yet. Choose New secret to add the first one.'}</p>
     ${at ? '' : `<div class="bw-group bw-adds">${panel(creation)}</div>
-    <label class="bw-opt"><input type="checkbox" data-prefixes ${creation.prefixes ? 'checked' : ''}><span>Include folders in Bitwarden names<small>Store keys as Folder/Name so you can recover folders after a reinstall. Applies to this project.</small></span></label>
-    <div id="bw-sync" role="status">${creation.unfinished ? '<p class="kerr">Some Bitwarden names may have changed. Permissions are unchanged. Retry the switch or repair names using the current folders.</p><button class="btn" data-repair>Repair names</button>' : creation.can_restore ? '<button class="btn" data-restore>Restore folders from Bitwarden…</button>' : ''}</div>
-    <div class="bw-foot"><span>Your secrets are stored in <a href="https://vault.bitwarden.${region === 'us' ? 'com' : 'eu'}/#/sm" target="_blank" rel="noopener" style="color:var(--acc)">Bitwarden ${esc(region.toUpperCase())}</a>. To change a value, do it there.</span><button class="lnk" data-refresh>Refresh</button></div>`}`;
+    <div class="bw-foot"><span>Your secrets are stored in <a href="https://vault.bitwarden.${region === 'us' ? 'com' : 'eu'}/#/sm" target="_blank" rel="noopener" style="color:var(--acc)">Bitwarden ${esc(region.toUpperCase())}</a>. To change a value, do it there.</span><button class="lnk" data-refresh>Refresh</button></div>
+    <label class="bw-opt"><input type="checkbox" data-prefixes ${creation.prefixes ? 'checked' : ''}><span>Include folders in Bitwarden names<small>${esc('Saves ' + bwExample().join(' as '))}, so the folders can be restored if hjernefnutt loses them. Names here stay the same.</small></span></label>
+    <div id="bw-sync" role="status">${creation.unfinished ? '<p class="kerr">Renaming in Bitwarden stopped partway. Agents have the same access as before. Repair names makes Bitwarden match this page again.</p><button class="btn" data-repair>Repair names</button>' : creation.can_restore ? '<button class="btn" data-restore>Restore folders from Bitwarden…</button>' : ''}</div>`}`;
   bwNow();
   const search = $('#bw-search'), move = box.querySelector('[data-move]'), remove = box.querySelector('[data-remove-sel]');
   const checked = () => $$('#bw-items .bw-item:not([hidden]) > input:checked').map(el => el.value);

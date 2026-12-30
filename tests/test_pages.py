@@ -552,6 +552,11 @@ def test_secrets_sidebar(server):
         page.route("**/api/bitwarden/delete", delete)
         page.route("**/api/bitwarden/folder", move)
         page.evaluate("openSettings()")
+        sync_api.expect(page.locator("#set-theme")).to_be_visible()
+        page.keyboard.press("ArrowRight")
+        sync_api.expect(page.locator("#set-writes")).to_be_visible()
+        sync_api.expect(page.locator("#set-theme")).to_be_hidden()
+        page.get_by_role("tab", name="Agents").click()
         page.get_by_role("button", name="Open Secrets").click()
         sync_api.expect(page.locator("#settings")).to_be_hidden()
         sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Secrets")
@@ -564,7 +569,8 @@ def test_secrets_sidebar(server):
 
         page.route("**/api/bitwarden/naming", naming)
         page.locator("[data-prefixes]").click()
-        sync_api.expect(page.locator("#ask-b")).to_contain_text("rename 1 secret in Bitwarden")
+        sync_api.expect(page.locator("#ask-b")).to_contain_text("Names here stay the same")
+        sync_api.expect(page.locator("#ask-ok")).to_have_text("Rename 1 secret")
         with page.expect_response("**/api/bitwarden/catalog"):
             page.locator("#ask-ok").click()
         sync_api.expect(page.locator("[data-prefixes]")).to_be_checked()

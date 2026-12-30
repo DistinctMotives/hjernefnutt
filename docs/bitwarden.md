@@ -59,7 +59,7 @@ docker compose exec hjernefnutt python3 -c "import bitwarden_sdk; print('ok')"
 
 ## 3. Connect
 
-1. Sign in as owner over HTTPS. Select **secrets** in the sidebar, or **Open Secrets** in Settings.
+1. Sign in as owner over HTTPS. Select **secrets** in the sidebar, or **Open Secrets** under Settings → Agents.
 2. Paste the project URL and machine account token. Check the region selected from the URL, then select **Test and save**.
 3. The server checks project access in the selected region and saves the connection only on success.
    Use **Change connection** at the bottom of the Secrets page to replace the token. The test checks read access to the project.
@@ -100,7 +100,7 @@ everything it also covers secrets added later. The closest setting wins, so you 
 
 **Include folders in Bitwarden names** at the bottom of **Secrets** is off by default for each project.
 Turn it on to store a secret named `Plex` in the Media folder as `Media/Plex` in Bitwarden. Hjernefnutt and MCP still show `Plex`.
-Moves and folder renames update the Bitwarden keys. Deleting a folder or turning the option off removes the corresponding prefixes.
+Moves and folder renames update the names in Bitwarden. Deleting a folder or turning the option off removes the corresponding prefixes.
 Turning it off keeps your local folders. The secrets stay in the same Bitwarden project.
 
 Before confirming, check the number of affected names. Other applications that look up keys by name may need updating.
@@ -123,9 +123,9 @@ Use `disable` to undo prefixes or `restore` to recover on a clean install. Never
 
 ## Popups on your phone or computer
 
-Turn on **Popups for secret requests** in Settings, on each device that should get them. When an agent asks for a secret, or to add one, a
+Turn on **Popups for secret requests** under Settings → Notifications, on each device that should get them. When an agent asks for a secret, or to add one, a
 notification appears, also when hjernefnutt is closed. **Allow 1 hour** and **Dismiss** answer it right there, with your login on that device.
-**Popups allow a secret for** in Settings changes the hour, from 15 minutes to a day, for all your devices.
+**Popups allow a secret for**, next to it, changes the hour, from 15 minutes to a day, for all your devices.
 Tap the notification itself to open the Inbox and choose another duration. When an agent wants to add a secret, or already
 has some access to this one, there are no buttons and you answer in the Inbox. With more than four requests waiting you get one popup for all.
 Anyone who can use notifications on your locked screen may be able to press the buttons; hide the content of notifications there if that matters to you.

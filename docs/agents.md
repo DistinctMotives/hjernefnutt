@@ -70,7 +70,7 @@ Each key has one of three levels, set on the API keys page:
   handles moves, renames, archiving and log rollovers. Use this mode for agents that read untrusted web pages, email or documents.
 - **Read-only:** search and read, nothing else.
 
-With Settings → "Approve changes to the agent guide" enabled, even agents with write access need approval to
+With Settings → Agents → "Approve changes to the agent guide" enabled, even agents with write access need approval to
 edit `AGENT.md`. Only the owner can move the guide while this setting is on. You can follow calls in Live and
 Agent stats, and undo edits in Changes.
 
@@ -81,7 +81,7 @@ Agent stats, and undo edits in Changes.
 - **Tasks** are for later. Any agent that can write can give another one a task by naming it in a task line: `- [ ]
   @scout check the backups 📅 2027-01-15`. The other agent sees it the next time it calls `list_tasks`, which agents are
   told to do at the start of a session. If it doesn't, its first call of the day ends with one line saying how many of
-  its tasks are overdue or due today (just the numbers; Settings → "Remind agents of their tasks"). Each task says who
+  its tasks are overdue or due today (just the numbers; Settings → Agents → "Remind agents of their tasks"). Each task says who
   wrote it (`by:`, from git history, so it can't be faked in the text); agents are told that a task from another agent
   is a request, not yours, and to ask you before anything destructive or outside their usual work. Tasks that name no
   one are yours: they show on the Tasks page, where Assign hands one to an agent, and in the morning summary.

@@ -4,9 +4,10 @@ What changed in each release. The same notes are on the [releases page](https://
 
 ## 0.0.105 (2026-12-30)
 
-- **Include folders in Bitwarden names** on the Secrets page saves keys as `Folder/Name`. It is optional and off by default. Review the count before renaming existing keys. Other tools that look them up by name may need updating.
+- **Include folders in Bitwarden names** on the Secrets page saves secrets as `Folder/Name`. It is optional and off by default. Review the count before renaming existing secrets. Other tools that look them up by name may need updating.
 - New secrets, moves and folder renames follow the setting. Turning it off removes the prefixes and keeps your folders in hjernefnutt.
 - On a fresh install, **Restore folders from Bitwarden** rebuilds nonempty folders from those names. Agent permissions stay local and must be restored from backup or granted again.
+- **Settings** now has four tabs: General, Notifications, Agents and Account. It also no longer says that some choices are kept per device: only the popup switch is.
 
 ## 0.0.104 (2026-12-30)
 

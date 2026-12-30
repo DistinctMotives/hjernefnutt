@@ -89,7 +89,7 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
   found nothing.
 - **Changes:** everything agents changed, by day, filterable by agent, with a diff and undo for each edit.
 - **Task reminders:** once a day, an agent's first call says how many of the tasks addressed to it are overdue or due
-  today. Only the numbers reach the agent, never the task text; turn it off in Settings → "Remind agents of their
+  today. Only the numbers reach the agent, never the task text; turn it off in Settings → Agents → "Remind agents of their
   tasks".
 - **Proposals:** writes waiting for your approval, from review-mode keys, from the chat and from any agent changing
   `AGENT.md`. They're listed at the top of the Inbox.
@@ -127,5 +127,5 @@ See [Reaching it from outside](remote-access.md) for setting this up.
 - Every change is a git commit: yours once a minute, each agent write on its own under the agent's name. Vaults with a
   remote pull and push once an hour, and always on start and stop.
 - With `NOTIFY_URL` set: a notification when git sync keeps failing (and when it works again), and one when a proposal is waiting.
-  Settings → Notify on agent writes also sends a batched list of what agents changed in the mcp vault.
+  Settings → Notifications → Notify on agent writes also sends a batched list of what agents changed in the mcp vault.
 - The version you run and what's new in each release: cog menu → About.
