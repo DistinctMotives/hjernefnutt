@@ -435,7 +435,7 @@ def test_bitwarden_setup_form(server, domain, region):
         login(page, server)
         saved = []
         page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={
-            "enabled": bool(saved), "setup": True, "rows": [], "keys": []}))
+            "enabled": bool(saved), "setup": True, "rows": [{"id": "create", "name": "Create", "revision": "test"}], "keys": []}))
         def setup(route):
             saved.append(route.request.post_data_json)
             route.fulfill(json={"project": "demo"})
@@ -446,9 +446,18 @@ def test_bitwarden_setup_form(server, domain, region):
         page.get_by_label("Project URL").fill(url)
         page.get_by_label("Machine account access token").fill("dummy-token")
         page.get_by_text("Test and save", exact=True).click()
-        sync_api.expect(page.get_by_text("Change connection")).to_be_visible()
+        sync_api.expect(page.locator("#bw-setup")).to_be_hidden()  # from now on it's in Settings
+        page.get_by_role("button", name="Bitwarden settings").click()
+        page.get_by_role("button", name="Change connection").click()
+        sync_api.expect(page.locator("#bw-conn").get_by_label("Project URL")).to_be_focused()
         assert saved == [{"url": url, "token": "dummy-token", "region": region}]
-        assert page.locator('#bw-setup input[type=password]').input_value() == ""
+        assert page.locator('#bw-conn input[type=password]').input_value() == ""
+        page.locator("#bw-conn").get_by_label("Project URL").fill(url)
+        page.get_by_label("Machine account access token").fill("new-token")
+        page.get_by_text("Test and save", exact=True).click()
+        sync_api.expect(page.locator("#bw-conn")).to_be_hidden()
+        sync_api.expect(page.locator("#set-bw")).to_be_visible()  # back where it was opened
+        assert saved[1:] == [{"url": url, "token": "new-token", "region": region}]
         page.context.close()
 
 
@@ -472,6 +481,10 @@ def test_secret_folders_on_phone(server):
         page.route("**/api/bitwarden/folder", move)
         page.goto(server + "/#/secrets")
         page.reload()
+        loose, names = page.locator(".bw-group", has_text="No folder"), page.locator(".bw-item:visible")
+        sync_api.expect(loose).to_be_visible()
+        sync_api.expect(names).to_have_count(0)  # every folder starts folded
+        loose.locator("> summary").click()
         page.get_by_label("Select Deploy", exact=True).check()
         page.get_by_label("Select Backup", exact=True).check()
         page.get_by_text("Move 2 selected").click()
@@ -480,13 +493,13 @@ def test_secret_folders_on_phone(server):
         page.locator("#ask-ok").click()
         group = page.locator(".bw-group", has=page.get_by_role("link", name="Servers"))
         sync_api.expect(group.locator(".bw-item")).to_have_count(2)
-        chevron, names = group.locator("> summary .chev"), page.locator(".bw-item:visible")
-        with page.expect_response(lambda r: r.url.endswith("/api/prefs") and "bwFolded" in (r.request.post_data or "")):
-            chevron.click()
-        sync_api.expect(names).to_have_count(0)
-        page.reload()
+        if group.get_attribute("open") is None:
+            group.locator("> summary .chev").click()
+        sync_api.expect(names).to_have_count(2)
+        page.goto(server + "/#/tasks")
+        page.go_back()
         sync_api.expect(group).to_be_visible()
-        sync_api.expect(names).to_have_count(0)  # stays folded
+        sync_api.expect(names).to_have_count(0)  # folded again each time the page opens
         page.locator("#bw-search").fill("deploy")  # but a search looks inside
         sync_api.expect(page.locator(".bw-item:visible")).to_have_count(1)
         page.locator(".bw-item:visible summary").click()
@@ -557,9 +570,8 @@ def test_secrets_sidebar(server):
         sync_api.expect(page.locator("#set-writes")).to_be_visible()
         sync_api.expect(page.locator("#set-theme")).to_be_hidden()
         page.get_by_role("tab", name="Agents").click()
-        page.get_by_role("button", name="Open Secrets").click()
-        sync_api.expect(page.locator("#settings")).to_be_hidden()
-        sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Secrets")
+        sync_api.expect(page.locator("#set-names")).not_to_be_checked()
+
         def naming(route):
             data = route.request.post_data_json
             assert data["revision"] == "test" and data["action"] == "enable"
@@ -568,12 +580,14 @@ def test_secrets_sidebar(server):
             route.fulfill(json={"count": 1})
 
         page.route("**/api/bitwarden/naming", naming)
-        page.locator("[data-prefixes]").click()
+        page.locator("#set-names").click()
         sync_api.expect(page.locator("#ask-b")).to_contain_text("Names here stay the same")
         sync_api.expect(page.locator("#ask-ok")).to_have_text("Rename 1 secret")
         with page.expect_response("**/api/bitwarden/catalog"):
             page.locator("#ask-ok").click()
-        sync_api.expect(page.locator("[data-prefixes]")).to_be_checked()
+        sync_api.expect(page.locator("#set-names")).to_be_checked()
+        sync_api.expect(page.locator("#set-names")).to_be_focused()
+        page.get_by_role("button", name="Done").click()
         page.locator("#secret-nav").click()
         assert page.url.endswith("#/secrets")
         folder = page.locator(f'#secret-tree [data-fid="{fid}"]')

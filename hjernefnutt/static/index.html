@@ -456,7 +456,7 @@
   .tabs button:hover { color:var(--fg); } .tabs button[aria-selected=true] { color:var(--fg); } .tabs button[aria-selected=true]::after { content:""; position:absolute; inset:auto 6px -1px; height:2px; background:var(--acc); } .tabs button:focus-visible { outline-offset:-3px; }
   #settings .row { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:18px; } #settings .row .mut { font-size:13px; }
   .setrow { display:flex; align-items:center; gap:24px; justify-content:space-between; padding:14px 0; } .setrow:not([hidden]) ~ .setrow { border-top:1px solid var(--line); }
-  .setrow .mut { font-size:13px; } #settings { width:min(760px, 94vw); }
+  .setrow .mut { font-size:13px; } .setrow > div:first-child { min-width:0; overflow-wrap:anywhere; } .setrow .kerr { margin:8px 0; font-size:13px; } #settings { width:min(760px, 94vw); }
   .setrow > input[type=checkbox] { flex:none; width:18px; height:18px; accent-color:var(--acc); }  /* flex:none: a long description must not shrink it */
   .setrow code { font:12px var(--mono); background:var(--hover); padding:.1em .35em; border-radius:4px; white-space:pre; }
   .krow { display:grid; grid-template-columns:12rem minmax(0,1fr) auto auto auto auto; align-items:center; gap:4px 14px; padding:9px 2px;
@@ -490,9 +490,9 @@
   .bw-opt { display:flex; gap:10px; margin:12px 0 8px; cursor:pointer; } .bw-opt input { flex:none; width:16px; height:16px; margin:2px 0 0; accent-color:var(--acc); }
   .bw-opt small, .bw-id { display:block; color:var(--mut); font-size:13px; } .bw-id { font-family:var(--mono); overflow-wrap:anywhere; }
   .bw-foot { display:flex; flex-wrap:wrap; align-items:center; gap:0 14px; margin:34px 0 0; padding-top:14px; border-top:1px solid var(--line); color:var(--mut); } .bw-foot .lnk { color:var(--acc); padding-left:0; padding-right:0; }
-  #bw-setup > summary { cursor:pointer; color:var(--acc); padding:6px 0; width:max-content; list-style:none; } #bw-setup > summary::-webkit-details-marker { display:none; } #bw-setup.first > summary { display:none; }
   .bw-form label { display:block; margin:0 0 14px; font-weight:500; } .bw-form .txt { display:block; width:100%; margin-top:6px; font-weight:400; } .bw-form p { margin:0 0 16px; }
-  #bw-setup form { max-width:560px; margin-top:8px; } #bw-setup .kerr { margin-left:8px; }
+  #bw-setup form { max-width:560px; margin-top:8px; } #bw-setup [data-close] { display:none; } #bw-conn { width:min(560px, 94vw); } #bw-conn .body { padding:22px 24px; } #bw-conn p { margin:0 0 18px; }
+  .bw-form .acts { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:22px; } .bw-form .acts [role=status] { flex:1 1 100%; } .bw-form .acts [role=status]:empty { display:none; } #bw-conn .acts { justify-content:flex-end; }
   #bw-dlg { width:min(460px, 94vw); } #bw-dlg .body { padding:22px 24px; } #bw-dlg .askt { overflow-wrap:anywhere; } #bw-dlg .askt + p { margin-bottom:18px; }
   #bw-dlg textarea { font:13px/1.5 var(--mono); resize:vertical; } #bw-dlg textarea.masked { -webkit-text-security:disc; } #bw-dlg .bw-opt { display:flex; align-items:center; font-weight:400; margin:-6px 0 14px; } #bw-dlg .bw-opt input { margin:0; } #bw-dlg label small { display:block; margin-top:6px; font-size:13px; font-weight:400; color:var(--mut); } #bw-dlg .row .kerr { flex:1 0 100%; margin:0 0 8px; }
   #bw-dlg .row { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin-top:22px; } #bw-dlg .row > :first-child { margin-right:auto; }
@@ -502,7 +502,7 @@
     .bw-item { padding-left:0; } .bw-item > input, .bw-opt input { width:22px; height:22px; } .bw-item > input { margin-top:9px; } .bw-body { margin-left:10px; padding-left:12px; padding-right:0; }
     .bw-list { grid-template-columns:minmax(0,1fr) auto; } .bw-line { padding:4px 0 9px; } .bw-line > span:not(.badge) { grid-column:1/-1; font-size:14px; } .bw-line .lnk { grid-area:1/2; }
     #bw-now .bw-list { grid-template-columns:auto minmax(0,1fr) auto; column-gap:10px; } #bw-now .left { grid-area:1/2; } #bw-now .lnk { grid-area:1/3; }
-    .bw-line .lnk, .bw-foot .lnk, #bw-now summary, #bw-setup > summary { padding-top:10px; padding-bottom:10px; }
+    .bw-line .lnk, .bw-foot .lnk, #bw-now summary { padding-top:10px; padding-bottom:10px; }
   }
   .icard .t .keyc { vertical-align:-2px; margin-right:3px; color:var(--c-purple); }
   .tree-end { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); } #secret-nav .keyc { color:var(--c-purple); } #secret-tree .empty { color:var(--mut); padding:2px 8px 2px 28px; }
@@ -537,7 +537,7 @@
   #ask-b { white-space:pre-line; line-height:1.55; } #ask-in, #ask-sel { width:100%; margin-top:14px; }
   #askdlg .row { display:flex; gap:8px; justify-content:flex-end; margin-top:22px; }
   .btn.dangerbtn { background:var(--badbg); border-color:var(--badbg); color:#fff; } .btn.dangerbtn:hover { filter:brightness(1.1); }
-  #toasts { position:fixed; right:18px; bottom:18px; z-index:60; display:flex; flex-direction:column; gap:8px; align-items:flex-end; }
+  #toasts { position:fixed; inset:auto 18px 18px auto; margin:0; padding:0; border:0; background:none; color:inherit; overflow:visible; z-index:60; display:flex; flex-direction:column; gap:8px; align-items:flex-end; }
   .toast { max-width:440px; padding:10px 14px; border-radius:8px; background:var(--panel); border:1px solid var(--line2); border-left:3px solid var(--acc);
            box-shadow:0 12px 30px rgb(0 0 0 / .4); animation:tin .18s ease-out; } .toast.tip { white-space:pre-line; } .toast.bad { border-left-color:var(--bad); }
   @keyframes tin { from { opacity:0; transform:translateY(8px); } }
@@ -744,16 +744,15 @@ paintTheme(themeOf(themeWanted()));
       <div id="key-fresh" hidden></div><div id="key-list"></div></div></section>
     <section id="v-secrets" class="view" hidden><div class="page"><div id="bw-head"></div>
       <div id="bw" hidden></div>
-      <details id="bw-setup" hidden>
-        <summary>Change connection</summary>
+      <div id="bw-setup" hidden>
+        <p class="mut" style="max-width:560px">Make a Bitwarden project just for agents and a machine account that can reach only that project. The token is tested, then saved in a private file on this server.</p>
         <form autocomplete="off" class="bw-form">
-          <p class="mut">Make a Bitwarden project just for agents and a machine account that can reach only that project. The token is tested, then saved in a private file on this server.</p>
           <label>Region <select name="region" class="txt"><option value="eu">Europe (bitwarden.eu)</option><option value="us">United States (bitwarden.com)</option></select></label>
           <label>Project URL<input type="url" name="url" class="txt" required placeholder="https://vault.bitwarden.eu/#/sm/…/projects/…/secrets"></label>
           <label>Machine account access token<input type="password" name="token" class="txt" required autocomplete="new-password" spellcheck="false"></label>
-          <button class="btn p" type="submit">Test and save</button> <span role="status" class="mut"></span>
+          <div class="acts"><span role="status" class="mut"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn p" type="submit">Test and save</button></div>
         </form>
-      </details></div></section>
+      </div></div></section>
     <section id="v-table" class="view" hidden></section>
     <section id="v-folder" class="view" hidden></section>
     <section id="v-clip" class="view" hidden></section>
@@ -807,8 +806,10 @@ paintTheme(themeOf(themeWanted()));
     <input type="checkbox" id="set-guide" aria-label="Approve changes to the agent guide"></div>
   <div class="setrow"><div><b>Remind agents of their tasks</b><div class="mut">Once a day, an agent's first call says how many of its tasks are overdue or due today. It gets only the numbers, never the task text.</div></div>
     <input type="checkbox" id="set-agentrem" aria-label="Remind agents of their tasks"></div>
-  <div class="setrow" id="set-bw" hidden><div><b>Bitwarden</b><div class="mut">Keeps the credentials your agents ask for. Connect it, or change the connection, on the Secrets page.</div></div>
-    <button type="button" class="btn" style="flex:none">Open Secrets</button></div>
+  <div class="setrow" id="set-bw" hidden><div><b>Bitwarden</b><div class="mut"></div></div>
+    <button type="button" class="btn" style="flex:none"></button></div>
+  <div class="setrow" id="set-names-row" hidden><div><b>Include folders in Bitwarden names</b><div class="mut" role="status"></div><div data-fix></div></div>
+    <input type="checkbox" id="set-names" aria-label="Include folders in Bitwarden names"></div>
   </div>
   <div role="tabpanel" id="sp-account" aria-labelledby="st-account">
   <div class="setrow" style="display:block"><div style="display:flex;align-items:center;gap:12px"><div><b>Password</b>
@@ -824,6 +825,8 @@ paintTheme(themeOf(themeWanted()));
   </div>
   <div class="row"><span class="mut">Saved as you make changes, for all your devices.</span><button class="btn p" value="ok">Done</button></div>
 </form></dialog>
+<dialog id="bw-conn" aria-labelledby="bw-conn-t"><div class="body"><div class="askt" id="bw-conn-t">Change connection</div>
+  <p class="mut">Use this for a new token or another project. Each project keeps its own folders and access here, so they are back if you return to it.</p></div></dialog>
 <div id="ctx" role="menu" hidden></div>
 <dialog id="imgview"><img alt=""></dialog>
 <dialog id="askdlg" aria-labelledby="ask-t"><form method="dialog" class="body">
@@ -832,7 +835,7 @@ paintTheme(themeOf(themeWanted()));
   <select class="txt" id="ask-sel" aria-label="Template" hidden></select>
   <div class="row"><button type="button" class="btn" data-close>Cancel</button><button class="btn p" id="ask-ok" value="ok">OK</button></div>
 </form></dialog>
-<div id="toasts" role="status" aria-live="polite"></div><div id="ptr" aria-hidden="true"></div>
+<div id="toasts" popover="manual" role="status" aria-live="polite"></div><div id="ptr" aria-hidden="true"></div>
 <dialog id="cn" aria-label="Save chat to a note"><form method="dialog" class="body">
   <div style="font-size:16px;margin-bottom:4px">Save to note</div>
   <div class="mut" style="margin-bottom:12px">What the chat worked out, summarised by the local model. Edit it before saving.</div>
@@ -959,7 +962,8 @@ function ask({title, body = '', ok = 'OK', danger = false, value = null, placeho
 }
 function toast(msg, kind = '') {
   const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = msg;
-  $('#toasts').append(t); setTimeout(() => t.remove(), kind === 'bad' ? 8000 : 4000);
+  $('#toasts').append(t); $('#toasts').hidePopover(); $('#toasts').showPopover();  // again each time: above a dialog that opened later
+  setTimeout(() => t.remove(), kind === 'bad' ? 8000 : 4000);
 }
 document.addEventListener('click', e => { const b = e.target.closest('dialog [data-close]'); if (b) b.closest('dialog').close(''); });
 const json = (method, data) => ({method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
@@ -1090,7 +1094,7 @@ async function show(name) {
   if (name !== 'note') watchCtl?.abort();
   view = name;
   bwTree();
-  if (name!=='secrets') $('#bw-setup form').reset();
+  if (name !== 'secrets') bwForm.reset();
   if (name !== 'live') liveStop();
   $('#v-note').style.display = name === 'note' ? 'contents' : 'none';
   for (const v of ['history', 'changes', 'docs', 'proposals', 'chat', 'graph', 'channel', 'tasks', 'inbox', 'health', 'activity', 'live', 'keys', 'secrets', 'table', 'clip', 'share', 'folder', 'about']) $(`#v-${v}`).hidden = v !== name;
@@ -1981,6 +1985,7 @@ let settab = 'general';  // stays where you left it until the page is reloaded
 function setTab(t) {
   settab = t;
   for (const b of $$('#settings [role=tab]')) { const on = b.id === 'st-' + t; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $('#' + b.getAttribute('aria-controls')).hidden = !on; }
+  if (t === 'agents' && DIR.bitwarden) { bwSettings(); bwCatalog().catch(() => {}); }
   $('#settings').scrollTop = 0; return $('#st-' + t);
 }
 $('#settings .tabs').onclick = e => { const b = e.target.closest('[role=tab]'); if (b) setTab(b.id.slice(3)); };
@@ -2005,21 +2010,39 @@ function openSettings() {
   $('#set-bw').hidden = !DIR.bitwarden;
   pwReset(false); $('#settings').showModal(); setTab(settab).focus();
 };
-$('#set-bw button').onclick = () => { $('#settings').close(); openSecrets(); };
+$('#set-bw button').onclick = () => {
+  if (!bw?.enabled) { $('#settings').close(); return openSecrets(); }
+  $('#bw-conn').showModal(); $('#bw-conn [name=url]').focus();
+};
+$('#bw-conn').onclose = () => { bwForm.reset(); bwSettings(); };
+$('#set-names').onchange = e => bwNaming(e.target.checked ? 'enable' : 'disable');
+// the two Bitwarden rows under Agents. The connection form is the Secrets page until something is connected, then a dialog here
+function bwSettings() {
+  const on = !!bw?.enabled, row = $('#set-bw'), button = row.querySelector('button'), names = $('#set-names-row'), host = on ? $('#bw-conn .body') : $('#bw-setup');
+  if (bw && !$('#bw-conn').open) { if (bwForm.parentElement !== host) host.append(bwForm); if (!bwForm.elements.url.value) bwForm.elements.region.value = bw.region || 'eu'; }
+  row.hidden = !DIR.bitwarden; names.hidden = !on;
+  row.querySelector('.mut').textContent = 'Keeps the credentials your agents ask for.' + (!bw ? '' : on ? ` Connected to Bitwarden ${(bw.region || 'eu').toUpperCase()}${bw.setup ? '' : ' by the server’s configuration'}.` : bw.error ? ' It can’t be reached right now.' : ' Not connected yet.');
+  button.hidden = !bw || on && !bw.setup; button.textContent = on ? 'Change connection' : bw?.error ? 'Open Secrets' : 'Connect';
+  if (!on) return;
+  $('#set-names').checked = !!bw.creation.prefixes; $('#set-names').disabled = !!bwBusy;
+  names.querySelector('.mut').textContent = bwBusy || `Saves ${bwExample().join(' as ').replaceAll('/', '/\u200b')}, so the folders can be restored if hjernefnutt loses them. Names here stay the same.`;
+  names.querySelector('[data-fix]').innerHTML = bwFix();
+}
 function openKeys() { $('#key-fresh').hidden = true; $('#key-fresh').innerHTML = ''; loadKeys(); }
 $('#key-list').addEventListener('click', e => { const a = e.target.closest('[data-watch]'); if (!a) return;
   e.preventDefault(); live.key = a.dataset.watch; show('live'); });
 // ---------- secrets: names from Bitwarden, grouped in folders kept here, and which agents may use them ----------
 let bw = null, bwQuery = '', bwLoad = 0, bwAt = '', bwSel = '';  // bw: the last catalog; bwAt: the open folder ('' = all); bwSel: the open secret
 let bwNames = null;  // id → name of secrets, folders and keys, for the live feed
-const bwOpen = new Set(), bwFolded = new Set(parse(store.bwFolded, []));  // folders fold here apart from the sidebar: they start open
-$('#bw-setup input[name=url]').oninput = e => {
+const bwOpen = new Set(), bwUnfolded = new Set();  // folders fold here apart from the sidebar: closed each time the page opens
+const bwForm = $('#bw-setup form');
+bwForm.elements.url.oninput = e => {
   const m = e.target.value.match(/^https:\/\/vault\.bitwarden\.(com|eu)\//i);
   if (m) e.target.form.elements.region.value = m[1].toLowerCase() === 'com' ? 'us' : 'eu';
 };
-$('#bw-setup form').onsubmit = async e => {
+bwForm.onsubmit = async e => {
   e.preventDefault();
-  const form = e.currentTarget, button = form.querySelector('button'), status = form.querySelector('[role=status]');
+  const form = e.currentTarget, button = form.querySelector('[type=submit]'), status = form.querySelector('[role=status]');
   button.disabled = true;
   status.className = 'mut'; status.textContent = 'Testing the connection…';
   try {
@@ -2028,13 +2051,13 @@ $('#bw-setup form').onsubmit = async e => {
     const result = await api('/api/bitwarden/setup', body);
     form.reset();
     status.textContent = '';
-    $('#bw-setup').open = false;
+    $('#bw-conn').close();
     toast('Connected to ' + result.project);
-    await loadBitwarden();
+    if (view === 'secrets') await loadBitwarden(); else await bwCatalog();
   } catch (err) { status.className = 'kerr'; status.textContent = err.message; }
   finally { button.disabled = false; }
 };
-$('#bw-setup').addEventListener('toggle', e => { if (!e.target.open) e.target.querySelector('form').reset(); });
+bwForm.onreset = () => { bwForm.querySelector('[role=status]').textContent = ''; };
 const bwCatalog = async () => {
   const d = await api('/api/bitwarden/catalog', json('POST', {}));
   if (d.enabled) {
@@ -2045,7 +2068,7 @@ const bwCatalog = async () => {
     bwNames = Object.fromEntries([...d.rows, ...d.keys].map(x => [x.id, x.name]));
     $('#scount').textContent = d.pending.length || '';
   }
-  bw = d; bwTree();
+  bw = d; bwTree(); bwSettings();
   return d;
 };
 const bwParent = r => bw.folders.find(f => f.id === r.folder);
@@ -2157,11 +2180,13 @@ const bwExample = () => {  // with one of the owner's own secrets, if there is o
   const x = bw.secrets.find(r => r.folder), f = bw.folders.find(r => r.id === x?.folder);
   return f ? [x.name, `${f.name}/${x.name}`] : ['Plex', 'Media/Plex'];
 };
+let bwBusy = '';  // what is going on in Bitwarden, while names are being changed there
+const bwFix = () => bwBusy || !bw.creation.unfinished ? '' : '<p class="kerr">Renaming in Bitwarden stopped partway. Agents have the same access as before. Repair names makes Bitwarden match your folders here again.</p><button type="button" class="btn" data-repair>Repair names</button>';
+document.addEventListener('click', e => { if (e.target.closest('[data-repair]')) bwNaming(bw.creation.prefixes ? 'enable' : 'disable'); else if (e.target.closest('[data-restore-folders]')) bwNaming('restore'); });
 async function bwNaming(action) {
   const {revision} = bw.creation, restore = action === 'restore', enable = action === 'enable';
   const send = preview => api('/api/bitwarden/naming', json('POST', {action, revision, preview}));
-  const button = $('#bw [data-prefixes]');
-  button.disabled = true;
+  $('#set-names').disabled = true;
   try {
     const {count} = await send(true);
     const n = `${count} secret${count === 1 ? '' : 's'}`;
@@ -2169,12 +2194,15 @@ async function bwNaming(action) {
     const body = restore ? `${n} in Bitwarden ${count === 1 ? 'has' : 'have'} a folder in the name. The folders are made again here, and no agent gets access.\n\nOnly do this if hjernefnutt added those folders.`
       : `${enable ? bwExample().join(' becomes ') + ' in Bitwarden. Names here stay the same' : 'Your folders stay here'}, and agents keep their access.\n\nOther tools that look up a secret by its old name will stop finding it. Don’t make changes in Bitwarden until this is done.`;
     if (!restore && !count || await ask({title, body, ok: restore ? 'Restore folders' : `Rename ${n}`})) {
-      $('#bw-sync').textContent = restore ? 'Restoring folders…' : 'Renaming in Bitwarden…';
+      bwBusy = restore ? 'Restoring folders…' : 'Renaming in Bitwarden…'; bwSettings(); if ($('#bw-sync')) $('#bw-sync').textContent = bwBusy;
       await send(false);
       toast(restore ? 'Folders restored.' : count ? `Renamed ${n} in Bitwarden.` : 'Saved. No names had to change.');
     }
   } catch (e) { toast(e.message, 'bad'); }
-  finally { await bwRefresh(); }
+  finally {
+    bwBusy = ''; await bwRefresh(); bwSettings();
+    if ($('#settings').open && [document.body, $('#settings')].includes(document.activeElement)) $('#set-names').focus();  // it was disabled meanwhile
+  }
 }
 async function bwManage(data) {
   let id = data.fid;
@@ -2257,7 +2285,7 @@ async function bwMove(ids, fid) {  // always says who gains access before it mov
 }
 async function loadBitwarden() {  // what we already know at once, then what Bitwarden says now
   const known = bw?.enabled && JSON.stringify(bw);
-  $('#bw').hidden = false;
+  $('#bw').hidden = false; bwUnfolded.clear();
   if (known) bwRender(bwSel); else { bwHead(); $('#bw').innerHTML = '<p class="note-msg">Loading…</p>'; }
   await bwRefresh(bwSel, known);
 }
@@ -2278,15 +2306,11 @@ function bwHead(f) {
 }
 function bwRender(focus = '') {
   const box = $('#bw'), {enabled, keys = [], setup, error, region = 'eu', folders = [], secrets = [], creation, pending = []} = bw;
-  const settings = $('#bw-setup'), regionField = settings.querySelector('select');
-  for (const opt of regionField.options) opt.defaultSelected = opt.value === region;
-  if (!settings.open) regionField.value = region;
   const at = folders.find(f => f.id === bwAt); if (enabled && !at && bwAt) { bwAt = ''; setHash('/secrets'); }  // the folder is gone
   bwHead(at);
-  settings.hidden = !setup || !!at;
-  settings.classList.toggle('first', !enabled);  // nothing connected yet: the form is the page
+  $('#bw-setup').hidden = enabled || !setup;  // nothing connected yet: the form is the page
   if (!enabled) {
-    settings.open = true; box.hidden = setup && !error;
+    box.hidden = setup && !error;
     box.innerHTML = `<p class="${error ? 'kerr' : 'note-msg'}">${esc(error || 'Secrets needs the Bitwarden SDK on the server.')}</p>`;
     return;
   }
@@ -2306,7 +2330,7 @@ function bwRender(focus = '') {
   const items = fid => secrets.filter(s => (bwParent(s)?.id || '') === fid).map(s => `<div class="bw-item" data-name="${esc(s.name)}">
     <input type="checkbox" aria-label="Select ${esc(s.name)}" value="${esc(s.id)}">${panel(s)}</div>`).join('');
   // the arrow folds a folder's secrets, its name opens the folder: the same as in the sidebar
-  const group = f => `<details class="bw-group bw-row bw-fold" data-fold="${esc(f?.id || '')}" data-name="${esc(f?.name || '')}" ${bwFolded.has(f?.id || '') ? '' : 'open'}>
+  const group = f => `<details class="bw-group bw-row bw-fold" data-fold="${esc(f?.id || '')}" data-name="${esc(f?.name || '')}" ${bwUnfolded.has(f?.id || '') ? 'open' : ''}>
       <summary>${I.chev}${f ? `${folderIcon(bwDirId(f.id))}<a class="nm" href="#/secrets/${esc(f.id.slice(7))}">${esc(f.name)}</a>` : '<span class="nm">No folder</span>'}<span class="mut">${secrets.filter(s => (bwParent(s)?.id || '') === (f?.id || '')).length}</span>${f ? state(f) + who(f) : ''}</summary>
       ${items(f?.id || '')}</details>`;
   const loose = items(''), shown = at ? secrets.filter(s => s.folder === at.id) : secrets;
@@ -2317,9 +2341,8 @@ function bwRender(focus = '') {
     <div id="bw-items">${at ? `<div class="bw-group">${items(at.id)}</div>` : folders.map(group).join('') + (!loose ? '' : folders.length ? group() : `<div class="bw-group">${loose}</div>`)}</div>
     <p class="note-msg" data-empty hidden>${shown.length ? 'No secret with that name.' : at ? 'This folder is empty. Choose New secret to add one, or drag one onto the folder in the sidebar.' : 'No secrets yet. Choose New secret to add the first one.'}</p>
     ${at ? '' : `<div class="bw-group bw-adds">${panel(creation)}</div>
-    <div class="bw-foot"><span>Your secrets are stored in <a href="https://vault.bitwarden.${region === 'us' ? 'com' : 'eu'}/#/sm" target="_blank" rel="noopener" style="color:var(--acc)">Bitwarden ${esc(region.toUpperCase())}</a>. To change a value, do it there.</span><button class="lnk" data-refresh>Refresh</button></div>
-    <label class="bw-opt"><input type="checkbox" data-prefixes ${creation.prefixes ? 'checked' : ''}><span>Include folders in Bitwarden names<small>${esc('Saves ' + bwExample().join(' as '))}, so the folders can be restored if hjernefnutt loses them. Names here stay the same.</small></span></label>
-    <div id="bw-sync" role="status">${creation.unfinished ? '<p class="kerr">Renaming in Bitwarden stopped partway. Agents have the same access as before. Repair names makes Bitwarden match this page again.</p><button class="btn" data-repair>Repair names</button>' : creation.can_restore ? '<button class="btn" data-restore>Restore folders from Bitwarden…</button>' : ''}</div>`}`;
+    <div class="bw-foot"><span>Your secrets are stored in <a href="https://vault.bitwarden.${region === 'us' ? 'com' : 'eu'}/#/sm" target="_blank" rel="noopener" style="color:var(--acc)">Bitwarden ${esc(region.toUpperCase())}</a>. To change a value, do it there.</span><button class="lnk" data-refresh>Refresh</button><button class="lnk" data-bwset>Bitwarden settings</button></div>
+    <div id="bw-sync" role="status">${bwBusy || bwFix() || (creation.can_restore ? '<button class="btn" data-restore-folders>Restore folders from Bitwarden…</button>' : '')}</div>`}`;
   bwNow();
   const search = $('#bw-search'), move = box.querySelector('[data-move]'), remove = box.querySelector('[data-remove-sel]');
   const checked = () => $$('#bw-items .bw-item:not([hidden]) > input:checked').map(el => el.value);
@@ -2329,7 +2352,7 @@ function bwRender(focus = '') {
       const all = (g.dataset.name || '').toLowerCase().includes(q);  // a folder's name brings up everything in it
       for (const i of g.querySelectorAll('.bw-item')) i.hidden = !all && !i.dataset.name.toLowerCase().includes(q);
       g.hidden = !!q && !all && !g.querySelector('.bw-item:not([hidden])');
-      if (g.dataset.fold !== undefined) g.open = !!q || !bwFolded.has(g.dataset.fold);  // a search looks inside folded folders too
+      if (g.dataset.fold !== undefined) g.open = !!q || bwUnfolded.has(g.dataset.fold);  // a search looks inside folded folders too
     }
     box.querySelector('[data-empty]').hidden = q ? !!box.querySelector('.bw-group:not([hidden])') : !!shown.length;
     const n = checked().length; move.hidden = !n; move.textContent = `Move ${n} selected`;
@@ -2339,15 +2362,12 @@ function bwRender(focus = '') {
   for (const d of box.querySelectorAll('[data-row]')) d.ontoggle = () => d.open ? bwOpen.add(d.dataset.row) : bwOpen.delete(d.dataset.row);
   for (const a of box.querySelectorAll('.bw-fold > summary a')) a.onclick = () => unfold(bwDirId(a.closest('[data-fold]').dataset.fold));
   for (const d of box.querySelectorAll('[data-fold]')) d.ontoggle = () => { if (bwQuery.trim()) return;
-    d.open ? bwFolded.delete(d.dataset.fold) : bwFolded.add(d.dataset.fold); store.bwFolded = JSON.stringify([...bwFolded]); };
+    d.open ? bwUnfolded.add(d.dataset.fold) : bwUnfolded.delete(d.dataset.fold); };
   const last = focus && ([...box.querySelectorAll('[data-row], [data-fold]')].find(d => (d.dataset.row ?? d.dataset.fold) === focus)?.querySelector('summary') || [...box.querySelectorAll('[data-visible]')].find(x => x.dataset.visible === focus));
   if (last) { const g = last.closest('.bw-item')?.closest('[data-fold]'); if (g) g.open = true; last.focus(); }  // the list was redrawn: keep the keyboard's place
   if (!at) {
     box.querySelector('[data-refresh]').onclick = () => bwRefresh();
-    box.querySelector('[data-prefixes]').onchange = e => bwNaming(e.target.checked ? 'enable' : 'disable');
-    const restore = box.querySelector('[data-restore]'), repair = box.querySelector('[data-repair]');
-    if (restore) restore.onclick = () => bwNaming('restore');
-    if (repair) repair.onclick = () => bwNaming(creation.prefixes ? 'enable' : 'disable');
+    box.querySelector('[data-bwset]').onclick = () => { settab = 'agents'; openSettings(); };
   }
   move.onclick = () => bwMove(checked()); remove.onclick = () => bwRemove(checked());
   for (const el of box.querySelectorAll('[data-remove]')) el.onclick = () => bwRemove([el.dataset.remove]);

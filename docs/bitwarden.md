@@ -59,10 +59,10 @@ docker compose exec hjernefnutt python3 -c "import bitwarden_sdk; print('ok')"
 
 ## 3. Connect
 
-1. Sign in as owner over HTTPS. Select **secrets** in the sidebar, or **Open Secrets** under Settings → Agents.
+1. Sign in as owner over HTTPS. Select **secrets** in the sidebar, or **Connect** under Settings → Agents.
 2. Paste the project URL and machine account token. Check the region selected from the URL, then select **Test and save**.
 3. The server checks project access in the selected region and saves the connection only on success.
-   Use **Change connection** at the bottom of the Secrets page to replace the token. The test checks read access to the project.
+   Use **Change connection** under Settings → Agents to replace the token. The test checks read access to the project.
    Test writes separately with a dummy secret.
 4. Reconnect your MCP clients. Agents with their own key see the secrets tools only while Bitwarden is connected.
 
@@ -98,7 +98,7 @@ everything it also covers secrets added later. The closest setting wins, so you 
 
 ## Recover folders from Bitwarden names
 
-**Include folders in Bitwarden names** at the bottom of **Secrets** is off by default for each project.
+**Include folders in Bitwarden names** under Settings → Agents is off by default for each project.
 Turn it on to store a secret named `Plex` in the Media folder as `Media/Plex` in Bitwarden. Hjernefnutt and MCP still show `Plex`.
 Moves and folder renames update the names in Bitwarden. Deleting a folder or turning the option off removes the corresponding prefixes.
 Turning it off keeps your local folders. The secrets stay in the same Bitwarden project.
@@ -109,7 +109,7 @@ so hjernefnutt reads each affected secret in memory and sends back the same valu
 If the batch stops halfway, local permissions stay in place. Retry the switch or use **Repair names** to match the current
 local folders, then repeat any interrupted move or folder rename. Keep the current access file while retrying.
 
-On a fresh installation, connect the same project and choose **Restore folders from Bitwarden** before setting up any
+On a fresh installation, connect the same project and choose **Restore folders from Bitwarden** at the bottom of the Secrets page before setting up any
 permissions or folders. Only use this for a project that already uses these prefixes. The first slash separates the folder
 from the name. In folder names, `%` and `/` are stored as `%25` and `%2F`. A loose name containing a slash gets an extra
 leading slash. For example, `/Office/Printer` represents the unfiled secret `Office/Printer`.
