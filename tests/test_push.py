@@ -71,7 +71,8 @@ def test_one_popup_per_new_request(tmp_path, monkeypatch):
     assert [x["title"] for x in push.popups(many, keys.list())] == ["5 secret requests"]
     a.set_access(sid, kid, "dismiss", 0)
     a.set_access("create", kid, "dismiss", 0)
-    assert push.popups(a.catalog(), keys.list())[0]["title"] == "No secret requests waiting"
+    assert push.popups(a.catalog(), keys.list()) == []  # answered elsewhere: no popup about nothing
+    assert push.popups(a.catalog(), keys.list(), test=True)[0]["title"] == "Popups are on"
     a.call(kid, "request", sid, mode="read")  # asked again after an answer: that is new
     assert len(calls) == 3
 

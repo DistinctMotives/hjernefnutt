@@ -367,6 +367,8 @@ def push_key():
 @app.post("/api/push")
 def push_on(body: Device):
     pushes.add(body.endpoint)
+    if body.test:
+        pushes.tested = time.time()
     if body.test and not pushes.wake(body.endpoint):
         pushes.remove(body.endpoint)
         raise HTTPException(502, "the server can't reach your browser's push service")
@@ -383,7 +385,7 @@ def push_off(body: Device):
 def push_popups():
     """For the service worker, when a push woke it. Without Bitwarden's names it answers 503 and a general popup is shown."""
     try:
-        return push.popups(secrets_access.catalog() if secrets_access else [], keys.list(), popup_minutes())
+        return push.popups(secrets_access.catalog() if secrets_access else [], keys.list(), popup_minutes(), time.time() - pushes.tested < 120)
     except bitwarden.Unavailable:
         raise HTTPException(503, "Bitwarden unavailable") from None
 

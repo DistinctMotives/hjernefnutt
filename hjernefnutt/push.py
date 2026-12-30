@@ -28,6 +28,7 @@ ALLOW = {15: "15 minutes", 60: "1 hour", 120: "2 hours", 240: "4 hours", 480: "8
 class Push:
     def __init__(self, path: Path):
         self.path, self.lock = path, threading.Lock()
+        self.tested = 0.0  # when popups were last turned on somewhere: that device gets a test popup
 
     def _state(self) -> dict:
         """{key: this server's private key, devices: [endpoint, …]} (call with the lock held); made on first use."""
@@ -90,7 +91,7 @@ class Push:
             threading.Thread(target=lambda: [self.wake(d) for d in devices], daemon=True).start()
 
 
-def popups(rows: list[dict], keys: list[dict], minutes: int = 60) -> list[dict]:
+def popups(rows: list[dict], keys: list[dict], minutes: int = 60, test: bool = False) -> list[dict]:
     """What the device should show, from Access.catalog(): {tag, title, body, answer} per waiting request. answer: what its
     Allow and Dismiss buttons are about, with the time Allow gives; None when the owner has to look at it in the Inbox."""
     names, out = {k["id"]: k["name"] for k in keys}, []
@@ -106,5 +107,5 @@ def popups(rows: list[dict], keys: list[dict], minutes: int = 60) -> list[dict]:
                         "body": "Tap to choose another time." if answer else "Tap to answer in the Inbox.", "answer": answer})
     if len(out) > MAX_POPUPS:
         return [{"tag": "secrets", "title": f"{len(out)} secret requests", "body": "\n".join(x["title"] for x in out), "answer": None}]
-    # none: answered on another device meanwhile, or the test when popups are turned on
-    return out or [{"tag": "secrets", "title": "No secret requests waiting", "body": "You get a popup here when an agent asks for one.", "answer": None}]
+    # none waiting: answered elsewhere before this device got the push, up to 12 hours late. Then it shows nothing
+    return out or [{"tag": "secrets", "title": "Popups are on", "body": "You get one here when an agent asks for a secret.", "answer": None}] * test
