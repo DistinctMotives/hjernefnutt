@@ -2,7 +2,13 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.107 (2026-12-30)
+
+Use this instead of 0.0.106, which has no image: one of its tests failed where the Bitwarden SDK isn't installed. The app is the same.
+
 ## 0.0.106 (2026-12-30)
+
+No image was published for this version; use 0.0.107.
 
 - **Include folders in Bitwarden names** and **Change connection** moved from the Secrets page to Settings → Agents. A link at the bottom of the Secrets page takes you there. Until Bitwarden is connected, the connection form stays on the Secrets page.
 - Folders on the Secrets page are collapsed each time you open it. Searching still looks inside them.
