@@ -2,6 +2,12 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.106 (2026-12-30)
+
+- **Include folders in Bitwarden names** and **Change connection** moved from the Secrets page to Settings → Agents. A link at the bottom of the Secrets page takes you there. Until Bitwarden is connected, the connection form stays on the Secrets page.
+- Folders on the Secrets page are collapsed each time you open it. Searching still looks inside them.
+- Messages such as "Renamed 5 secrets" now show above an open window. They were hidden behind it.
+
 ## 0.0.105 (2026-12-30)
 
 - **Include folders in Bitwarden names** on the Secrets page saves secrets as `Folder/Name`. It is optional and off by default. Review the count before renaming existing secrets. Other tools that look them up by name may need updating.
