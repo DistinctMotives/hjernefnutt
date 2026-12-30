@@ -126,6 +126,14 @@ class Access:
         return grant
 
     @staticmethod
+    def _timed(grant):
+        """A grant as its agent sees it: with the time left, which it can't work out from "until" without a clock."""
+        if not grant:
+            return {}
+        until = grant.get("until")
+        return {**grant, "expires_in_minutes": max(0, int(until - time.time()) // 60) if until else None}
+
+    @staticmethod
     def _folder_name(name):
         name = name.strip()
         if not name or len(name) > 80 or not name.isprintable():
@@ -317,6 +325,12 @@ class Access:
         return cls._grant(state.get(row.get("folder"), {}), key)
 
     @staticmethod
+    def _expired(state, row, key):
+        """For a key without access: did it run out? Not if the owner took it away."""
+        grants = [r.get("grants", {}).get(key["id"], {}) for r in (row, state.get(row.get("folder"), {}))]
+        return grants[0].get("mode") != "block" and any(g.get("until") for g in grants)
+
+    @staticmethod
     def _visible(state, row):
         """Requestable? The closest setting wins: the secret's own, then its folder's, then the one for everything ("all")."""
         return next((r["visible"] for r in (row, state.get(row.get("folder"), {}), state.get("all", {})) if "visible" in r), False)
@@ -354,7 +368,7 @@ class Access:
                 grant = self._effective(state, row, key)
                 if grant or self._visible(state, row):
                     folder = state.get(row.get("folder"), {}).get("name") if grant else None
-                    result.append({"id": sid, "name": name, "mode": "request", **grant, **({"folder": folder} if folder else {}),
+                    result.append({"id": sid, "name": name, "mode": "request", **self._timed(grant), **({"folder": folder} if folder else {}),
                                    "pending": row.get("requests", {}).get(kid)})
             return result
 
@@ -362,7 +376,7 @@ class Access:
         """The folders this key has access to, also the empty ones."""
         key = self._key(kid)
         with self.lock:
-            return [{"folder": r["name"], **g} for fid, r in self._state().items() if fid.startswith("folder:") and (g := self._grant(r, key))]
+            return [{"folder": r["name"], **self._timed(g)} for fid, r in self._state().items() if fid.startswith("folder:") and (g := self._grant(r, key))]
 
     def set_access(self, sid, kid, mode, minutes, folder="", folder_mode="write", asked=""):
         """folder: with a creation grant, the folder the owner approved adding to (by name: it may not exist yet).
@@ -431,7 +445,7 @@ class Access:
                 if key["readonly"] or key["review"]:
                     raise PermissionError("Creation requires a direct writer")
                 if grant and (not folder or self._may_add_to(state, grant, key, folder)):
-                    return {"granted": True, **grant}
+                    return {"granted": True, **self._timed(grant)}
                 self._ask(state, row, kid, {"folder": folder} if folder else "create")
                 return {"pending": True}
             if action == "request":
@@ -439,8 +453,14 @@ class Access:
                     raise PermissionError("Access denied")  # everything is requestable, but this isn't a secret
                 if not (self._visible(state, row) or grant) or mode == "write" and (key["readonly"] or key["review"]):
                     raise PermissionError("Access denied")
+                if grant and mode in ("read", grant["mode"]):
+                    return {"granted": True, **self._timed(grant), "message": "You already have this access. The owner was not asked again."}
                 self._ask(state, row, kid, mode)
                 return {"pending": True}
+            if not grant and self._expired(state, row, key):
+                raise Refused("Your permission to add secrets has expired. Call request_create_secret to ask again." if action == "create"
+                              else "Your access to this secret has expired. Call request_secret to ask again." if self._visible(state, row)
+                              else "Your access to this secret has expired, and it can't be requested. Ask the owner.")
             if not grant or (action != "read" and (grant["mode"] != "write" or key["readonly"] or key["review"])):
                 raise PermissionError("Access denied")
             if action != "read":
@@ -466,6 +486,8 @@ class Access:
                 state.setdefault(result["id"], {})["folder"] = fid
                 _write_private(self.path, state)
                 result["folder"] = state[fid]["name"]
+            if action == "read":
+                result["expires_in_minutes"] = self._timed(grant)["expires_in_minutes"]
             return result
 
 

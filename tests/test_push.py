@@ -87,7 +87,7 @@ def test_buttons_answer_only_what_the_popup_said(tmp_path):
     with pytest.raises(ValueError):
         a.set_access(sid, kid, "read", 60, asked="read")
     a.set_access(sid, kid, "write", 60, asked="write")
-    assert a.call(kid, "read", sid) == {"value": "v"}
+    assert a.call(kid, "read", sid)["value"] == "v"
     with pytest.raises(ValueError):
         a.set_access(sid, kid, "write", 60, asked="write")  # pressed again, on another device
     a.set_access(sid, kid, "deny", 0)

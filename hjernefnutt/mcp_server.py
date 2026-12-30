@@ -572,19 +572,22 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
 
         @tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
         def list_secrets(ctx: Context) -> list[dict]:
-            """Bitwarden names and IDs available to this key, permissions, pending requests and expiry (Unix seconds). No values.
+            """Bitwarden names and IDs available to this key, permissions and pending requests. No values.
+            expires_in_minutes: how long your access lasts, null for no end date (until: the same in Unix seconds).
             Entries with folder and no id are folders you have access to; with mode write you can add secrets to them."""
             kid = principal(ctx)
             return connected().catalog(kid) + connected().folders(kid)
 
         @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True))
         def request_secret(secret_id: UUID, ctx: Context, mode: Literal["read", "write"] = "read") -> dict:
-            """Ask the owner for read or read/write access to a listed Bitwarden secret. Check list_secrets later."""
+            """Ask the owner for read or read/write access to a listed Bitwarden secret. Check list_secrets later.
+            If you already have that access, the answer says granted and how long it lasts, and the owner isn't asked."""
             return connected().call(principal(ctx, secret_id), "request", str(secret_id), mode=mode)
 
         @tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
         def read_secret(secret_id: UUID, ctx: Context) -> dict:
-            """Return a granted Bitwarden value to this client. It may enter chat history. Never copy it into notes."""
+            """Return a granted Bitwarden value to this client. It may enter chat history. Never copy it into notes.
+            expires_in_minutes: how long you can keep reading it, null for no end date."""
             return connected().call(principal(ctx, secret_id), "read", str(secret_id))
 
         @tool(annotations=ToolAnnotations(openWorldHint=True))

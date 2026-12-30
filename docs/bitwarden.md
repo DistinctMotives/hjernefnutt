@@ -82,7 +82,7 @@ API keys, grants and pending requests must be backed up together. The file in `F
 Folders under **secrets** work like the ones in the vaults: select one to open its page, use the arrow to unfold it, and right-click (or ⋯) to
 rename, color or delete it.
 
-1. Right-click **secrets** and choose **New folder…**. Open the folder and choose **Give access…** to let a named key read, or read and write, everything in it.
+1. Right-click **secrets** and choose **New folder…**. Open the folder and choose **Give access…** to let one or more named keys read, or read and write, everything in it. Read-only and review keys get read access either way.
 2. Drag a secret onto a folder, or choose **Move to…** from its menu. To move several, select them on the Secrets page and choose **Move selected**.
    You see which agents gain access before anything moves.
 3. A secret belongs to one folder at a time. Agents inherit access immediately. Access given on the secret itself takes priority. When it expires, the folder's access applies again.
@@ -184,6 +184,9 @@ How folders work for agents that add secrets:
 - Folder names are unique, so an agent that asks for a name in use can find out that the folder exists.
 
 **Read returns plaintext to the MCP client.** Clients, models and tools may retain values they receive or send.
+Agents see how long their access lasts: `list_secrets` and `read_secret` return `expires_in_minutes` (`null`: no end date).
+An agent that asks for access it already has is told so, and you get no request. Once access has expired, reading says that
+and whether the agent can ask again.
 Revocation and expiration block future calls. They cannot recall copies already made or cancel in-flight calls.
 Never put credentials in notes, requests, labels or secret names. Live and the audit log record operations
 and IDs. The secret tools omit values and provider error details. `update_secret(secret_id, value)` replaces the

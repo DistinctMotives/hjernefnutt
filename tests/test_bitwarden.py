@@ -58,13 +58,13 @@ def test_acl(setup, monkeypatch):
     with pytest.raises(PermissionError):
         access.call(kid, "update", sid, value="forbidden")
     now += 60
-    with pytest.raises(PermissionError):
+    with pytest.raises(bitwarden.Refused, match="expired. Call request_secret"):
         access.call(kid, "read", sid)
     access.set_access(sid, kid, "write", 0)
     now += 1000000
     access.call(kid, "update", sid, value="fresh")
     access.set_access(sid, "", "hide", 0)
-    assert access.call(kid, "read", sid) == {"value": "fresh"}
+    assert access.call(kid, "read", sid) == {"value": "fresh", "expires_in_minutes": None}
     assert "fresh" not in access.path.read_text()
     access.keys.revoke(kid)
     new = access.keys.create("renamed")["id"]
@@ -72,6 +72,46 @@ def test_acl(setup, monkeypatch):
     for key in [kid, new, ""]:
         with pytest.raises(PermissionError):
             access.call(key, "read", sid)
+
+
+def test_agents_learn_how_long_access_lasts(setup, monkeypatch):
+    a, k, sid = setup
+    now, asked = 1000, []
+    monkeypatch.setattr(bitwarden.time, "time", lambda: now)
+    monkeypatch.setattr(a, "on_request", lambda: asked.append(1), raising=False)
+    a.set_access(sid, "", "show", 0)
+    assert "expires_in_minutes" not in a.catalog(k)[0]  # nothing granted yet
+    a.set_access(sid, k, "read", 60)
+    now += 13 * 60
+    assert a.catalog(k)[0]["expires_in_minutes"] == a.call(k, "read", sid)["expires_in_minutes"] == 47
+    again = a.call(k, "request", sid, mode="read")
+    assert again["granted"] and again["expires_in_minutes"] == 47 and "already" in again["message"]
+    assert not asked and not a.pending()
+    assert a.call(k, "request", sid, mode="write") == {"pending": True} and asked  # more than it has: that is a request
+    a.set_access(sid, k, "write", 60)
+    assert a.call(k, "request", sid, mode="read")["mode"] == a.call(k, "request", sid, mode="write")["mode"] == "write"
+    a.set_access(sid, "", "hide", 0)
+    now += 3600
+    with pytest.raises(bitwarden.Refused, match="Ask the owner"):
+        a.call(k, "read", sid)
+    a.set_access(sid, k, "deny", 0)
+    with pytest.raises(PermissionError):  # revoked, not expired
+        a.call(k, "read", sid)
+    a.set_access("create", k, "write", 15)
+    assert a.call(k, "request_create", "create")["expires_in_minutes"] == 15
+    now += 900
+    with pytest.raises(bitwarden.Refused, match="request_create_secret"):
+        a.call(k, "create", "create", name="n", value="v")
+    fid = a.folder("new", name="Media", revision=a.catalog()[0]["revision"])
+    a.folder("move", fid=fid, ids=[sid], revision=a.catalog()[0]["revision"])
+    a.set_access(fid, k, "read", 15)
+    assert a.call(k, "request", sid, mode="read")["expires_in_minutes"] == a.folders(k)[0]["expires_in_minutes"] == 15
+    now += 900
+    with pytest.raises(bitwarden.Refused):
+        a.call(k, "read", sid)
+    a.set_access(sid, k, "block", 0)
+    with pytest.raises(PermissionError):
+        a.call(k, "read", sid)
 
 
 @pytest.mark.parametrize("flag", ["readonly", "review"])
@@ -210,7 +250,7 @@ def test_agent_adds_to_folders(setup):
     with pytest.raises(bitwarden.Refused):
         create("elsewhere", "Other")  # the approval names the folder; a refusal doesn't spend it
     assert create("one")["folder"] == "Media"  # no folder given: where the owner approved it
-    assert a.folders(k) == [{"folder": "Media", "mode": "read", "until": None}] and not a.folders(other)
+    assert a.folders(k) == [{"folder": "Media", "mode": "read", "until": None, "expires_in_minutes": None}] and not a.folders(other)
     # standing permission: new folders are its own, others' folders need the owner
     a.set_access("create", other, "write", 0)
     assert create("two", "Other", other)["folder"] == "Other" and a.folders(other)[0]["mode"] == "write"

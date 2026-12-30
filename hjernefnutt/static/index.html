@@ -478,7 +478,7 @@
   .bw-row > summary svg.i:not(.chev) { color:var(--mut); } .bw-row .badge, .bw-line .badge { white-space:nowrap; flex:none; }
   .bw-row .nm { overflow-wrap:anywhere; } .bw-row .nm > span:first-child { margin-right:5px; } .bw-adds { margin-top:30px; } .bw-fold > summary .nm { font-weight:600; } .bw-fold > summary a { color:inherit; text-decoration:none; } .bw-fold > summary a:hover { text-decoration:underline; }
   .bw-row summary .mut { font-size:13px; font-weight:400; white-space:nowrap; }
-  .bw-who { margin-left:auto; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 6px; }
+  .bw-who { margin-left:auto; max-width:60%; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 6px; }
   .bw-body { margin:2px 0 12px 13px; padding:2px 8px 4px 16px; border-left:1px solid var(--line); }
   .bw-list { display:grid; grid-template-columns:fit-content(40%) auto auto 1fr; column-gap:22px; margin-bottom:10px; }
   .bw-line { display:grid; grid-column:1/-1; grid-template-columns:subgrid; align-items:center; min-height:40px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
@@ -495,10 +495,16 @@
   .bw-form .acts { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:22px; } .bw-form .acts [role=status] { flex:1 1 100%; } .bw-form .acts [role=status]:empty { display:none; } #bw-conn .acts { justify-content:flex-end; }
   #bw-dlg { width:min(460px, 94vw); } #bw-dlg .body { padding:22px 24px; } #bw-dlg .askt { overflow-wrap:anywhere; } #bw-dlg .askt + p { margin-bottom:18px; }
   #bw-dlg textarea { font:13px/1.5 var(--mono); resize:vertical; } #bw-dlg textarea.masked { -webkit-text-security:disc; } #bw-dlg .bw-opt { display:flex; align-items:center; font-weight:400; margin:-6px 0 14px; } #bw-dlg .bw-opt input { margin:0; } #bw-dlg label small { display:block; margin-top:6px; font-size:13px; font-weight:400; color:var(--mut); } #bw-dlg .row .kerr { flex:1 0 100%; margin:0 0 8px; }
+  .bw-pick { border:0; margin:0 0 14px; padding:0; min-width:0; } .bw-pick legend { padding:0; margin-bottom:6px; font-weight:500; } .bw-pick legend span { margin-left:6px; font-size:13px; font-weight:400; color:var(--mut); }
+  .bw-pick > div { max-height:min(264px, 34vh); overflow-y:auto; background:var(--panel); border:1px solid var(--line2); border-radius:8px; }
+  #bw-dlg .bw-pick label { display:flex; align-items:center; gap:10px; min-height:34px; margin:0; padding:4px 12px; font-weight:400; cursor:pointer; } .bw-pick label:hover { background:var(--hover); }
+  .bw-pick label:has([data-every]) { position:sticky; top:0; background:var(--panel); border-bottom:1px solid var(--line); } .bw-pick input { flex:none; width:16px; height:16px; margin:0; accent-color:var(--acc); }
+  .bw-pick .badge { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #bw-dlg .bw-pick small { margin:0 0 0 auto; white-space:nowrap; }
+  @media (pointer: coarse) { .bw-pick > div { max-height:28vh; } #bw-dlg .bw-pick label { min-height:44px; } }
   #bw-dlg .row { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin-top:22px; } #bw-dlg .row > :first-child { margin-right:auto; }
   @media (max-width: 760px) {  /* name first, agents on a second line under it; finger-sized actions */
     #bw-head .fhead h1 { flex:1 0 100%; } #bw-head .fhead + .sub { margin-top:10px; } .bw-tools { flex-wrap:wrap; } .bw-tools .txt { flex:1 0 100%; } .bw-tools .btn { flex:1; }
-    .bw-row > summary { flex-wrap:wrap; } .bw-row .nm { max-width:calc(100% - 24px); } .bw-who { flex-basis:100%; margin-left:21px; justify-content:flex-start; }
+    .bw-row > summary { flex-wrap:wrap; } .bw-row .nm { max-width:calc(100% - 24px); } .bw-who { flex-basis:100%; max-width:none; margin-left:21px; justify-content:flex-start; }
     .bw-item { padding-left:0; } .bw-item > input, .bw-opt input { width:22px; height:22px; } .bw-item > input { margin-top:9px; } .bw-body { margin-left:10px; padding-left:12px; padding-right:0; }
     .bw-list { grid-template-columns:minmax(0,1fr) auto; } .bw-line { padding:4px 0 9px; } .bw-line > span:not(.badge) { grid-column:1/-1; font-size:14px; } .bw-line .lnk { grid-area:1/2; }
     #bw-now .bw-list { grid-template-columns:auto minmax(0,1fr) auto; column-gap:10px; } #bw-now .left { grid-area:1/2; } #bw-now .lnk { grid-area:1/3; }
@@ -2319,7 +2325,8 @@ function bwRender(focus = '') {
       ${r === creation ? '' : bwOpt(r)}${secret ? `<span class="bw-id">${esc(r.id)}</span><button class="btn danger bw-del" data-remove="${esc(r.id)}">Delete secret…</button>` : ''}`;
   };
   const state = r => r === creation ? '' : r.visible === false && bwInherits(bwParent(r)) ? '<span class="mut">not requestable</span>' : r.visible ? '<span class="mut">requestable</span>' : '';
-  const who = r => `<span class="bw-who">${keys.filter(k => bwAllowed(r, k)).map(k => badge(k.name)).join('') || '<span class="mut">No agents</span>'}</span>`;
+  const who = r => { const all = keys.filter(k => bwAllowed(r, k)), show = all.length > 4 ? all.slice(0, 3) : all, more = all.slice(show.length);
+    return `<span class="bw-who">${show.map(k => badge(k.name)).join('') || '<span class="mut">No agents</span>'}${more.length ? `<span class="mut" title="${esc(more.map(k => k.name).join(', '))}">and ${more.length} more</span>` : ''}</span>`; };
   const panel = r => `<details class="bw-row" data-row="${esc(r.id)}" ${bwOpen.has(r.id) ? 'open' : ''}>
       <summary>${I.chev}<span class="nm">${r === creation ? 'Agents that may add secrets' : `<span>${esc(r.name)}</span> ${state(r)}`}</span>${who(r)}</summary>
       <div class="bw-body">${body(r)}</div></details>`;
@@ -2370,14 +2377,17 @@ function bwRender(focus = '') {
   for (const el of box.querySelectorAll('[data-visible]')) el.onchange = () => bwSave({sid: el.dataset.visible, mode: el.checked ? 'show' : 'hide'});
   for (const el of box.querySelectorAll('[data-bw]')) el.onclick = () => bwAccess(el.dataset.bw, el.dataset.kid);
 }
-async function bwSave(data) {
+async function bwSave(data, dlg) {
   let ok = true;
-  try { await api('/api/bitwarden/access', json('POST', data)); }
+  try { for (const d of [data].flat()) await api('/api/bitwarden/access', json('POST', d)); }
   catch (e) { ok = false; toast(e.message, 'bad'); }
-  await (view === 'inbox' ? loadInbox() : bwRefresh(data.sid));
+  dlg?.close();
+  const {sid, mode} = [data].flat()[0];
+  await (view === 'inbox' ? loadInbox() : bwRefresh(sid));
+  if (!['show', 'hide'].includes(mode) && document.activeElement.dataset.visible) $$('#bw [data-bw]').filter(x => x.dataset.bw === sid).pop()?.focus();  // not on a setting: Space would change it
   return ok;
 }
-// one dialog for giving, changing and approving access; without a key it asks which agent
+// one dialog for giving, changing and approving access; without a key it asks which agents
 function bwAccess(sid, kid, req) {
   const {keys, folders, creation} = bw, r = bw.rows.find(x => x.id === sid), create = r === creation, folder = folders.includes(r), up = bwParent(r);
   const k = keys.find(x => x.id === kid), own = k && bwDirect(r, k), has = k && !req && bwAllowed(r, k), blocked = own?.mode === 'block';
@@ -2385,11 +2395,12 @@ function bwAccess(sid, kid, req) {
   const choices = k ? [k] : keys.filter(x => !bwAllowed(r, x) && bwGrant(r, x)?.mode !== 'block' && (!create || bwWriter(x)));
   const dlg = document.createElement('dialog');
   dlg.id = 'bw-dlg'; dlg.setAttribute('aria-labelledby', 'bw-t');
-  dlg.innerHTML = `<form class="body bw-form"><div class="askt" id="bw-t">${create ? 'Let an agent add secrets' : `Access to ${esc(r.name)}`}</div>
+  dlg.innerHTML = `<form class="body bw-form"><div class="askt" id="bw-t">${create ? (k ? 'Let an agent add secrets' : 'Let agents add secrets') : `Access to ${esc(r.name)}`}</div>
     <p class="mut">${req ? `${esc(k.name)} wants to ${esc(bwWants(r, k))}.` : k ? `${esc(k.name)} now: ${esc(bwLevel(r, k))}.` : folder ? 'Covers every secret in the folder, now and later.' : ''}
-      ${create ? (!wish ? 'It can’t read a secret back unless you also give it access.' : isNew ? 'Its access to the folder lasts until you change it.' : 'Agents with access to the folder can use the new secret. Nobody’s access to the folder changes.') : 'The agent gets the value itself, and its chat history may keep a copy after access ends.'}</p>
-    <label ${k ? 'hidden' : ''}>Agent <select class="txt" name="kid">${choices.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>
-    <label>${create ? 'May add' : 'Access'} <select class="txt" name="access">${create ? '<option value="once">One secret, within an hour</option><option value="write">Any number of secrets, and new folders</option>' : '<option value="read">Read</option><option value="write">Read/write</option>'}</select></label>
+      ${create ? (!wish ? `${k ? 'It' : 'They'} can’t read a secret back unless you also give ${k ? 'it' : 'them'} access.` : isNew ? 'Its access to the folder lasts until you change it.' : 'Agents with access to the folder can use the new secret. Nobody’s access to the folder changes.') : `${k ? 'The agent gets the value itself, and its' : 'Agents get the value itself, and their'} chat history may keep a copy after access ends.`}</p>
+    ${k ? '' : `<fieldset class="bw-pick"><legend>Agents<span></span></legend><div>${choices.length > 1 ? '<label><input type="checkbox" data-every autofocus>Select all</label>' : ''}
+      ${choices.map(x => `<label><input type="checkbox" name="kid" value="${esc(x.id)}" ${choices.length > 1 ? '' : 'checked'}>${badge(x.name)}${bwWriter(x) ? '' : '<small>can only read</small>'}</label>`).join('')}</div></fieldset>`}
+    <label>${create ? 'May add' : 'Access'} <select class="txt" name="access">${create ? `<option value="once">One secret${choices.length > 1 ? ' each' : ''}, within an hour</option><option value="write">Any number of secrets, and new folders</option>` : '<option value="read">Read</option><option value="write">Read/write</option>'}</select></label>
     <label>For how long <select class="txt" name="minutes">${[[15, '15 minutes'], [60, '1 hour'], [480, '8 hours'], [1440, '1 day'], [10080, '1 week'], [43200, '30 days'], [0, 'Permanent']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
     ${isNew ? `<label>Access to ${esc(wish)} <select class="txt" name="fmode"><option value="write">Read/write</option><option value="read">Read</option><option value="none">None</option></select></label>` : ''}
     ${up && k && bwDirect(up, k) ? `<p class="mut" data-after>When this ends, access from ${esc(up.name)} applies again.</p>` : ''}
@@ -2398,10 +2409,15 @@ function bwAccess(sid, kid, req) {
       ${own && !req && !create && !folder && (up || blocked) ? `<button type="button" class="btn" data-set="inherit">${blocked && !up ? 'Unblock' : 'Use folder access'}</button>` : ''}
       <button type="button" class="btn" data-close>Cancel</button><button class="btn p">${has ? 'Save' : 'Give access'}</button></div></form>`;
   document.body.append(dlg);
-  const f = dlg.querySelector('form'), {kid: agent, access, minutes} = f.elements;
+  const f = dlg.querySelector('form'), {access, minutes} = f.elements;
+  const boxes = [...f.querySelectorAll('[name=kid]')], every = f.querySelector('[data-every]');
+  const picked = () => k ? [k] : choices.filter((_, i) => boxes[i].checked);
   const sync = () => {
     const w = access.querySelector('[value=write]');
-    w.disabled = !bwWriter(keys.find(x => x.id === agent.value));
+    const who = picked();
+    w.disabled = who.length > 0 && !who.some(bwWriter);
+    f.querySelector('.btn.p').disabled = !who.length;
+    if (every) { f.querySelector('legend span').textContent = who.length ? `${who.length} of ${boxes.length} selected` : ''; every.checked = who.length === boxes.length; every.indeterminate = who.length > 0 && !every.checked; }
     if (w.disabled && access.value === 'write') access.value = 'read';
     minutes.closest('label').hidden = access.value === 'once';
     const after = f.querySelector('[data-after]'); if (after) after.hidden = minutes.value === '0';
@@ -2409,10 +2425,16 @@ function bwAccess(sid, kid, req) {
   const standing = wish && own && !own.once;  // asks for a folder on top of lasting permission: keep that
   minutes.value = (has || standing) && !bwGrant(r, k).until ? 0 : 60;
   access.value = req ? (create ? (standing ? 'write' : 'once') : r.requests[kid]) : has ? (create && bwGrant(r, k).once ? 'once' : bwGrant(r, k).mode) : create ? 'once' : 'read';
-  agent.onchange = access.onchange = minutes.onchange = sync; sync();
+  f.onchange = e => { if (e.target === every) for (const b of boxes) b.checked = every.checked; sync(); }; sync();
   dlg.onclose = () => dlg.remove();
   for (const b of dlg.querySelectorAll('[data-set]')) b.onclick = () => { dlg.close(); bwSave({sid, kid, mode: b.dataset.set}); };
-  f.onsubmit = e => { e.preventDefault(); dlg.close(); bwSave({sid, kid: agent.value, mode: access.value, minutes: access.value === 'once' ? 60 : Number(minutes.value), ...(wish ? {folder: wish, folder_mode: f.elements.fmode?.value || 'none'} : {})}); };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const who = picked(), once = access.value === 'once';
+    f.inert = true; f.querySelector('.btn.p').textContent = has ? 'Saving…' : 'Giving access…';  // one call per agent
+    const ok = await bwSave(who.map(x => ({sid, kid: x.id, mode: access.value === 'write' && !bwWriter(x) ? 'read' : access.value, minutes: once ? 60 : Number(minutes.value), ...(wish ? {folder: wish, folder_mode: f.elements.fmode?.value || 'none'} : {})})), dlg);
+    if (ok && !has) toast(`${who.length > 1 ? who.length + ' agents' : who[0].name} can now ${!create ? 'use ' + r.name : once ? 'add one secret' + (who.length > 1 ? ' each' : '') : 'add secrets'}.`);
+  };
   dlg.showModal();
 }
 
