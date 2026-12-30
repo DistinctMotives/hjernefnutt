@@ -99,7 +99,7 @@ everything it also covers secrets added later. The closest setting wins, so you 
 ## Recover folders from Bitwarden names
 
 **Include folders in Bitwarden names** under Settings → Agents is off by default for each project.
-Turn it on to store a secret named `Plex` in the Media folder as `Media/Plex` in Bitwarden. Hjernefnutt and MCP still show `Plex`.
+Turn it on to store a secret named `GITHUB_TOKEN` in the Work folder as `Work/GITHUB_TOKEN` in Bitwarden. Hjernefnutt and MCP still show `GITHUB_TOKEN`.
 Moves and folder renames update the names in Bitwarden. Deleting a folder or turning the option off removes the corresponding prefixes.
 Turning it off keeps your local folders. The secrets stay in the same Bitwarden project.
 

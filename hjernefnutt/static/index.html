@@ -2025,7 +2025,7 @@ function bwSettings() {
   button.hidden = !bw || on && !bw.setup; button.textContent = on ? 'Change connection' : bw?.error ? 'Open Secrets' : 'Connect';
   if (!on) return;
   $('#set-names').checked = !!bw.creation.prefixes; $('#set-names').disabled = !!bwBusy;
-  names.querySelector('.mut').textContent = bwBusy || `Saves ${bwExample().join(' as ').replaceAll('/', '/\u200b')}, so the folders can be restored if hjernefnutt loses them. Names here stay the same.`;
+  names.querySelector('.mut').textContent = bwBusy || `Saves GITHUB_TOKEN in the folder Work as Work/GITHUB_TOKEN, so the folders can be restored if hjernefnutt loses them. Names here stay the same.`;
   names.querySelector('[data-fix]').innerHTML = bwFix();
 }
 function openKeys() { $('#key-fresh').hidden = true; $('#key-fresh').innerHTML = ''; loadKeys(); }
@@ -2176,10 +2176,6 @@ async function openSecrets(fid = '', sid = '') {
   bwAt = fid; bwSel = sid; if (sid) bwOpen.add(sid);
   await show('secrets');
 }
-const bwExample = () => {  // with one of the owner's own secrets, if there is one in a folder
-  const x = bw.secrets.find(r => r.folder), f = bw.folders.find(r => r.id === x?.folder);
-  return f ? [x.name, `${f.name}/${x.name}`] : ['Plex', 'Media/Plex'];
-};
 let bwBusy = '';  // what is going on in Bitwarden, while names are being changed there
 const bwFix = () => bwBusy || !bw.creation.unfinished ? '' : '<p class="kerr">Renaming in Bitwarden stopped partway. Agents have the same access as before. Repair names makes Bitwarden match your folders here again.</p><button type="button" class="btn" data-repair>Repair names</button>';
 document.addEventListener('click', e => { if (e.target.closest('[data-repair]')) bwNaming(bw.creation.prefixes ? 'enable' : 'disable'); else if (e.target.closest('[data-restore-folders]')) bwNaming('restore'); });
@@ -2192,7 +2188,7 @@ async function bwNaming(action) {
     const n = `${count} secret${count === 1 ? '' : 's'}`;
     const title = restore ? 'Restore folders from Bitwarden?' : enable ? 'Include folders in Bitwarden names?' : 'Take folders out of Bitwarden names?';
     const body = restore ? `${n} in Bitwarden ${count === 1 ? 'has' : 'have'} a folder in the name. The folders are made again here, and no agent gets access.\n\nOnly do this if hjernefnutt added those folders.`
-      : `${enable ? bwExample().join(' becomes ') + ' in Bitwarden. Names here stay the same' : 'Your folders stay here'}, and agents keep their access.\n\nOther tools that look up a secret by its old name will stop finding it. Don’t make changes in Bitwarden until this is done.`;
+      : `${enable ? 'GITHUB_TOKEN in the folder Work becomes Work/GITHUB_TOKEN in Bitwarden. Names here stay the same' : 'Your folders stay here'}, and agents keep their access.\n\nOther tools that look up a secret by its old name will stop finding it. Don’t make changes in Bitwarden until this is done.`;
     if (!restore && !count || await ask({title, body, ok: restore ? 'Restore folders' : `Rename ${n}`})) {
       bwBusy = restore ? 'Restoring folders…' : 'Renaming in Bitwarden…'; bwSettings(); if ($('#bw-sync')) $('#bw-sync').textContent = bwBusy;
       await send(false);

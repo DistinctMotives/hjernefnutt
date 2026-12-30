@@ -572,6 +572,7 @@ def test_secrets_sidebar(server):
         sync_api.expect(page.locator("#set-theme")).to_be_hidden()
         page.get_by_role("tab", name="Agents").click()
         sync_api.expect(page.locator("#set-names")).not_to_be_checked()
+        sync_api.expect(page.locator("#set-names-row")).to_contain_text("Work/GITHUB_TOKEN")  # made up, never one of the owner's
 
         def naming(route):
             data = route.request.post_data_json
