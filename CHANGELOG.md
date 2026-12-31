@@ -2,6 +2,13 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.117 (2026-12-31)
+
+- Add a **Purpose** to help agents choose the right secret before requesting access. Agents can search with `list_secrets(query="staging deploy")`. Agents with write access can edit the purpose without reading or replacing the credential.
+- Choose **Copy reference** to link a secret in a note. The preview shows its current name and opens its permissions. References survive renames and moves. Include `FILES_DIR/bitwarden-references.json` in backups to preserve them.
+- Secrets show whether agents can request access, including inherited settings. See which agents have exceptions, filter permissions with **Exceptions only**, or use **Move to…** on a secret.
+- Updated navigation, typography, spacing and mobile layouts across the app.
+
 ## 0.0.116 (2026-12-31)
 
 - Choose **Folder permissions** beside a folder or **Permissions** beside a secret. Each opens a dedicated page. Secrets show whether they inherit folder access or have exceptions.
