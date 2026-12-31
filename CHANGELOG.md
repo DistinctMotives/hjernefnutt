@@ -2,6 +2,15 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.120 (2026-12-31)
+
+- Agents can call `help()` to see the topics and tools available to their key. Try `help(topic="search")`, `help(topic="permissions")` or `help(topic="what's new")` for the latest three releases. Both images include the guides, so help works offline.
+- `whoami()` now reports the running Hjernefnutt version. The vault’s own guide still sets its conventions.
+- Review keys see the tools they can use, including edits that need owner approval.
+- Bitwarden help appears for named keys while the integration is connected.
+
+Reconnect your MCP client after upgrading if it caches the tool list.
+
 ## 0.0.119 (2026-12-31)
 
 - History saves the current version in Git before restoring and stops if another edit arrived. Failed saves clean up drafts, and Git skips interrupted drafts. Navigation waits for autosave and saves any further typing.
