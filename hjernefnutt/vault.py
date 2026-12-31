@@ -538,6 +538,10 @@ def _git_running() -> bool:
 # a conflict with diff3 markers: the remote's lines, the common base, ours (see Vault._keep_both)
 CONFLICT = re.compile(r"^<{7}[^\n]*\n(.*?)^\|{7}[^\n]*\n(.*?)^={7}\n(.*?)^>{7}[^\n]*(?:\n|\Z)", re.M | re.S)
 
+# A process killed between write and rename can leave a draft inside the vault.
+DRAFT_EXCLUDE = ":(exclude,glob)**/.*.md.[0-9]*.tmp"
+
+
 class Vault:
     def __init__(self, name: str, root: str | Path, meili: Client, files_dir: str | Path,
                  skip_dirs: tuple[str, ...] = (), side: str = "", embedder: dict | None = EMBEDDER):
@@ -590,7 +594,7 @@ class Vault:
             if self._rebasing():
                 # --abort resets hard: first keep what was written since the rebase stopped reachable in a ref
                 env = {**os.environ, "GIT_INDEX_FILE": str(snapshot)}
-                self._git("add", "-A", env=env)
+                self._git("add", "-A", "--", ".", DRAFT_EXCLUDE, env=env)
                 tree = self._git("write-tree", env=env).strip()
                 commit = self._git("commit-tree", tree, "-p", "HEAD", "-m", "before aborting a leftover rebase").strip()
                 self._git("update-ref", "--create-reflog", "refs/hjernefnutt/aborted-rebase", commit)
@@ -917,24 +921,29 @@ class Vault:
         return rel.startswith(ATTACHMENTS) and rel.lower().endswith(".pdf")
 
     def pdf_text(self, p: Path) -> str | None:
-        """A PDF attachment's text, extracted once and cached in files_dir by path, size and mtime."""
+        """Cache the exact bytes converted, including replacements with preserved timestamps."""
         st = p.stat()
         if st.st_size > 50 * 1024 * 1024:
             return None
         key = hashlib.sha1(self.rel(p).encode()).hexdigest()[:16]
-        cache = self.files_dir / ".pdf-text" / f"{key}-{st.st_size}-{int(st.st_mtime)}.txt"
+        data = p.read_bytes()
+        cache = self.files_dir / ".pdf-text" / f"{key}-{hashlib.sha256(data).hexdigest()}.txt"
         if cache.is_file():
             return cache.read_text()
         try:
             from .convert import to_markdown
-            text = to_markdown(p.read_bytes(), ".pdf")[0]
+            text = to_markdown(data, ".pdf")[0]
         except Exception:
             log.warning("%s: can't read %s", self.name, self.rel(p))
             return None
         cache.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cache.parent) as tmp:
+            extracted = Path(tmp) / "text"
+            extracted.write_text(text)
+            extracted.replace(cache)
         for old in cache.parent.glob(key + "-*"):
-            old.unlink(missing_ok=True)
-        cache.write_text(text)
+            if old != cache:
+                old.unlink(missing_ok=True)
         return text
 
     def _reindex(self):
@@ -1074,8 +1083,11 @@ class Vault:
                 raise PathError(f"{rel}: note names can't contain [ ] | # ^ (they break [[links]])")
             p.parent.mkdir(parents=True, exist_ok=True)
             tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")  # then rename: a full disk or crash can't leave half a note
-            tmp.write_text(content)
-            os.replace(tmp, p)
+            try:
+                tmp.write_text(content)
+                os.replace(tmp, p)
+            finally:
+                tmp.unlink(missing_ok=True)
             self._credit(rel, author)
             if not self.skipped(rel):  # under the lock: index updates queue in write order
                 self.index_text(rel, content)
@@ -1123,7 +1135,7 @@ class Vault:
             except FileNotFoundError:
                 content = None
             rev = self.revision(content)
-            if rev != revision or time.monotonic() >= deadline or (gone and await gone()):
+            if rev != revision or self.stopping.is_set() or time.monotonic() >= deadline or (gone and await gone()):
                 return {"changed": rev != revision, "revision": rev, "content": content or "", "exists": content is not None}
             await asyncio.sleep(0.5)
 
@@ -2034,16 +2046,23 @@ class Vault:
             else:
                 self.write(rel, before, author)
 
-    def restore(self, commit: str, rel: str, author: str):
+    def restore(self, commit: str, rel: str, author: str, base_revision: str | None = None):
         rel = self.canon(rel)
-        content = self.content_at(_commit(commit), rel)
-        if content is None:
-            raise FileNotFoundError(f"{rel} does not exist in {commit[:8]}")
-        self.write(rel, content, author)
+        with self.lock:
+            content = self.content_at(_commit(commit), rel)
+            if content is None:
+                raise FileNotFoundError(f"{rel} does not exist in {commit[:8]}")
+            p = self.safe_path(rel)
+            current = self.revision(p.read_text() if p.exists() else None)
+            if base_revision is not None and current != base_revision:
+                raise ConflictError(rel, current, "The note changed. Reopen it and check before restoring.")
+            if current:
+                self._checkpoint([rel])
+            self.write(rel, content, author, current)
 
     def _commit_all(self) -> str:
         """Commits everything pending; returns the new commit's hash, or "" when there was nothing to commit."""
-        self._git("add", "-A")
+        self._git("add", "-A", "--", ".", DRAFT_EXCLUDE)
         if subprocess.run(["git", "-C", str(self.root), "diff", "--cached", "--quiet"]).returncode:
             trailers = "\n".join(f"Changed-by: {path}\t{a}"
                                   for path, actors in sorted(self.authors.items()) for a in sorted(actors))

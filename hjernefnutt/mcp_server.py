@@ -609,8 +609,10 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             """Ask, then hold the call until the owner answers or `wait` seconds pass: the agent goes on by itself."""
             access, now = connected(), time.monotonic()
             result = await asyncio.to_thread(access.call, kid, *args, **kw)
-            while result.get("pending") and time.monotonic() - now < min(wait, 50):
+            while result.get("pending") and not shared.stopping.is_set() and time.monotonic() - now < min(wait, 50):
                 await asyncio.sleep(1)
+                if shared.stopping.is_set():
+                    break
                 if not await asyncio.to_thread(access.waiting, kid, sid):
                     result = await asyncio.to_thread(access.call, kid, *args, **kw)
                     if result.get("granted"):

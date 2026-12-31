@@ -593,3 +593,24 @@ def test_review_append_rechecks_generated_on_approval(tmp_path, monkeypatch):
         chat.approve(private, shared, proposal["id"])
     assert "new line" not in shared.read("n.md")
     assert chat.get_proposal(private, shared, proposal["id"])
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+def test_archive_restores_scope_and_pdf_citations(tmp_path, automatic):
+    from hjernefnutt.vault import ATTACHMENTS
+    private = _vault(tmp_path, "private")
+    cs = Chats(tmp_path / "chats")
+    scope = {"side": "mcp", "folder": "missing folder/"}
+    paths = ["projects/topic.md", ATTACHMENTS + "manual.pdf", "files/other.pdf", "files/upload.md"]
+    sources = []
+    for side in ("private", "mcp"):
+        for p in paths:
+            s = {"n": len(sources) + 1, "path": p, "side": side}
+            if p.startswith("files/") or private.is_pdf(p):
+                s["source"] = "file" if p.startswith("files/") else "attachment"
+            sources.append(s)
+    cs.save("test-1234", {"scope": scope, "messages": [{"role": "assistant", "content": "Answer", "sources": sources}]})
+    path = cs.archive("test-1234", private, stale_days=-1 if automatic else None)
+    restored = cs.get(cs.restore(path, private))
+    assert restored["scope"] == scope
+    assert restored["messages"][0]["sources"] == sources

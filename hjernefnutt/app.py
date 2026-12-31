@@ -180,6 +180,7 @@ def _client(request: Request) -> str:
 
 @app.middleware("http")
 async def auth(request: Request, call_next):
+    live.hook_shutdown()  # long polls may be the only active requests
     path, h = request.url.path, request.headers.get("authorization", "")
     if path.startswith("/mcp"):
         who = keys.identity(h.removeprefix("Bearer ")) if h.startswith("Bearer ") else None
@@ -335,7 +336,14 @@ def logout(request: Request):
     return r
 
 
+class GrantSnapshot(BaseModel):
+    source: str
+    mode: Literal["read", "write"]
+    until: int | None
+
+
 class SecretGrant(BaseModel):
+    keep_expiry: GrantSnapshot | None = None
     sid: str
     kid: str = ""
     mode: Literal["show", "hide", "read", "write", "deny", "dismiss", "once", "block", "inherit"]
@@ -360,7 +368,7 @@ def secret_catalog():
 
 @app.get("/api/bitwarden/pending")
 def secret_requests():
-    return {"count": secrets_access.pending() if secrets_access else 0}
+    return secrets_access.pending_status() if secrets_access else {"count": 0}
 
 
 class Device(BaseModel):
@@ -553,11 +561,15 @@ def secret_access(body: SecretGrant):
     if not 0 <= body.minutes <= 525600:
         raise HTTPException(400, "Choose a duration of up to one year or permanent access")
     try:
-        secrets_access.set_access(sid, body.kid, body.mode, body.minutes, body.folder, body.folder_mode, body.asked)
+        secrets_access.set_access(sid, body.kid, body.mode, body.minutes, body.folder, body.folder_mode, body.asked,
+                                  body.keep_expiry.model_dump() if body.keep_expiry else None)
     except PermissionError:
         raise HTTPException(400, "Refresh the API key list") from None
+    args = body.model_dump(exclude={"folder", "folder_mode", "asked"}, exclude_none=True)
+    if body.keep_expiry:
+        args.pop("minutes", None)  # the default duration wasn't applied
     mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
-                                  "tool": "secret_access", "args": body.model_dump(exclude={"folder", "folder_mode", "asked"}), "ms": 0})
+                                  "tool": "secret_access", "args": args, "ms": 0})
     return {"ok": True}
 
 
@@ -618,12 +630,15 @@ class Live:
         if self.hooked or threading.current_thread() is not threading.main_thread():
             return
         self.hooked = True
+        main_loop = asyncio.get_running_loop()
         import signal
         for sig in (signal.SIGTERM, signal.SIGINT):
             prev = signal.getsignal(sig)
 
             def handler(signum, frame, prev=prev):
                 self.closing = True
+                for v in vaults.values():
+                    main_loop.call_soon_threadsafe(v.stopping.set)
                 for loop, ev in list(self.waiters):
                     loop.call_soon_threadsafe(ev.set)
                 if callable(prev):
@@ -669,7 +684,6 @@ async def live_stream(request: Request, last: str = ""):
     and the browser reconnects with Last-Event-ID, picking up where it left off."""
     last = request.headers.get("last-event-id") or last
     loop, ev = asyncio.get_running_loop(), asyncio.Event()
-    live.hook_shutdown()
 
     def frame(i, r):
         return f"id: {i}\ndata: {json.dumps(r, ensure_ascii=False)}\n\n"
@@ -1216,8 +1230,8 @@ def undo(side: str, commit: str, path: str):
 
 
 @app.post("/api/restore/{side}/{commit}/{path:path}")
-def restore(side: str, commit: str, path: str):
-    vault(side).restore(commit, path, OWNER)
+def restore(side: str, commit: str, path: str, base_revision: str | None = None):
+    vault(side).restore(commit, path, OWNER, base_revision)
     return {"ok": True}
 
 

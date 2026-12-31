@@ -116,11 +116,14 @@ class Chats:
             path, i = f"chats/{day}-{slug}-{i}.md", i + 1
         lines = ["---", f"created: {day}", "tags: [chat]", f"model: {c.get('model') or 'default'}", "---", "",
                  f"# {c['title']}", ""]
+        if c.get("scope"):
+            lines.insert(4, "scope: " + json.dumps(c["scope"], ensure_ascii=False))
         for m in c["messages"]:
             lines += [f"**{'You' if m['role'] == 'user' else 'Assistant'}**", "", ROLE.sub(r"\\\1\2", m["content"].strip()), ""]
             refs = {}  # one link per note, with the [n] numbers the answer cites it by
             for s in m.get("sources") or []:
-                ref = f"[[{s['path'].removesuffix('.md')}]]" + (" (private)" if s.get("side") == "private" else "")
+                target = s["path"] if s["path"].startswith("files/") else s["path"].removesuffix(".md")
+                ref = f"[[{target}]]" + (" (private)" if s.get("side") == "private" else "")
                 refs.setdefault(ref, []).append(str(s.get("n", "")))
             if refs:
                 lines += ["Sources: " + ", ".join(f"{r} [{','.join(n for n in ns if n)}]" for r, ns in refs.items()), ""]
@@ -149,8 +152,10 @@ class Chats:
             if src:
                 chunk = chunk[:src.start()]
                 for p, priv, ns in re.findall(r"\[\[(.+?)\]\]( \(private\))?(?: \[([\d,]*)\])?", src[1]):
+                    source = "file" if p.startswith("files/") else "attachment" if private.is_pdf(p) else None
                     for n in (ns.split(",") if ns else [""]):
-                        sources.append({"n": int(n) if n else len(sources) + 1, "side": "private" if priv else "mcp", "path": p if p.startswith("files/") else p + ".md"})
+                        sources.append({"n": int(n) if n else len(sources) + 1, "side": "private" if priv else "mcp",
+                                        "path": p if source else p + ".md", **({"source": source} if source else {})})
             msgs.append({"role": "user" if role == "You" else "assistant", "content": ROLE.sub(lambda m: m[1][1:] + m[2], chunk.strip()),
                          "sources": sources})
         if not msgs:
@@ -161,9 +166,12 @@ class Chats:
         except ValueError:
             created = int(time.time())
         model = meta.get("model")
+        scope = _scope(json.loads(meta["scope"])) if "scope" in meta else None
+        if "scope" in meta and not scope:
+            raise ValueError("Invalid archived chat scope. Check the transcript before restoring.")
         with self.lock:
             _write_private(self._p(cid), {"id": cid, "created": created, "pinned": False})
-        self.save(cid, {"messages": msgs, "title": title, "model": None if model in (None, "default") else model})
+        self.save(cid, {"messages": msgs, "title": title, "scope": scope, "model": None if model in (None, "default") else model})
         # Keep a transcript edited while the restored chat was being saved.
         with private.lock:
             if private.safe_path(path).is_file() and private.read(path) == text:

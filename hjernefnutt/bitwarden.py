@@ -339,6 +339,7 @@ class Access:
                     raise ValueError("Refresh the secrets list")
                 for sid in affected:
                     state.setdefault(sid, {})["folder"] = fid
+            self._resolve_requests(state, affected)
             sync = affected and before.get("naming", {}).get("enabled")
             if sync or action == "move":
                 names = remote(self.provider.catalog)
@@ -546,13 +547,32 @@ class Access:
             del self.proposals[pid]
             return {"sid": sid, "kid": p["kid"]}
 
+    def _resolve_requests(self, state, ids):
+        """A folder grant or move may answer pending requests on its children."""
+        keys = {k["id"]: k for k in self.keys.list()}
+        resolved = False
+        for sid in ids:
+            row = state[sid]
+            requests = row.get("requests", {})
+            for kid, wanted in list(requests.items()):
+                if kid in keys and self._effective(state, row, keys[kid]).get("mode") in (wanted, "write"):
+                    del requests[kid]
+                    resolved = True
+        return resolved
+
     def pending(self):
+        return self.pending_status()["count"]
+
+    def pending_status(self):
         """How many requests wait for the owner. Local only: polled every minute, so it never calls Bitwarden."""
         known = {k["id"] for k in self.keys.list()}
         with self.lock:
             state = self._state()
             self._prune_proposals(state)
-            return len(self.proposals) + sum(len(known & r.get("requests", {}).keys()) for r in state.values())
+            requests = {sid: {k: q for k, q in row["requests"].items() if k in known}
+                        for sid, row in state.items() if row.get("requests")}
+            return {"count": len(self.proposals) + sum(map(len, requests.values())),
+                    "revision": self.revision([requests, sorted(self.proposals)])}
 
     def catalog(self, kid=None):
         if kid is not None:
@@ -563,9 +583,11 @@ class Access:
             refs = _references(self.path.with_name("bitwarden-references.json"), names.keys())
             if kid is None:
                 gone = [r for sid, r in state.items() if r.get("requests") and sid != "create" and sid not in names]
-                if gone:  # deleted in Bitwarden: nothing is left to approve, so don't keep counting them
-                    for row in gone:
-                        del row["requests"]
+                for row in gone:  # deleted in Bitwarden
+                    del row["requests"]
+                # Also reconcile requests left over from before folder grants cleared them.
+                pending = [sid for sid in names if state.get(sid, {}).get("requests")]
+                if (pending and self._resolve_requests(state, pending)) or gone:
                     _write_private(self.path, state)
                 create = {"id": "create", "name": "Create new secrets", **state.get("create", {}), "all": bool(state.get("all", {}).get("visible"))}
                 folders = [{"id": fid, **r} for fid, r in state.items() if fid.startswith("folder:")]
@@ -606,7 +628,7 @@ class Access:
         with self.lock:
             return [{"folder": r["name"], **self._timed(g)} for fid, r in self._state().items() if fid.startswith("folder:") and (g := self._grant(r, key))]
 
-    def set_access(self, sid, kid, mode, minutes, folder="", folder_mode="write", asked=""):
+    def set_access(self, sid, kid, mode, minutes, folder="", folder_mode="write", asked="", keep_expiry=None):
         """folder: with a creation grant, the folder the owner approved adding to (by name: it may not exist yet).
         folder_mode: the key's access to that folder if creating a secret makes it (read, write or none).
         asked: an answer from a popup, which may be old: refused unless this is still what the key is waiting for."""
@@ -651,10 +673,21 @@ class Access:
                 elif mode == "once":
                     grants[kid] = {"mode": "write", "once": True, "until": int(time.time()) + 3600, **extra}
                 elif mode in ("read", "write"):
-                    grants[kid] = {"mode": mode, "until": int(time.time()) + minutes * 60 if minutes else None, **extra}
+                    if keep_expiry is not None:
+                        source = sid if self._grant(row, key) else row.get("folder")
+                        old = state.get(source, {}).get("grants", {}).get(kid)
+                        if not self._effective(state, row, key) or not old or keep_expiry != {
+                                "source": source, "mode": old["mode"], "until": old.get("until")}:
+                            raise Refused("Access changed or expired. Refresh and try again.")
+                        until = old.get("until")
+                    else:
+                        until = int(time.time()) + minutes * 60 if minutes else None
+                    grants[kid] = {"mode": mode, "until": until, **extra}
                 asked = row.setdefault("requests", {}).pop(kid, None)
                 if asked and mode not in ("write", "once", asked):
                     self.refused[kid, sid] = time.time()
+            if is_folder and mode in ("read", "write"):
+                self._resolve_requests(state, [s for s, r in state.items() if r.get("folder") == sid])
             _write_private(self.path, state)
             self._prune_proposals(state)
 

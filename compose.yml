@@ -13,6 +13,7 @@ services:
     image: ghcr.io/distinctmotives/hjernefnutt:latest   # published image; `docker compose build` builds from source instead
     build: .
     restart: unless-stopped
+    stop_grace_period: 90s  # allow the final Git sync for both vaults
     user: "1000:1000"
     cap_drop: [ALL]            # needs no privileges: git, ssh and the bundled Meilisearch all run as uid 1000
     security_opt: [no-new-privileges:true]

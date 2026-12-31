@@ -798,3 +798,60 @@ def test_proposal_uses_folder_grant_and_preserves_prefix(setup):
     a.propose_change(kid, sid, {"username": "svc"}, "")
     a.set_access(sid, kid, "block", 0)
     assert not a.proposals
+
+
+def test_folder_grants_and_moves_resolve_matching_requests(setup):
+    a, k, sid = setup
+    a.set_access(sid, "", "show", 0)
+    fid = a.folder("new", name="Test", revision=a.catalog()[0]["revision"])
+    a.call(k, "request", sid, mode="read")
+    initial = a.pending_status()
+    a.call(k, "request", sid, mode="write")
+    changed = a.pending_status()
+    assert initial["count"] == changed["count"] == 1 and initial["revision"] != changed["revision"]
+    a.set_access(fid, k, "read", 0)
+    a.folder("move", fid=fid, ids=[sid], revision=a.catalog()[0]["revision"])
+    assert a.waiting(k, sid)
+    a.set_access(fid, k, "write", 0)
+    assert not a.waiting(k, sid) and a.pending() == 0
+    a.folder("move", ids=[sid], revision=a.catalog()[0]["revision"])
+    a.call(k, "request", sid, mode="read")
+    a.folder("move", fid=fid, ids=[sid], revision=a.catalog()[0]["revision"])
+    assert not a.pending()
+    a.set_access(sid, k, "block", 0)
+    a.call(k, "request", sid, mode="read")
+    a.set_access(fid, k, "write", 0)
+    assert a.waiting(k, sid)
+
+
+def test_change_keeps_absolute_expiry_or_refuses_stale_grant(setup, monkeypatch):
+    a, k, sid = setup
+    now = 1000
+    monkeypatch.setattr(bitwarden.time, "time", lambda: now)
+    a.set_access(sid, k, "read", 1)
+    original = {"source": sid, "mode": "read", "until": 1060}
+    now += 40
+    a.set_access(sid, k, "write", 0, keep_expiry=original)
+    assert a.catalog(k)[0]["until"] == 1060
+    with pytest.raises(bitwarden.Refused):
+        a.set_access(sid, k, "write", 0, keep_expiry=original)
+    now += 21
+    with pytest.raises(bitwarden.Refused):
+        a.set_access(sid, k, "read", 0, keep_expiry={**original, "mode": "write"})
+
+
+def test_catalog_clears_old_requests_and_revision_tracks_replaced_proposals(setup):
+    a, k, sid = setup
+    a.set_access(sid, k, "read", 0)
+    state = a._state()
+    state[sid]["requests"] = {k: "read"}
+    bitwarden._write_private(a.path, state)
+    assert a.pending() == 1
+    a.catalog()
+    assert not a.pending()
+    a.propose_change(k, sid, {"purpose": "Test"}, "")
+    first = a.pending_status()
+    a.review_change(next(iter(a.proposals)), "reject")
+    a.propose_change(k, sid, {"purpose": "Test"}, "")
+    second = a.pending_status()
+    assert first["count"] == second["count"] == 1 and first["revision"] != second["revision"]

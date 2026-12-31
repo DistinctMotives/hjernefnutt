@@ -344,7 +344,7 @@ def secrets_page(page, server, keys, rows):
         elif mode in ("deny", "inherit"):
             grants.pop(d["kid"], None)
         else:
-            grants[d["kid"]] = {"mode": mode, "until": int(time.time()) + d["minutes"] * 60 if d["minutes"] else None}
+            grants[d["kid"]] = {"mode": mode, "until": int(time.time()) + d["minutes"] * 60 if d.get("minutes") else d.get("keep_expiry", {}).get("until")}
         route.fulfill(json={"ok": True})
 
     page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={"enabled": True, "keys": keys, "rows": rows}))
@@ -977,3 +977,97 @@ def test_secret_change_review(server):
         dlg.get_by_text("Approve changes").click()
         sync_api.expect(page.locator("[data-review-change]")).to_have_count(0)
         assert saved == [{"purpose": "Edited"}]
+
+
+def test_navigation_waits_for_autosave_and_saves_only_newer_edits(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        for again in [False, True]:
+            result = page.evaluate("""async again => {
+                await openNote('mcp', 'resources/homelab/nas.md');
+                await setMode('editor');
+                watchCtl.abort();
+                const request = window.api;
+                let release, completed, puts = 0;
+                const hold = new Promise(r => release = r), sent = new Promise(r => completed = r);
+                window.api = async (...args) => {
+                    const n = args[1]?.method === 'PUT' ? ++puts : 0;
+                    const response = await request(...args);
+                    if (n === 1) { completed(); await hold; }
+                    return response;
+                };
+                const type = insert => cmView.dispatch({changes: {from: cmView.state.doc.length, insert}});
+                type(' First');
+                const first = save();
+                await sent;
+                if (again) type(' Second');
+                const leaving = leaveOk();
+                release();
+                await first;
+                const allowed = await leaving;
+                window.api = request;
+                const stored = await api('/api/note/mcp/resources/homelab/nas.md');
+                return {puts, allowed, dirty, conflict: !document.querySelector('#conflict').hidden,
+                        correct: stored.content === text()};
+            }""", again)
+            assert result == dict(puts=2 if again else 1, allowed=True, dirty=False, conflict=False, correct=True)
+
+
+def test_grant_picker_drops_hidden_recipients_and_exact_expiry(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        fid = "folder:" + str(uuid.uuid4())
+        until = int(time.time()) + 50
+        rows = [dict(id="create", name="Create"), dict(id=fid, name="Sandbox", grants={"old": dict(mode="read", until=until)})]
+        keys = [dict(id="old", name="First")] + [dict(id=f"k{i}", name=f"agent{i:02}") for i in range(15)]
+        saved = secrets_page(page, server, keys, rows)
+        page.evaluate("id => { location.hash = '#/secrets/' + id.slice(7) }", fid)
+        page.locator(f'[data-permissions="{fid}"]').click()
+        page.locator('[data-acc] [data-give]').click()
+        dlg = page.locator('#bw-dlg')
+        dlg.locator('[name=pick]').nth(0).check()
+        dlg.locator('input[type=search]').fill('agent14')
+        dlg.locator('[data-every]').check()
+        dlg.locator('[data-go]').click()
+        sync_api.expect(dlg).to_have_count(0)
+        assert [x["kid"] for x in saved] == ["k14"]
+        page.locator('[data-acc] [data-kid="old"]').check()
+        page.locator('[data-change]').click()
+        dlg.locator('select[name=access]').select_option('write')
+        dlg.locator('[data-go]').click()
+        sync_api.expect(dlg).to_have_count(0)
+        assert saved[-1]["keep_expiry"] == {"source": fid, "mode": "read", "until": until}
+        assert "minutes" not in saved[-1]
+
+
+def test_inbox_refresh_when_request_count_is_unchanged(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        row = dict(id=str(uuid.uuid4()), name="Demo", requests={"k":"read"})
+        rows = [dict(id="create", name="Create"), row]
+        secrets_page(page, server, [dict(id="k", name="Agent")], rows)
+        page.route("**/api/bitwarden/pending", lambda r: r.fulfill(json=dict(count=1, revision=row["requests"]["k"])))
+        page.evaluate("show('inbox')")
+        message = page.locator('.icard:has([data-ask]) .pv')
+        sync_api.expect(message).to_contain_text("wants to read it")
+        row["requests"]["k"] = "write"
+        page.evaluate('document.dispatchEvent(new Event("visibilitychange"))')
+        sync_api.expect(message).to_contain_text("wants to read and write it")
+
+
+def test_by_agent_grant_picker_submits_only_visible_secrets(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        rows = [dict(id="create", name="Create")] + [dict(id=str(uuid.uuid4()), name=f"secret{i:02}") for i in range(15)]
+        saved = secrets_page(page, server, [dict(id="k", name="Agent")], rows)
+        page.evaluate("location.hash = '#/secrets/agents'")
+        page.locator('[data-row="k"]').click()
+        page.locator('[data-acc] [data-give]').click()
+        dlg = page.locator('#bw-dlg')
+        for term in ("secret01", "secret13", "secret14"):
+            dlg.locator('input[type=search]').fill(term)
+            dlg.locator('[data-every]').check()
+        dlg.locator('[data-go]').click()
+        sync_api.expect(dlg).to_have_count(0)
+        assert [x["sid"] for x in saved] == [rows[-1]["id"]]

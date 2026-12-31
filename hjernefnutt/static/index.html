@@ -1379,7 +1379,7 @@ const settings = parse(store.settings, {});  // {mode: 'editor'|'preview'|'both'
 let mode = settings.mode || 'preview';  // Editor/Preview/Both chosen on a note applies to that note only
 async function leaveOk() {  // notes autosave, so leaving just saves first
   if (!dirty) return true;
-  if (conflictText) { toast('This note has a conflict. Choose "Load their version" or "Keep mine" first.', 'bad'); return false; }
+  if (conflictText !== null) { toast('This note has a conflict. Choose "Load their version" or "Keep mine" first.', 'bad'); return false; }
   await save(); return !dirty;  // a failed save keeps you on the note; the header says why
 }
 window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
@@ -1642,7 +1642,7 @@ function preview() {
 async function mountEditor() {
   let t;
   const onChange = () => { if (applyingRemote) return; dirty = true; setSaved('Unsaved', 'busy'); clearTimeout(t); t = setTimeout(preview, 150);
-    clearTimeout(saveTimer); if (!conflictText) saveTimer = setTimeout(save, 1200); };
+    clearTimeout(saveTimer); if (conflictText === null) saveTimer = setTimeout(save, 1200); };
   try {
     CM ??= await loadCM();
     const complete = ctx => {
@@ -1691,17 +1691,33 @@ function attachImages(files, v, pos, e) {
   })();
   return true;
 }
+// Navigation, the timer and Ctrl-S share the same write. Only a later edit needs a second PUT.
+let saving = null;
 async function save(force = false) {
-  if (!current || !cmView || (!dirty && !force)) return;
+  const note = current, editor = cmView;
+  if (!note || !editor) return;
   clearTimeout(saveTimer);
+  while (saving?.note === note) {
+    if (!await saving.promise || current !== note || cmView !== editor) return;
+  }
+  if (!force && (!dirty || conflictText !== null)) return;
+  const job = {note, promise: saveEditor(note, editor, force)};
+  saving = job;
+  try { await job.promise; }
+  finally { if (saving === job) saving = null; }
+}
+async function saveEditor(note, editor, force) {
   const content = text();
   setSaved('Saving…', 'busy');
   try {
     const r = await api(`/api/note/${current.side}/${enc(current.path)}`, json('PUT', {content, base_revision: force ? null : current.revision}));
+    if (current !== note || cmView !== editor) return false;
     current.revision = r.revision; current.content = content; current.last = {actor: 'owner', date: new Date().toISOString()};
-    if (text() === content) dirty = false;
-    setSaved('Saved'); setCrumb(current);
+    dirty = text() !== content;
+    setSaved(dirty ? 'Unsaved' : 'Saved', dirty ? 'busy' : ''); setCrumb(current);
+    return true;
   } catch (e) {
+    if (current !== note || cmView !== editor) return false;
     if (offline) return setSaved('Not saved yet: offline, saves when reconnected', 'bad');
     if (e.status !== 409) return setSaved('Save failed: ' + e.message, 'bad');
     conflictText = content; setSaved('Conflict', 'bad');
@@ -2023,6 +2039,7 @@ $('#notemore').onclick = e => { const r = e.currentTarget.getBoundingClientRect(
   noteMenu({preventDefault() {}, clientX: r.right, clientY: r.bottom + 4, target: e.currentTarget}, current.side, current.path); };
 async function showHistory(side, path) {
   if (!await show('history')) return;
+  const base = current.revision;
   const hs = await api(`/api/history/${side}/${enc(path)}`);
   const [dir, name] = split(path);
   $('#v-history').innerHTML = `<div class="page"><h1>History</h1><div class="sub">${esc(side)}/${esc(dir)}<b>${esc(name)}</b> ·
@@ -2052,7 +2069,7 @@ async function showHistory(side, path) {
       catch (err) { toast(err.message, 'bad'); }
     }
     if (b.dataset.restore && await ask({title: 'Restore this version?', body: 'The current text stays in history.', ok: 'Restore'})) {
-      try { await api(`/api/restore/${side}/${hs[b.dataset.restore].commit}/${enc(path)}`, {method: 'POST'}); openNote(side, path); }
+      try { await api(`/api/restore/${side}/${hs[b.dataset.restore].commit}/${enc(path)}?base_revision=${encodeURIComponent(base)}`, {method: 'POST'}); openNote(side, path); }
       catch (err) { toast(err.message, 'bad'); }
     }
   };
@@ -2743,7 +2760,9 @@ function bwEdit(pairs, id, how = 'change') {
     on = on.filter(x => !kept(x)); if (!on.length) return dlg.close();
     const list = on.map(x => { const g = had.get(x), m = access.value === 'keep' ? mode(x) : access.value;
       if (m === 'inherit') return {sid: x.r.id, kid: x.k.id, mode: m};
-      return {sid: x.r.id, kid: x.k.id, mode: m === 'write' && !bwWriter(x.k) ? 'read' : m, minutes: m === 'once' ? 60 : minutes.value !== 'keep' ? Number(minutes.value) : g.until ? Math.max(1, Math.floor((g.until - Date.now() / 1000) / 60)) : 0,
+      return {sid: x.r.id, kid: x.k.id, mode: m === 'write' && !bwWriter(x.k) ? 'read' : m,
+        ...(m === 'once' ? {minutes: 60} : minutes.value !== 'keep' ? {minutes: Number(minutes.value)}
+          : {keep_expiry: {source: x.r.grants?.[x.k.id] === g ? x.r.id : x.r.folder, mode: g.mode, until: g.until ?? null}}),
         ...(wish ? {folder: wish, folder_mode: f.elements.fmode?.value || 'none'} : g?.folder ? {folder: g.folder, folder_mode: g.folder_mode} : {})}; });
     const [who, what] = bwSum(on), once = access.value === 'once';
     f.inert = true;
@@ -2756,9 +2775,17 @@ const bwPick = (pairs, id) => `<fieldset class="bw-pick"><legend>${bwIsKey(id) ?
 function bwPicked(f, pairs, e) {  // the ticked pairs; e: the change that led here
   const boxes = [...f.querySelectorAll('[name=pick]')], every = f.querySelector('[data-every]'), find = f.querySelector('[type=search]'), seen = b => !b.closest('label').hidden;
   if (find) find.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };  // it would give access
-  if (find) find.oninput = () => { const q = find.value.trim().toLowerCase(); for (const b of boxes) b.closest('label').hidden = !b.closest('label').dataset.name.includes(q); f.onchange(); };
+  if (find) find.oninput = () => {
+    const q = find.value.trim().toLowerCase();
+    for (const b of boxes) {
+      const label = b.closest('label');
+      label.hidden = !label.dataset.name.includes(q);
+      if (label.hidden) b.checked = false;
+    }
+    f.onchange();
+  };
   if (every && e?.target === every) for (const b of boxes.filter(seen)) b.checked = every.checked;
-  const on = pairs.filter((_, i) => boxes[i].checked), vis = boxes.filter(seen), n = vis.filter(b => b.checked).length;
+  const on = pairs.filter((_, i) => boxes[i].checked && seen(boxes[i])), vis = boxes.filter(seen), n = vis.filter(b => b.checked).length;
   if (every) { f.querySelector('legend span').textContent = on.length ? `${on.length} of ${pairs.length} selected` : ''; every.checked = n > 0 && n === vis.length; every.indeterminate = n > 0 && !every.checked; }
   return on;
 }
@@ -3699,7 +3726,7 @@ async function refreshCounts() {
   $('#scount').textContent = sr?.count || '';
   $('#pcount').textContent = ps.length || ''; $('#dcount').textContent = dueNow(du).length || '';
   $('#tbadge').textContent = ts ? ts.reduce((a, t) => a + t.items.length, 0) || '' : '';  // optional (Settings), off by default
-  return inboxSig(ps, du, $('#scount').textContent);
+  return inboxSig(ps, du, sr?.revision || $('#scount').textContent);
 }
 async function status() {
   const s = await api('/api/status');
@@ -3748,11 +3775,11 @@ async function loadInbox(auto) {  // auto: redrawn under the owner's eyes, so ti
   const order = x => [x.date, x.side, x.path, String(x.line).padStart(6, '0')].join('\n');
   const ticked = auto ? (dueShown.inbox?.items || []).filter(x => x.done && !dn.some(y => same(x, y))) : [];
   const dueList = ticked.length ? [...dn, ...ticked].sort((a, b) => order(a) < order(b) ? -1 : 1) : dn;
-  let asks = [];  // agents asking for a secret; Bitwarden is only called when somebody does
-  if (DIR.bitwarden) { const {count} = await api('/api/bitwarden/pending'); $('#scount').textContent = count || '';
+  let asks = [], pendingRevision;  // agents asking for a secret; Bitwarden is only called when somebody does
+  if (DIR.bitwarden) { const {count, revision} = await api('/api/bitwarden/pending'); pendingRevision = revision; $('#scount').textContent = count || '';
     if (count) asks = (await bwCatalog().catch(() => null))?.pending || [[null, count]];
     if (load !== inboxLoad) return; }
-  inboxRows = rows; inboxSeen = inboxSig(ps, du, $('#scount').textContent);
+  inboxRows = rows; inboxSeen = inboxSig(ps, du, pendingRevision || $('#scount').textContent);
   $('#icount').textContent = inboxRows.length || ''; $('#pcount').textContent = ps.length || ''; $('#dcount').textContent = dn.length || '';
   const dueHtml = dueList.length ? `<div class="glabel dhd">Due or overdue <button class="btn dcopyall" data-dl="inbox" title="Copy instructions for all of them, for an AI agent with hjernefnutt's MCP tools">Copy all</button></div><div class="dlist">${dueRows(dueList, du.today, 'inbox')}</div>` : '';
   // approvals first: they wait on you just like unsorted notes do (the same proposals as on the Proposals page)

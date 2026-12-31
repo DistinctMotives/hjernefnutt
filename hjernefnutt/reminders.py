@@ -98,11 +98,21 @@ def done(v, x: dict, author: str, undo: dict | None = None, today: date | None =
     with v.lock:
         fm = _frontmatter(v.read(x["path"]))[0]
         still_open = _day(fm.get(kind)) == x["date"] and (kind == "review" or str(fm.get("status") or "").strip().lower() not in DONE_STATUS)
-        if still_open == (undo is not None):
-            raise ValueError("that date changed in the note")
+        if undo is None:
+            valid = still_open
+        elif kind == "due":
+            valid = _day(fm.get("due")) == x["date"] and fm.get("status") == "done"
+        else:
+            valid = ("review" not in fm and undo.get("_completed") is not None
+                     and str(fm.get("verified")) == undo["_completed"])
+        if not valid:
+            raise ValueError("that date or its status changed in the note")
         want = new if undo is None else {k: undo.get(k) for k in new}
         v.update_properties(x["path"], {k: w for k, w in want.items() if w is not None}, [k for k, w in want.items() if w is None], author)
-    return {k: fm.get(k) for k in new}
+    previous = {k: fm.get(k) for k in new}
+    if kind == "review" and undo is None:
+        previous["_completed"] = new["verified"]
+    return previous
 
 
 def tick(vaults: dict, notify, state: Path, hour: int, now: datetime | None = None) -> bool:

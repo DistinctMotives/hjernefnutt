@@ -838,3 +838,77 @@ def test_concurrent_uploads_keep_document_and_text_together(tmp_path, monkeypatc
         list(pool.map(lambda data: v.add_file("report.txt", data), [b"one", b"two"]))
     assert sorted(indexed) == [("one",) * 3, ("two",) * 3]
     assert v.read("files/report.txt") == indexed[-1][0]
+
+
+def test_history_restore_preserves_pending_text_and_checks_reviewed_revision(tmp_path, monkeypatch):
+    from hjernefnutt.vault import ConflictError
+    v = mk(tmp_path / "v")
+    v.write("p.md", "original", "owner")
+    original = v.commit_now()
+    v.write("p.md", "saved", "owner")
+    with pytest.raises(ConflictError):
+        v.restore(original, "p.md", "owner", v.revision("original"))
+    with monkeypatch.context() as m:
+        m.setattr(v, "_commit_all", lambda: (_ for _ in ()).throw(OSError("disk full")))
+        with pytest.raises(PathError):
+            v.restore(original, "p.md", "owner")
+    assert v.read("p.md") == "saved"
+    v.restore(original, "p.md", "owner", v.revision("saved"))
+    assert v.read("p.md") == "original"
+    assert v.version(v.history("p.md")[0]["commit"], "p.md") == "saved"
+    v.delete("p.md", "owner")
+    v.restore(original, "p.md", "owner", "")
+    assert v.read("p.md") == "original"
+
+
+def test_drafts_never_enter_git(tmp_path, monkeypatch):
+    v = mk(tmp_path / "v")
+    v.write("d/a.md", "original", "owner")
+    def fail(*args):
+        raise OSError("rename failed")
+    with monkeypatch.context() as m:
+        m.setattr(os, "replace", fail)
+        with pytest.raises(OSError):
+            v.write("d/a.md", "unfinished", "owner")
+    assert v.read("d/a.md") == "original" and not list(v.root.rglob("*.tmp"))
+    for name in (".b.md.99.tmp", "d/.a.md.123.tmp"):
+        (v.root / name).write_text("interrupted")
+    v.commit_now()
+    assert git(v.root, "ls-tree", "-r", "--name-only", "HEAD").splitlines() == ["d/a.md"]
+
+
+def test_undo_reminders_preserves_newer_fields(tmp_path):
+    from hjernefnutt import reminders
+    v = mk(tmp_path / "v")
+    for kind, field in (("review", "review"), ("review", "verified"), ("due", "due"), ("due", "status")):
+        x = {"kind": kind, "path": "d.md", "date": "2026-01-01"}
+        v.write("d.md", f"---\n{kind}: 2026-01-01\n---\n", "owner")
+        undo = reminders.done(v, x, "owner", today=date(2026, 1, 4))
+        v.update_properties("d.md", {field: "paused" if field == "status" else "2026-07-01"}, [], "other")
+        with pytest.raises(ValueError, match="changed"):
+            reminders.done(v, x, "owner", undo)
+
+
+def test_pdf_cache_tracks_content_with_identical_timestamps(tmp_path, monkeypatch):
+    from hjernefnutt import convert
+    from hjernefnutt.vault import ATTACHMENTS
+    v = mk(tmp_path / "v")
+    path = v.root / ATTACHMENTS / "guide.pdf"
+    path.parent.mkdir()
+    calls = []
+    monkeypatch.setattr(convert, "to_markdown", lambda data, ext: (calls.append(data) or data.decode(), None))
+    for data in (b"first", b"other"):
+        path.write_bytes(data)
+        os.utime(path, (1234567890, 1234567890))
+        assert v.pdf_text(path) == v.read(v.rel(path)) == data.decode()
+    assert calls == [b"first", b"other"]
+
+
+def test_shutdown_interrupts_note_wait(tmp_path):
+    v = mk(tmp_path / "v")
+    async def run():
+        task = asyncio.create_task(v.wait_for_change("n.md", "", 30))
+        await asyncio.sleep(.05)
+        v.stopping.set()
+        assert not (await asyncio.wait_for(task, 2))["changed"]
+    asyncio.run(run())

@@ -50,6 +50,7 @@ spec:
       labels:
         app: hjernefnutt
     spec:
+      terminationGracePeriodSeconds: 90  # final Git sync for both vaults
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000

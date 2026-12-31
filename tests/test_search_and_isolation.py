@@ -766,6 +766,14 @@ def test_search_filters_scores_and_pdf_attachments(vaults):
     assert [h["path"] for h in res("search", {"query": "quokka", "where": {"status": "done"}})] == ["projects/b.md"]
     assert [(h["path"], h.get("source")) for h in res("search", {"query": "wombat"})] == [("attachments/manual.pdf", "attachment")]
     assert "wombat firmware" in res("read_note", {"path": "attachments/manual.pdf"})["content"]
+    pdf = shared.root / "attachments" / "manual.pdf"
+    st = pdf.stat()
+    pdf.write_bytes(_pdf("lemurs firmware manual"))
+    os.utime(pdf, ns=(st.st_atime_ns, st.st_mtime_ns))
+    shared.reindex()
+    shared.flush()
+    assert [h["path"] for h in res("search", {"query": "lemurs"})] == ["attachments/manual.pdf"]
+    assert not res("search", {"query": "wombat"})
     with pytest.raises(Exception):
         res("read_note", {"path": "attachments/../../etc/passwd.pdf"})
 
