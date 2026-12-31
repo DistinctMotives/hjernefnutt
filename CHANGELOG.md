@@ -2,6 +2,12 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.115 (2026-12-31)
+
+- Folders and secrets open with access folded into one line that shows who has it. Open **Access** to see and change the list, with the **Requestable** switch.
+- A secret you just created stays folded, highlighted in its folder.
+- An agent that waited for your answer is told "The owner said yes" instead of "You already have this access".
+
 ## 0.0.114 (2026-12-31)
 
 - Access to secrets has a new layout: one kind of list, **By secret** or **By agent**. Tick rows, then choose **Change…** or **Remove access…** above the list. So you can take many agents off one secret or folder, and many secrets and folders from one agent. Each key on the API keys page links to its list.
