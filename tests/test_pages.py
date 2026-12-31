@@ -374,8 +374,9 @@ def test_remove_many_agents_from_one_secret_or_folder(server):
         secret, folder = page.locator(f'[data-acc="{sid}"]'), page.locator(f'[data-acc="{fid}"]')
         sync_api.expect(page.locator(f'[data-remove="{sid}"]')).to_be_visible()
         sync_api.expect(page.locator(".bw-acc:visible")).to_have_count(0)  # access is one line until it's opened
-        page.locator(f'[data-row="access:{sid}"] > summary').click()
-        page.locator(f'[data-row="access:{fid}"] > summary').click()
+        page.locator(f'[data-permissions="{sid}"]').click()
+        sync_api.expect(page.locator(".bw-kind")).to_have_text("Secret permissions")
+        sync_api.expect(secret).to_contain_text("Via Media")
         # one secret: whoever the folder lets in is blocked from it, the other just loses its own access
         sync_api.expect(secret.get_by_role("button")).to_have_count(0)  # everyone has it: nothing to give
         secret.get_by_label("coder").check()
@@ -398,6 +399,8 @@ def test_remove_many_agents_from_one_secret_or_folder(server):
         assert saved[-1] == {"sid": sid, "kid": "k2", "mode": "inherit"}
         saved.clear()
         # the folder: also what the ticked agents were given on the secrets in it, and nobody else's
+        page.get_by_role("link", name="Media folder permissions").click()
+        sync_api.expect(page.locator(".bw-kind")).to_have_text("Folder permissions")
         folder.locator("[data-all]").check()
         folder.get_by_label("laptop").uncheck()
         folder.get_by_role("button", name="Remove access").click()
@@ -429,7 +432,8 @@ def test_remove_many_secrets_from_one_agent(server):
         row = page.locator('[data-row="k1"]')
         sync_api.expect(row.locator(".bw-who")).to_contain_text("1 folder, 2 secrets, may add secrets")
         sync_api.expect(row.locator(".bw-who")).to_contain_text("20 min left")
-        row.locator("summary").click()
+        row.click()
+        row = page.locator('[data-acc="k1"]')
         lines = row.locator(".bw-line")
         sync_api.expect(lines).to_have_count(4)
         for i, (what, left) in enumerate([("INSIDE in Media", "20 min left"), ("Media 1 secret", "2 days left"), ("ALONE", "Permanent"), ("New secrets", "Permanent")]):
@@ -475,7 +479,7 @@ def test_give_access_to_several(server):
         keys = [{"id": "k0", "name": "has it"}, {"id": "k1", "name": "scout"}, {"id": "k2", "name": "coder"}, {"id": "k3", "name": "reader", "readonly": True}]
         saved = secrets_page(page, server, keys, rows)
         page.evaluate("id => { location.hash = '#/secrets/' + id.slice(7) }", fid)
-        page.locator(f'[data-row="access:{fid}"] > summary').click()
+        page.locator(f'[data-permissions="{fid}"]').click()
         page.locator(f'[data-acc="{fid}"] [data-give]').click()
         dialog = page.locator("#bw-dlg")
         give, every, boxes = dialog.locator("[data-go]"), dialog.get_by_label("Select all"), dialog.locator('[name="pick"]')
@@ -514,7 +518,21 @@ def test_give_access_to_several(server):
         # a folder many agents can use keeps room for its own name
         rows[1]["grants"] = {k["id"]: READ for k in keys}
         page.evaluate("location.hash = '#/secrets'")
-        sync_api.expect(page.locator(f'[data-fold="{fid}"] .bw-who')).to_contain_text("and 13 more")
+        permissions = page.get_by_role("link", name="Folder permissions for Media")
+        sync_api.expect(permissions).to_contain_text("16 agents")
+        page.locator(f'[data-fold="{fid}"] > summary .chev').click()
+        permissions.click()
+        sync_api.expect(page.locator(f'[data-acc="{fid}"]')).to_be_visible()
+        sync_api.expect(page.locator("#bw-head h1")).to_be_focused()
+        page.get_by_label("Filter permissions").fill("agent-1")
+        page.locator("#bw [data-all]").check()
+        sync_api.expect(page.locator(".bw-bar")).to_contain_text("3 selected")
+        page.get_by_label("Filter permissions").fill("scout")
+        sync_api.expect(page.locator(".bw-bar")).to_contain_text("Select all (1)")
+        sync_api.expect(page.locator(".bw-line input:checked")).to_have_count(0)
+        page.go_back()
+        sync_api.expect(page.locator(f'[data-fold="{fid}"]')).to_have_attribute("open", "")
+        sync_api.expect(permissions).to_be_focused()
         page.context.close()
 
 
@@ -554,7 +572,7 @@ def test_secret_requests_in_inbox(server):
         sync_api.expect(asks).to_have_count(0)
         page.goto(server + "/#/secrets")
         page.locator(f'[data-row="{sid}"] > summary').click()
-        page.locator(f'[data-row="access:{sid}"] > summary').click()
+        page.locator(f'[data-permissions="{sid}"]').click()
         page.locator(f'[data-acc="{sid}"] [data-give]').click()
         dialog.locator('[name="minutes"]').select_option("0")
         with page.expect_response("**/api/bitwarden/access"):
@@ -654,7 +672,9 @@ def test_secret_folders_on_phone(server):
         page.locator("#bw-search").fill("deploy")  # but a search looks inside
         sync_api.expect(page.locator(".bw-item:visible")).to_have_count(1)
         page.locator(".bw-item:visible > .bw-row > summary").click()
-        sync_api.expect(page.locator(".bw-item:visible .bw-line > span")).to_have_text(["Agent", "Read from Servers", "Permanent"])
+        sync_api.expect(page.locator(".bw-item:visible .bw-source")).to_have_text("Inherited from Servers")
+        page.locator(".bw-item:visible [data-permissions]").click()
+        sync_api.expect(page.locator(".bw-line > span")).to_have_text(["Agent", "Read Via Servers", "Permanent"])
         assert page.locator("#v-secrets").evaluate("e => e.scrollWidth <= e.clientWidth")
         page.context.close()
 
@@ -759,15 +779,20 @@ def test_secrets_sidebar(server):
         sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Servers")
         sync_api.expect(folder).to_have_attribute("open", "")
         page.go_back()
+        page.locator('[data-permissions="create"]').click()
         page.locator('[data-visible="all"]').check()
+        sync_api.expect(page.locator('[data-visible="all"]')).to_be_focused()
+        page.locator(".bw-return").click()
         inherited = page.locator(f'[data-visible="{sid}"]')
-        sync_api.expect(inherited).to_be_checked()
         page.locator("#bw .bw-fold > summary .chev").first.click()
         page.locator(f'[data-row="{sid}"] > summary').click()
-        page.locator(f'[data-row="access:{sid}"] > summary').click()
+        page.locator(f'[data-permissions="{sid}"]').click()
+        sync_api.expect(inherited).to_be_checked()
         inherited.uncheck()  # an exception
-        sync_api.expect(page.locator(f'[data-row="{sid}"] > summary')).to_contain_text("not requestable")
         sync_api.expect(inherited).to_be_focused()
+        page.locator(".bw-return").click()
+        sync_api.expect(page.locator(f'[data-permissions="{sid}"]')).to_be_focused()
+        sync_api.expect(page.locator(f'[data-row="{sid}"] > summary')).to_contain_text("not requestable")
         page.locator(f'[data-remove="{sid}"]').click()
         sync_api.expect(page.locator("#ask-b")).to_contain_text("Agents that lose access: Agent.")
         page.locator("#ask-ok").click()
