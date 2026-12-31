@@ -83,6 +83,7 @@ Folders under **secrets** work like the ones in the vaults: select one to open i
 rename, color or delete it.
 
 1. Right-click **secrets** and choose **New folder…**. Open the folder and choose **Give access…** to let one or more named keys read, or read and write, everything in it. Read-only and review keys get read access either way.
+   **Revoke access…** next to it ends it for several agents at once, along with what they were given on single secrets in the folder unless you clear that box.
 2. Drag a secret onto a folder, or choose **Move to…** from its menu. To move several, select them on the Secrets page and choose **Move selected**.
    You see which agents gain access before anything moves.
 3. A secret belongs to one folder at a time. Agents inherit access immediately. Access given on the secret itself takes priority. When it expires, the folder's access applies again.
@@ -167,6 +168,7 @@ Deleting doesn't revoke the credential: an agent that already read it can still 
 3. The request waits in your **Inbox** and counts in the bell. Choose **Give access…** and pick how long: 15 minutes to 30 days (1 hour by default),
    or Permanent. Dismissing a request preserves any existing grant. **Checked out**, at the top of the Secrets page, shows what each key can
    use right now and how long it has left, with **Revoke** on every line. To change a grant, open the secret and choose **Change**.
+   To end it for several agents, open the secret or folder and choose **Revoke access…**.
 4. Call `list_secrets` again to check the grant. Try `read_secret` with the dummy ID. Revoke it and verify
    that the same call fails. A grant follows the two IDs through renames. A recreated key starts with no grants.
 5. To add credentials, call `request_create_secret(folder="Media")`, or leave out `folder`. Repeat to check approval.

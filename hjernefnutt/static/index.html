@@ -486,6 +486,7 @@
   .bw-line [data-end] { color:var(--bad); } #bw-now { margin:0 0 26px; } #bw-now .glabel { margin-top:0; } #bw-now .bw-list { grid-template-columns:12rem minmax(0,1fr) auto auto; } #bw-now .left { font-variant-numeric:tabular-nums; white-space:nowrap; } #bw-now .lnk { grid-column:4; }
   #bw-now summary { display:flex; align-items:center; gap:7px; width:max-content; color:var(--mut); padding:6px 0; cursor:pointer; list-style:none; } #bw-now summary::-webkit-details-marker { display:none; }
   #bw-now summary .chev { width:12px; height:12px; transition:transform .12s; } #bw-now details[open] .chev { transform:rotate(90deg); }
+  .bw-acts { display:flex; flex-wrap:wrap; gap:8px; }
   .bw-line small { font-size:13px; color:var(--mut); } .bw-row[open]:not(.bw-fold) > summary .bw-who { display:none; } .bw-del { margin:12px 0 6px; }
   .bw-opt { display:flex; gap:10px; margin:12px 0 8px; cursor:pointer; } .bw-opt input { flex:none; width:16px; height:16px; margin:2px 0 0; accent-color:var(--acc); }
   .bw-opt small, .bw-id { display:block; color:var(--mut); font-size:13px; } .bw-id { font-family:var(--mono); overflow-wrap:anywhere; }
@@ -499,7 +500,8 @@
   .bw-pick > div { max-height:min(264px, 34vh); overflow-y:auto; background:var(--panel); border:1px solid var(--line2); border-radius:8px; }
   #bw-dlg .bw-pick label { display:flex; align-items:center; gap:10px; min-height:34px; margin:0; padding:4px 12px; font-weight:400; cursor:pointer; } .bw-pick label:hover { background:var(--hover); }
   .bw-pick label:has([data-every]) { position:sticky; top:0; background:var(--panel); border-bottom:1px solid var(--line); } .bw-pick input { flex:none; width:16px; height:16px; margin:0; accent-color:var(--acc); }
-  .bw-pick .badge { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #bw-dlg .bw-pick small { margin:0 0 0 auto; white-space:nowrap; }
+  .bw-pick .badge { flex:none; max-width:55%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #bw-dlg .bw-pick small { min-width:0; margin:0 0 0 auto; text-align:right; overflow-wrap:anywhere; }
+  #bw-dlg .bw-opt:has(small) { align-items:flex-start; margin:0 0 14px; } #bw-dlg .bw-opt:has(small) input { margin-top:3px; } #bw-dlg .bw-opt small { margin-top:2px; overflow-wrap:anywhere; }
   @media (pointer: coarse) { .bw-pick > div { max-height:28vh; } #bw-dlg .bw-pick label { min-height:44px; } }
   #bw-dlg .row { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin-top:22px; } #bw-dlg .row > :first-child { margin-right:auto; }
   @media (max-width: 760px) {  /* name first, agents on a second line under it; finger-sized actions */
@@ -2103,6 +2105,8 @@ const bwCells = (r, k) => {  // [what the agent may do, the folder that gives it
     bwDirect(r, k) ? '' : ` from ${bwParent(r).name}`, g.until ? bwUntil(g.until) : 'permanent'];
 };
 const bwLevel = (r, k) => { const [may, from, time] = bwCells(r, k); return may + from + (time && ', ' + time); };
+// ends a key's access here. A folder that also gives it access would let it straight back in: then "deny" blocks it from this secret
+const bwEnd = (r, k) => { const up = bwParent(r); return {sid: r.id, kid: k.id, mode: up && !bwDirect(up, k) ? 'inherit' : 'deny'}; };
 const bwUntil = t => { const d = new Date(t * 1000), time = fmtTime(d);
   return 'until ' + (d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString([], {day: 'numeric', month: 'short', year: 'numeric'}) + ' ' + time); };
 // "Checked out": what each key can use right now, the access that ends first at the top, permanent access folded away
@@ -2126,10 +2130,9 @@ function bwNow() {
 setInterval(() => { if (view === 'secrets' && bw?.enabled) bwNow(); }, 15000);  // the minutes count down, and what has ended goes away
 $('#bw').addEventListener('click', async e => {
   const b = e.target.closest('[data-end]'); if (!b) return;
-  const r = bw.rows.find(x => x.id === b.dataset.end), k = bw.keys.find(x => x.id === b.dataset.kid), up = bwParent(r);
-  // a folder that also gives this key access would let it straight back in: then "deny" blocks the key from this secret
+  const r = bw.rows.find(x => x.id === b.dataset.end), k = bw.keys.find(x => x.id === b.dataset.kid);
   b.disabled = true;
-  try { await api('/api/bitwarden/access', json('POST', {sid: r.id, kid: k.id, mode: up && !bwDirect(up, k) ? 'inherit' : 'deny'}));
+  try { await api('/api/bitwarden/access', json('POST', bwEnd(r, k)));
     toast(r === bw.creation ? `${k.name} can no longer add secrets.` : `${k.name} can no longer use ${r.name}. It may still know a value it has read.`); }
   catch (err) { toast(err.message, 'bad'); }
   await bwRefresh(); $('#bw-now')?.querySelector('[data-end], summary')?.focus();
@@ -2319,8 +2322,9 @@ function bwRender(focus = '') {
   const body = r => {
     const secret = secrets.includes(r);
     const listed = keys.filter(k => bwAllowed(r, k) || bwGrant(r, k)?.mode === 'block'), rest = keys.filter(k => !listed.includes(k) && (r !== creation || bwWriter(k)));
+    const many = listed.filter(k => bwAllowed(r, k)).length > 1;  // for one, Change will do
     return `${listed.length ? '<div class="bw-list">' : ''}${listed.map(k => { const [may, from, time] = bwCells(r, k); return `<div class="bw-line">${badge(k.name)}<span>${esc(may)}<small>${esc(from)}</small></span><span class="mut">${esc(time.replace(/^./, c => c.toUpperCase()))}</span><button class="lnk" data-bw="${esc(r.id)}" data-kid="${esc(k.id)}" aria-label="Change access for ${esc(k.name)}">Change</button></div>`; }).join('')}${listed.length ? '</div>' : ''}
-      ${rest.length ? `<button class="btn" data-bw="${esc(r.id)}">Give access…</button>`
+      ${rest.length || many ? `<div class="bw-acts">${rest.length ? `<button class="btn" data-bw="${esc(r.id)}">Give access…</button>` : ''}${many ? `<button class="btn" data-bwend="${esc(r.id)}">Revoke access…</button>` : ''}</div>`
         : keys.length ? '' : '<p class="note-msg">Give each agent its own key under <a href="#/keys" style="color:var(--acc)">API keys</a> first.</p>'}
       ${r === creation ? '' : bwOpt(r)}${secret ? `<span class="bw-id">${esc(r.id)}</span><button class="btn danger bw-del" data-remove="${esc(r.id)}">Delete secret…</button>` : ''}`;
   };
@@ -2376,6 +2380,7 @@ function bwRender(focus = '') {
   for (const el of box.querySelectorAll('[data-remove]')) el.onclick = () => bwRemove([el.dataset.remove]);
   for (const el of box.querySelectorAll('[data-visible]')) el.onchange = () => bwSave({sid: el.dataset.visible, mode: el.checked ? 'show' : 'hide'});
   for (const el of box.querySelectorAll('[data-bw]')) el.onclick = () => bwAccess(el.dataset.bw, el.dataset.kid);
+  for (const el of box.querySelectorAll('[data-bwend]')) el.onclick = () => bwRevoke(el.dataset.bwend);
 }
 async function bwSave(data, dlg) {
   let ok = true;
@@ -2386,6 +2391,15 @@ async function bwSave(data, dlg) {
   await (view === 'inbox' ? loadInbox() : bwRefresh(sid));
   if (!['show', 'hide'].includes(mode) && document.activeElement.dataset.visible) $$('#bw [data-bw]').filter(x => x.dataset.bw === sid).pop()?.focus();  // not on a setting: Space would change it
   return ok;
+}
+const bwPick = (ks, note) => `<fieldset class="bw-pick"><legend>Agents<span></span></legend><div>${ks.length > 1 ? '<label><input type="checkbox" data-every autofocus>Select all</label>' : ''}
+      ${ks.map(k => `<label><input type="checkbox" name="kid" value="${esc(k.id)}" ${ks.length > 1 ? '' : 'checked'}>${badge(k.name)}${note(k)}</label>`).join('')}</div></fieldset>`;
+function bwPicked(f, ks, e) {  // the ticked agents; e: the change that led here
+  const boxes = [...f.querySelectorAll('[name=kid]')], every = f.querySelector('[data-every]');
+  if (every && e?.target === every) for (const b of boxes) b.checked = every.checked;
+  const who = ks.filter((_, i) => boxes[i].checked);
+  if (every) { f.querySelector('legend span').textContent = who.length ? `${who.length} of ${ks.length} selected` : ''; every.checked = who.length === ks.length; every.indeterminate = who.length > 0 && !every.checked; }
+  return who;
 }
 // one dialog for giving, changing and approving access; without a key it asks which agents
 function bwAccess(sid, kid, req) {
@@ -2398,8 +2412,7 @@ function bwAccess(sid, kid, req) {
   dlg.innerHTML = `<form class="body bw-form"><div class="askt" id="bw-t">${create ? (k ? 'Let an agent add secrets' : 'Let agents add secrets') : `Access to ${esc(r.name)}`}</div>
     <p class="mut">${req ? `${esc(k.name)} wants to ${esc(bwWants(r, k))}.` : k ? `${esc(k.name)} now: ${esc(bwLevel(r, k))}.` : folder ? 'Covers every secret in the folder, now and later.' : ''}
       ${create ? (!wish ? `${k ? 'It' : 'They'} can’t read a secret back unless you also give ${k ? 'it' : 'them'} access.` : isNew ? 'Its access to the folder lasts until you change it.' : 'Agents with access to the folder can use the new secret. Nobody’s access to the folder changes.') : `${k ? 'The agent gets the value itself, and its' : 'Agents get the value itself, and their'} chat history may keep a copy after access ends.`}</p>
-    ${k ? '' : `<fieldset class="bw-pick"><legend>Agents<span></span></legend><div>${choices.length > 1 ? '<label><input type="checkbox" data-every autofocus>Select all</label>' : ''}
-      ${choices.map(x => `<label><input type="checkbox" name="kid" value="${esc(x.id)}" ${choices.length > 1 ? '' : 'checked'}>${badge(x.name)}${bwWriter(x) ? '' : '<small>can only read</small>'}</label>`).join('')}</div></fieldset>`}
+    ${k ? '' : bwPick(choices, x => bwWriter(x) ? '' : '<small>can only read</small>')}
     <label>${create ? 'May add' : 'Access'} <select class="txt" name="access">${create ? `<option value="once">One secret${choices.length > 1 ? ' each' : ''}, within an hour</option><option value="write">Any number of secrets, and new folders</option>` : '<option value="read">Read</option><option value="write">Read/write</option>'}</select></label>
     <label>For how long <select class="txt" name="minutes">${[[15, '15 minutes'], [60, '1 hour'], [480, '8 hours'], [1440, '1 day'], [10080, '1 week'], [43200, '30 days'], [0, 'Permanent']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
     ${isNew ? `<label>Access to ${esc(wish)} <select class="txt" name="fmode"><option value="write">Read/write</option><option value="read">Read</option><option value="none">None</option></select></label>` : ''}
@@ -2410,14 +2423,12 @@ function bwAccess(sid, kid, req) {
       <button type="button" class="btn" data-close>Cancel</button><button class="btn p">${has ? 'Save' : 'Give access'}</button></div></form>`;
   document.body.append(dlg);
   const f = dlg.querySelector('form'), {access, minutes} = f.elements;
-  const boxes = [...f.querySelectorAll('[name=kid]')], every = f.querySelector('[data-every]');
-  const picked = () => k ? [k] : choices.filter((_, i) => boxes[i].checked);
-  const sync = () => {
+  let who;
+  const sync = e => {
     const w = access.querySelector('[value=write]');
-    const who = picked();
+    who = k ? [k] : bwPicked(f, choices, e);
     w.disabled = who.length > 0 && !who.some(bwWriter);
     f.querySelector('.btn.p').disabled = !who.length;
-    if (every) { f.querySelector('legend span').textContent = who.length ? `${who.length} of ${boxes.length} selected` : ''; every.checked = who.length === boxes.length; every.indeterminate = who.length > 0 && !every.checked; }
     if (w.disabled && access.value === 'write') access.value = 'read';
     minutes.closest('label').hidden = access.value === 'once';
     const after = f.querySelector('[data-after]'); if (after) after.hidden = minutes.value === '0';
@@ -2425,15 +2436,42 @@ function bwAccess(sid, kid, req) {
   const standing = wish && own && !own.once;  // asks for a folder on top of lasting permission: keep that
   minutes.value = (has || standing) && !bwGrant(r, k).until ? 0 : 60;
   access.value = req ? (create ? (standing ? 'write' : 'once') : r.requests[kid]) : has ? (create && bwGrant(r, k).once ? 'once' : bwGrant(r, k).mode) : create ? 'once' : 'read';
-  f.onchange = e => { if (e.target === every) for (const b of boxes) b.checked = every.checked; sync(); }; sync();
+  f.onchange = sync; sync();
   dlg.onclose = () => dlg.remove();
   for (const b of dlg.querySelectorAll('[data-set]')) b.onclick = () => { dlg.close(); bwSave({sid, kid, mode: b.dataset.set}); };
   f.onsubmit = async e => {
     e.preventDefault();
-    const who = picked(), once = access.value === 'once';
+    const once = access.value === 'once';
     f.inert = true; f.querySelector('.btn.p').textContent = has ? 'Saving…' : 'Giving access…';  // one call per agent
     const ok = await bwSave(who.map(x => ({sid, kid: x.id, mode: access.value === 'write' && !bwWriter(x) ? 'read' : access.value, minutes: once ? 60 : Number(minutes.value), ...(wish ? {folder: wish, folder_mode: f.elements.fmode?.value || 'none'} : {})})), dlg);
     if (ok && !has) toast(`${who.length > 1 ? who.length + ' agents' : who[0].name} can now ${!create ? 'use ' + r.name : once ? 'add one secret' + (who.length > 1 ? ' each' : '') : 'add secrets'}.`);
+  };
+  dlg.showModal();
+}
+
+function bwRevoke(sid) {
+  const r = bw.rows.find(x => x.id === sid), create = r === bw.creation, up = bwParent(r), who = bw.keys.filter(k => bwAllowed(r, k));
+  // access given to the same agents on the secrets inside a folder outlives the folder's
+  const inside = bw.folders.includes(r) ? bw.secrets.filter(s => s.folder === sid).flatMap(s => who.filter(k => ['read', 'write'].includes(bwDirect(s, k)?.mode)).map(k => ({s, k}))) : [];
+  const names = who.map(k => [k, inside.filter(x => x.k === k).map(x => x.s.name)]).filter(x => x[1].length).map(([k, n]) => `${k.name}: ${n.slice(0, 3).join(', ')}${n.length > 3 ? ` and ${n.length - 3} more` : ''}`);
+  const dlg = document.createElement('dialog');
+  dlg.id = 'bw-dlg'; dlg.setAttribute('aria-labelledby', 'bw-t');
+  dlg.innerHTML = `<form class="body bw-form"><div class="askt" id="bw-t">${create ? 'Stop agents from adding secrets' : `Revoke access to ${esc(r.name)}`}</div>
+    <p class="mut">${create ? 'Secrets they have added stay.' : 'They may still know values they have read.'}${up && who.some(k => bwDirect(up, k)) ? ` Access from ${esc(up.name)} stops for this secret only.` : ''}</p>
+    ${bwPick(who, k => `<small>${esc(bwLevel(r, k))}</small>`)}
+    ${inside.length ? `<label class="bw-opt"><input type="checkbox" name="inside" checked><span>Also end their direct access to secrets in the folder<small>${names.map(esc).join('<br>')}</small></span></label>` : ''}
+    <div class="row"><span></span><button type="button" class="btn" data-close>Cancel</button><button class="btn dangerbtn">Revoke access</button></div></form>`;
+  document.body.append(dlg);
+  const f = dlg.querySelector('form'), go = f.querySelector('.dangerbtn');
+  let out;
+  (f.onchange = e => { out = bwPicked(f, who, e); go.disabled = !out.length; })();
+  dlg.onclose = () => dlg.remove();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const also = f.elements.inside?.checked ? inside.filter(x => out.includes(x.k)) : [];
+    f.inert = true; go.textContent = 'Revoking access…';  // one call per agent
+    if (await bwSave([...out.map(k => bwEnd(r, k)), ...also.map(({s, k}) => ({sid: s.id, kid: k.id, mode: 'inherit'}))], dlg))
+      toast(`${out.length > 1 ? out.length + ' agents' : out[0].name} can no longer ${create ? 'add secrets' : 'use ' + r.name}.`);
   };
   dlg.showModal();
 }
