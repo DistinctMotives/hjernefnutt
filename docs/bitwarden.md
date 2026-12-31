@@ -81,8 +81,8 @@ API keys, grants and pending requests must be backed up together. The file in `F
 
 All access is shown in one kind of list, which you can read from two sides:
 
-- **By secret**: open a secret to see its agents, or select a folder's name to see who can use everything in it. **Agents that may add secrets** is
-  at the bottom of the Secrets page.
+- **By secret**: open a secret, or select a folder's name, and open **Access** to see and change its agents. While closed, that line shows who
+  has access. A folder's agents can use everything in it. **Agents that may add secrets** is at the bottom of the Secrets page.
 - **By agent**: open an agent to see everything it was given: folders, single secrets and permission to add secrets. The **secrets** link next to
   a key under **API keys** opens the same list.
 
@@ -101,18 +101,18 @@ listed as **Blocked**. To undo it, tick the agent, choose **Change…** and then
 Folders under **secrets** work like the ones in the vaults: select one to open its page, use the arrow to unfold it, and right-click (or ⋯) to
 rename, color or delete it.
 
-1. Right-click **secrets** and choose **New folder…**. Open the folder and choose **Give access…** to let one or more named keys read, or read and write, everything in it. Read-only and review keys get read access either way.
+1. Right-click **secrets** and choose **New folder…**. Open the folder, then **Access**, and choose **Give access…** to let one or more named keys read, or read and write, everything in it. Read-only and review keys get read access either way.
 2. Drag a secret onto a folder, or choose **Move to…** from its menu. To move several, select them on the Secrets page and choose **Move selected**.
    You see which agents gain access before anything moves.
 3. A secret belongs to one folder at a time. Agents inherit access immediately. Access given on the secret itself takes priority. When it expires, the folder's access applies again.
-4. To make an exception, open the secret and tick the agent. **Change…** gives it other access to this secret, **Remove access…** blocks it, and **Change…** with **Same as the folder** removes the exception. Exceptions follow secrets when moved.
+4. To make an exception, open the secret, then **Access**, and tick the agent. **Change…** gives it other access to this secret, **Remove access…** blocks it, and **Change…** with **Same as the folder** removes the exception. Exceptions follow secrets when moved.
 5. Dragging a secret onto **secrets**, or deleting its folder, removes inherited access. Hjernefnutt stores this grouping locally and leaves the Bitwarden project unchanged.
 
 Agents can put new secrets in folders and make new folders, if you allow it (step 5 below). Only you can move secrets, or rename and delete folders.
 To let an agent add secrets without asking first, open **Agents that may add secrets** at the bottom of the Secrets page and choose **Give access…**.
 
 **Requestable** lets every agent with its own key see a secret's name and ID and ask you for it. The value stays closed until you approve.
-Turn it on with the switch under the list of agents on a secret or a folder, or under **For all secrets** on the Secrets page. On a folder or on
+Turn it on with the switch under **Access** on a secret or a folder, or under **For all secrets** on the Secrets page. On a folder or on
 everything it also covers secrets added later. The closest setting wins, so you can turn it on for everything and off for one folder or secret.
 
 ## Recover folders from Bitwarden names
@@ -188,7 +188,7 @@ Deleting doesn't revoke the credential: an agent that already read it can still 
 
 ## Try the approval flow
 
-1. Under **secrets** open the dummy entry and turn on **Requestable**. Every named key can now see its name and ID.
+1. Under **secrets** open the dummy entry, then **Access**, and turn on **Requestable**. Every named key can now see its name and ID.
    Hidden entries are visible only to grantees. Unchecking Requestable preserves active grants.
 2. Call `list_secrets` from an agent and then `request_secret(secret_id, mode="read")`. For both read and
    update access request `mode="write"`. The call waits for your answer, and the agent goes on by itself within a second or two of it. It holds

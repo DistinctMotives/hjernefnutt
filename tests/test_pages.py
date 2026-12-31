@@ -372,6 +372,10 @@ def test_remove_many_agents_from_one_secret_or_folder(server):
         dialog, toast = page.locator("#bw-dlg"), page.locator(".toast").last
         page.locator(f'[data-row="{sid}"] > summary').click()
         secret, folder = page.locator(f'[data-acc="{sid}"]'), page.locator(f'[data-acc="{fid}"]')
+        sync_api.expect(page.locator(f'[data-remove="{sid}"]')).to_be_visible()
+        sync_api.expect(page.locator(".bw-acc:visible")).to_have_count(0)  # access is one line until it's opened
+        page.locator(f'[data-row="access:{sid}"] > summary').click()
+        page.locator(f'[data-row="access:{fid}"] > summary').click()
         # one secret: whoever the folder lets in is blocked from it, the other just loses its own access
         sync_api.expect(secret.get_by_role("button")).to_have_count(0)  # everyone has it: nothing to give
         secret.get_by_label("coder").check()
@@ -471,6 +475,7 @@ def test_give_access_to_several(server):
         keys = [{"id": "k0", "name": "has it"}, {"id": "k1", "name": "scout"}, {"id": "k2", "name": "coder"}, {"id": "k3", "name": "reader", "readonly": True}]
         saved = secrets_page(page, server, keys, rows)
         page.evaluate("id => { location.hash = '#/secrets/' + id.slice(7) }", fid)
+        page.locator(f'[data-row="access:{fid}"] > summary').click()
         page.locator(f'[data-acc="{fid}"] [data-give]').click()
         dialog = page.locator("#bw-dlg")
         give, every, boxes = dialog.locator("[data-go]"), dialog.get_by_label("Select all"), dialog.locator('[name="pick"]')
@@ -549,6 +554,7 @@ def test_secret_requests_in_inbox(server):
         sync_api.expect(asks).to_have_count(0)
         page.goto(server + "/#/secrets")
         page.locator(f'[data-row="{sid}"] > summary').click()
+        page.locator(f'[data-row="access:{sid}"] > summary').click()
         page.locator(f'[data-acc="{sid}"] [data-give]').click()
         dialog.locator('[name="minutes"]').select_option("0")
         with page.expect_response("**/api/bitwarden/access"):
@@ -647,7 +653,7 @@ def test_secret_folders_on_phone(server):
         sync_api.expect(names).to_have_count(0)  # folded again each time the page opens
         page.locator("#bw-search").fill("deploy")  # but a search looks inside
         sync_api.expect(page.locator(".bw-item:visible")).to_have_count(1)
-        page.locator(".bw-item:visible summary").click()
+        page.locator(".bw-item:visible > .bw-row > summary").click()
         sync_api.expect(page.locator(".bw-item:visible .bw-line > span")).to_have_text(["Agent", "Read from Servers", "Permanent"])
         assert page.locator("#v-secrets").evaluate("e => e.scrollWidth <= e.clientWidth")
         page.context.close()
@@ -758,6 +764,7 @@ def test_secrets_sidebar(server):
         sync_api.expect(inherited).to_be_checked()
         page.locator("#bw .bw-fold > summary .chev").first.click()
         page.locator(f'[data-row="{sid}"] > summary').click()
+        page.locator(f'[data-row="access:{sid}"] > summary').click()
         inherited.uncheck()  # an exception
         sync_api.expect(page.locator(f'[data-row="{sid}"] > summary')).to_contain_text("not requestable")
         sync_api.expect(inherited).to_be_focused()
@@ -790,7 +797,10 @@ def test_secrets_sidebar(server):
         sync_api.expect(dialog).to_have_count(0)
         assert made[-1] == {"name": "Mail", "username": "svc-demo", "value": "dummy", "folder": fid}
         sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Servers")
-        sync_api.expect(page.locator('[data-row="new"]')).to_have_attribute("open", "")
+        new = page.locator('[data-row="new"]')
+        sync_api.expect(new.locator("> summary")).to_be_focused()  # there it is, but folded
+        sync_api.expect(new).not_to_have_attribute("open", "")
+        new.locator("> summary").click()
 
         def username(route):
             users.append(route.request.post_data_json)

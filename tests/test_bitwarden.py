@@ -197,7 +197,9 @@ def test_agent_waits_for_the_answer(setup, tmp_path, monkeypatch):
             return json.loads((await waiting).content[0].text)
         return asyncio.run(run())
 
-    assert request((sid, k, "read", 5), secret_id=sid)["expires_in_minutes"] in (4, 5)
+    yes = request((sid, k, "read", 5), secret_id=sid)
+    assert yes["expires_in_minutes"] in (4, 5) and yes["message"] == "The owner said yes."
+    assert "already have" in request(secret_id=sid)["message"] and len(asked) == 1
     no = request((sid, k, "dismiss", 0), secret_id=sid, mode="write")
     assert no["granted"] is False and no["mode"] == "read" and "Don't ask again" in no["message"] and len(asked) == 2
     assert request(secret_id=sid, mode="write", wait=0)["pending"] and len(asked) == 3  # told to ask again: that works

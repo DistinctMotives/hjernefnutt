@@ -590,6 +590,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
                 await asyncio.sleep(1)
                 if not await asyncio.to_thread(access.waiting, kid, sid):
                     result = await asyncio.to_thread(access.call, kid, *args, **kw)
+                    if result.get("granted"):
+                        result["message"] = "The owner said yes."  # not "you already have this"
                     break
             if not result.get("pending"):
                 waits.pop((kid, sid), None)
