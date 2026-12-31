@@ -2,6 +2,12 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.113 (2026-12-31)
+
+- **Revoke access…**, next to **Give access…** on the Secrets page, ends access to a folder or a secret, or permission to add secrets, for several agents at once. Each agent is listed with the access it would lose. The button shows when at least two agents have access.
+- For a folder, it also ends access the chosen agents were given directly to secrets in it, unless you clear that box. For a secret in a folder, agents that get in through the folder are blocked from that secret only.
+- Long texts in the list of agents no longer squeeze out the agents' names on a phone.
+
 ## 0.0.112 (2026-12-31)
 
 - Library updates for the web UI and the server, including the ones meant for 0.0.111.
