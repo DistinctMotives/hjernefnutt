@@ -2,6 +2,15 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.114 (2026-12-31)
+
+- Access to secrets has a new layout: one kind of list, **By secret** or **By agent**. Tick rows, then choose **Change…** or **Remove access…** above the list. So you can take many agents off one secret or folder, and many secrets and folders from one agent. Each key on the API keys page links to its list.
+- The new lists replace **Checked out**, the **Change** link on every line, **Revoke access…**, the block and unblock buttons, and **Requestable** in the right-click menus. **Requestable** is now a switch on the page. Time left shows in the lists, with what ends first on top.
+- Secrets can have a username, in **New secret…** or later with **Username…**. Agents get it with the value, never in lists, and can set it with `create_secret` and `update_secret`. It is kept as a `username:` line in the secret's notes in Bitwarden. If you already have such a line there, agents that can read the secret now get what is on that line.
+- Agents wait for your answer by themselves: `request_secret` and `request_create_secret` hold for up to 45 seconds and return as soon as you answer, and agents are told to repeat them for up to 10 minutes. When you dismiss a request, the agent is told no instead of asking you again.
+- Changing the access of an agent with an end time no longer resets the time to 1 hour.
+- A long agent name no longer squeezes the links next to it into one letter per line.
+
 ## 0.0.113 (2026-12-31)
 
 - **Revoke access…**, next to **Give access…** on the Secrets page, ends access to a folder or a secret, or permission to add secrets, for several agents at once. Each agent is listed with the access it would lose. The button shows when at least two agents have access.
