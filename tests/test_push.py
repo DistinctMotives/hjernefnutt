@@ -98,3 +98,11 @@ def test_buttons_answer_only_what_the_popup_said(tmp_path):
     a.set_access(sid, kid, "read", 0)
     a.call(kid, "request", sid, mode="write")  # has permanent read: an hour of write would replace it, so no buttons
     assert push.popups(a.catalog(), keys.list())[0]["answer"] is None
+
+
+def test_secret_change_popup_requires_inbox():
+    rows = [{"name": "Hidden", "changes": [{"id": "proposal", "kid": "agent", "fields": ["value"]}]}]
+    popup, = push.popups(rows, [{"id": "agent", "name": "Example"}])
+    assert popup["answer"] is None and "Inbox" in popup["body"]
+    assert "Hidden" not in str(popup) and "value" not in str(popup)
+    assert push.popups(rows, []) == []

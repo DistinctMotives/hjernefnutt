@@ -851,6 +851,16 @@ def test_secret_folder_api(app, client, tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     agent = TestClient(app.app, headers={"Authorization": "Bearer " + key["key"], "X-Hjernefnutt": "1"})
     assert agent.post(route, json={"name": "x", "value": "y"}).status_code == 401
+    access.propose_change(key["id"], provider.sid, {"value": "pending-example"}, "Test")
+    pid = next(iter(access.proposals))
+    change = "/api/bitwarden/change/" + pid
+    assert agent.post(change + "/review").status_code == 401
+    assert agent.post(change + "/approve", json={}).status_code == 401
+    review = client.post(change + "/review")
+    assert review.headers["cache-control"] == "no-store" and review.json()["fields"]["value"] == "pending-example"
+    assert client.post(change + "/approve", json={"name": "Extra"}).status_code == 400
+    assert client.post(change + "/approve", json={"value": "owner-example"}).is_success
+    assert provider.value == "owner-example" and "owner-example" not in app.AUDIT.read_text()
     assert agent.post(purpose, json={"sid": provider.sid, "purpose": "Edited"}).status_code == 401
     assert agent.post(route2, json={"sid": provider.sid}).status_code == 401
     app.keys.revoke(key["id"])

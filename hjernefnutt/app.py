@@ -133,7 +133,15 @@ async def lifespan(_):
         if not t.cancelled() and t.exception():
             log.error("background task %s stopped", t.get_name(), exc_info=t.exception())
 
+    async def expire_secret_changes():
+        while True:
+            await asyncio.sleep(60)
+            if secrets_access:
+                await logged("expire secret proposals", secrets_access.expire_changes)
+
     tasks = []
+    if bw_sdk:
+        tasks.append(asyncio.create_task(expire_secret_changes(), name="expire secret proposals"))
     git_loops.clear()
     for v in vaults.values():
         await asyncio.to_thread(v.git_sync)
@@ -468,6 +476,27 @@ async def secret_create(request: Request):
     mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
                                   "tool": "secret_create", "args": {"sid": sid, "fid": fid}, "ms": 0})
     return {"id": sid}
+
+
+@app.post("/api/bitwarden/change/{pid}/{action}")
+async def secret_change(pid: UUID, action: str, request: Request):
+    if not (access := secrets_access):
+        raise HTTPException(404)
+    edits = {}
+    if action == "approve":
+        try:
+            edits = await request.json()
+            if not isinstance(edits, dict) or not all(isinstance(v, str) for v in edits.values()):
+                raise ValueError
+        except ValueError:
+            raise HTTPException(400, "Invalid changes") from None
+        for field in ("name", "purpose"):
+            mcp_server.check_purpose(edits.get(field, ""), secret_patterns, edits.get("value"))
+    result = await asyncio.to_thread(access.review_change, str(pid), action, edits)
+    if action != "review":
+        mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
+                                      "tool": "secret_change", "args": {**result, "action": action}, "ms": 0})
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 class SecretPurpose(BaseModel):

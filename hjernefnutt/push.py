@@ -96,6 +96,10 @@ def popups(rows: list[dict], keys: list[dict], minutes: int = 60, test: bool = F
     Allow and Dismiss buttons are about, with the time Allow gives; None when the owner has to look at it in the Inbox."""
     names, out = {k["id"]: k["name"] for k in keys}, []
     for r in rows:
+        for change in r.get("changes", []):
+            if change["kid"] in names:
+                out.append({"tag": "change " + change["id"], "title": "Secret change proposed",
+                            "body": "Review the suggestion in the Inbox.", "answer": None})
         for kid, q in (r.get("requests") or {}).items():
             if kid not in names:
                 continue

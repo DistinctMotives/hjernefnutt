@@ -944,3 +944,36 @@ def test_secret_references_in_note_preview(server):
         sync_api.expect(links).to_have_text(["Renamed"] * 2)
         assert page.evaluate("text()") == content and saved == []
         page.context.close()
+
+
+def test_secret_change_review(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(viewport={"width": 375, "height": 820})
+        login(page, server)
+        pid = str(uuid.uuid4())
+        change = dict(id=pid, kid="key1", fields=["name", "purpose", "username", "value"])
+        row = dict(id=str(uuid.uuid4()), name="Demo", changes=[change])
+        page.route("**/api/bitwarden/pending", lambda r: r.fulfill(json={"count": len(row["changes"])}))
+        page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={
+            "enabled": True, "keys": [{"id": "key1", "name": "Agent"}], "rows": [{"id": "create"}, row]}))
+        saved = []
+        def decide(route):
+            if route.request.url.endswith("/review"):
+                return route.fulfill(json=dict(kid="key1", name="Demo", reason="Use <new> login", expires=2000000000,
+                    purpose="Before", username="demo", fields=dict(name="Demo 2", purpose="After", username="", value="fake-proposed")))
+            saved.append(route.request.post_data_json)
+            row["changes"].clear()
+            route.fulfill(json={"ok": True})
+        page.route("**/api/bitwarden/change/**", decide)
+        page.evaluate("DIR.bitwarden=true")
+        page.goto(server + "/#/inbox")
+        page.get_by_text("Review changes…").click()
+        dlg = page.locator("#bw-dlg")
+        sync_api.expect(dlg).to_contain_text("Use <new> login")
+        sync_api.expect(dlg.locator("textarea")).to_have_value("")
+        dlg.locator("[data-show]").check()
+        sync_api.expect(dlg.locator("textarea")).to_have_value("fake-proposed")
+        dlg.locator('[name="purpose"]').fill("Edited")
+        dlg.get_by_text("Approve changes").click()
+        sync_api.expect(page.locator("[data-review-change]")).to_have_count(0)
+        assert saved == [{"purpose": "Edited"}]

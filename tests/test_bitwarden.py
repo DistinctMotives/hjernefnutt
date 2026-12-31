@@ -21,6 +21,17 @@ class Fake:
     def catalog(self):
         return {self.sid: self.name}
 
+    def review(self, sid, expected=None, changes=None):
+        assert sid == self.sid
+        rev = bitwarden.Access.revision([self.name, self.value, self.user])
+        if expected and rev != expected:
+            return None
+        if changes:
+            self.name = changes.get("name", self.name)
+            self.value = changes.get("value", self.value)
+            self.user = changes.get("username", self.user)
+        return rev, self.name, self.user
+
     def perform(self, action, sid, value, name, username=None):
         if action == "create":
             self.created = username
@@ -290,6 +301,13 @@ def test_provider_with_sdk_wire_format(tmp_path, monkeypatch, region, domain):
     secret["note"] = note
     assert eu.perform("read", sid, "", "") == {"value": "example", "username": "al"}
     note = secret["note"] = "keep me"
+    rev, raw, _ = eu.review(sid)
+    assert raw == "Test"
+    assert eu.review(sid, "stale", {"value": "ignored"}) is None
+    note = "username: svc\nkeep me"
+    assert eu.review(sid, rev, {"username": "svc", "value": "replacement"})
+    assert values[-1] == "replacement"
+    note = "keep me"
     eu.rename({sid: ("Test", "Group/Test")})
     with pytest.raises(bitwarden.Unavailable):
         eu.rename({sid: ("Stale", "Group/Test")})
@@ -715,3 +733,68 @@ def test_purpose_and_note_visibility(setup, tmp_path):
     a.set_access(sid, k, "block", 0)
     with pytest.raises(PermissionError):
         a.set_purpose(sid, "", kid=k)
+
+
+def test_readonly_proposal(setup, tmp_path, monkeypatch):
+    a, k, sid = setup
+    a.keys.set_access(k, readonly=True)
+    a.set_access(sid, "", "show", 0)
+    log = tmp_path / "audit.jsonl"
+    m = mcp_server.build(Vault("s", tmp_path / "v", Client("http://unused"), tmp_path / "files"),
+                         require_key=True, secrets_access=a, audit=log)
+    state = SimpleNamespace(key="reader", kid=k, readonly=True, review=False)
+    ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(state=state, headers={})))
+    ref = a.catalog(k)[0]["reference"]
+    def suggest():
+        return asyncio.run(m.call_tool("propose_secret_change", dict(secret_id=ref, purpose="Staging", name="New",
+                           value="dummy-suggestion", username="proposed-login", reason="Service moved"), ctx))
+    with pytest.raises(mcp_server.ToolError):
+        suggest()
+    a.set_access(sid, k, "read", 0)
+    result = str(suggest())
+    assert "pending" in result and a.pending() == 1
+    assert a.provider.value == "fake-value-123"
+    with pytest.raises(mcp_server.ToolError, match="already"):
+        suggest()
+    pid = a.catalog()[-1]["changes"][0]["id"]
+    assert not a.catalog(k)[0].get("changes")
+    for text in ("dummy-suggestion", "proposed-login", "Service moved"):
+        assert text not in result + log.read_text() + str(a.catalog()) + a.path.read_text()
+    assert a.review_change(pid, "review")["fields"]["username"] == "proposed-login"
+    a.review_change(pid, "approve", {"purpose": "Edited"})
+    assert a.catalog(k)[0]["purpose"] == "Edited" and a.catalog(k)[0]["mode"] == "read"
+    assert (a.provider.name, a.provider.value, a.provider.user) == ("New", "dummy-suggestion", "proposed-login")
+    with pytest.raises(bitwarden.Refused):
+        a.review_change(pid, "approve", {})
+    suggest()
+    pid = next(iter(a.proposals))
+    a.provider.value = "external-edit"
+    with pytest.raises(bitwarden.Refused, match="changed"):
+        a.review_change(pid, "approve", {})
+    a.review_change(pid, "reject")
+    assert a.provider.value == "external-edit" and not a.pending()
+    suggest()
+    a.set_access(sid, k, "deny", 0)
+    assert not a.pending()
+    a.set_access(sid, k, "read", 0)
+    suggest()
+    now = bitwarden.time.time()
+    monkeypatch.setattr(bitwarden.time, "time", lambda: now + 3601)
+    assert not a.pending()
+
+
+def test_proposal_uses_folder_grant_and_preserves_prefix(setup):
+    a, kid, sid = setup
+    fid = a.folder("new", name="Ops", revision=a.revision({}))
+    a.folder("move", fid=fid, ids=[sid], revision=a.revision(a._state()))
+    a.set_access(fid, kid, "read", 0)
+    bitwarden._write_private(a.path, {**a._state(), "naming": {"enabled": True}})
+    a.provider.name = "Ops/Old"
+    a.propose_change(kid, sid, {"name": "New"}, "")
+    pid = next(iter(a.proposals))
+    assert a.review_change(pid, "review")["name"] == "Old"
+    a.review_change(pid, "approve")
+    assert a.provider.name == "Ops/New" and a.provider.value == "fake-value-123"
+    a.propose_change(kid, sid, {"username": "svc"}, "")
+    a.set_access(sid, kid, "block", 0)
+    assert not a.proposals

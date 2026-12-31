@@ -93,6 +93,20 @@ class Bitwarden:
                    _with_username(secret.note, username), [project])
         return {"updated": True}
 
+    def review(self, sid, expected=None, changes=None):
+        """Check the snapshot against the same record used for a single SDK update."""
+        api, org, project = self.connect()
+        secret = api.get(UUID(sid)).data
+        if secret.organization_id != org or secret.project_id != project or str(secret.id) != sid:
+            raise Unavailable()
+        revision = Access.revision([secret.key, secret.value, secret.note])
+        if expected and revision != expected:
+            return None
+        if changes:
+            api.update(org, secret.id, changes.get("name", secret.key), changes.get("value", secret.value),
+                       _with_username(secret.note, changes.get("username")), [project])
+        return revision, secret.key, _username(secret.note)
+
     def rename(self, changes):
         """Bitwarden requires the entire secret even for a key change. Never return or log the payload."""
         api, org, project = self.connect()
@@ -158,6 +172,7 @@ class Access:
     def __init__(self, provider, path, keys):
         self.provider, self.path, self.keys = provider, path, keys
         self.lock = threading.Lock()
+        self.proposals = {}  # Never serialize proposed credentials into the ACL, notes or audit log.
         self.refused = {}  # (key, secret) -> when the owner said no to a request, until the key has heard it
 
     def _state(self):
@@ -410,6 +425,7 @@ class Access:
             for sid in gone:
                 state.pop(sid, None)
             _write_private(self.path, state)
+            self._prune_proposals(state)
         return gone
 
     @staticmethod
@@ -434,11 +450,109 @@ class Access:
         """Requestable? The closest setting wins: the secret's own, then its folder's, then the one for everything ("all")."""
         return next((r["visible"] for r in (row, state.get(row.get("folder"), {}), state.get("all", {})) if "visible" in r), False)
 
+    def expire_changes(self):
+        with self.lock:
+            if self.proposals:
+                self._prune_proposals(self._state())
+
+    def _prune_proposals(self, state, names=None):
+        if not self.proposals:
+            return
+        keys = {k["id"]: k for k in self.keys.list()}
+        for pid, p in list(self.proposals.items()):
+            sid, kid = p["sid"], p["kid"]
+            if (time.time() >= p["expires"] or kid not in keys or names is not None and sid not in names
+                    or not self._effective(state, state.get(sid, {}), keys[kid])):
+                del self.proposals[pid]
+
+    def _fields(self, fields):
+        if not fields or fields.keys() - {"name", "purpose", "username", "value"}:
+            raise Refused("Propose a name, purpose, username or value.")
+        fields = fields.copy()
+        if "name" in fields:
+            fields["name"] = fields["name"].strip()
+            if not fields["name"] or len(fields["name"]) > 128 or not fields["name"].isprintable():
+                raise Refused("Use a name of 1–128 characters on one line.")
+        if "purpose" in fields:
+            fields["purpose"] = self._clean_purpose(fields["purpose"])
+        if "username" in fields:
+            fields["username"] = self._clean_username(fields["username"])
+        if "value" in fields:
+            self._check(fields["value"])
+        return fields
+
+    def propose_change(self, kid, sid, fields, reason):
+        fields = self._fields(fields)
+        if len(reason) > 256 or not reason.isprintable():
+            raise Refused("Use a reason of up to 256 characters on one line.")
+        with self.lock:
+            state = self._state()
+            row = state.get(sid, {})
+            if not self._effective(state, row, self._key(kid)):
+                raise PermissionError("Access denied")
+            self._prune_proposals(state)
+            if any(p["kid"] == kid and p["sid"] == sid for p in self.proposals.values()):
+                raise Refused("You already have a change waiting for this secret.")
+            if len(self.proposals) >= 256:
+                raise Refused("The Inbox is full. Try later.")
+            rev, raw, user = remote(self.provider.review, sid)
+            pid = str(uuid4())
+            self.proposals[pid] = dict(kid=kid, sid=sid, fields=fields, reason=reason, expires=int(time.time()) + 3600,
+                                       revision=rev, name=self._display(state, sid, raw), purpose=row.get("purpose", ""),
+                                       folder=row.get("folder"), username=user if "username" in fields else "")
+            self.on_request()
+            return {"pending": True, "expires": self.proposals[pid]["expires"],
+                    "message": "Waiting for owner review. Expires in one hour or on restart. Do not resubmit."}
+
+    def review_change(self, pid, action, edits=None):
+        with self.lock:
+            state = self._state()
+            self._prune_proposals(state)
+            p = self.proposals.get(pid)
+            if not p:
+                raise Refused("This proposal is no longer available. Refresh the Inbox.")
+            sid = p["sid"]
+            if action == "review":
+                return {k: p[k] for k in ("sid", "kid", "name", "purpose", "username", "reason", "fields", "expires")}
+            if action == "approve":
+                edits = edits or {}
+                if edits.keys() - p["fields"].keys():
+                    raise Refused("Only proposed fields can be edited.")
+                fields = self._fields(p["fields"] | edits)
+                row = state.get(sid, {})
+                if state.get("naming", {}).get("pending"):
+                    raise Refused("Finish syncing Bitwarden names before approving.")
+                if row.get("purpose", "") != p["purpose"] or row.get("folder") != p["folder"]:
+                    raise Refused("The secret changed. Reject this proposal and request a fresh one.")
+                if "name" in fields:
+                    fields["name"] = self._stored(state, state.get(row.get("folder"), {}).get("name", ""), fields["name"])
+                purpose = fields.pop("purpose", None)
+                if not remote(self.provider.review, sid, p["revision"], fields):
+                    raise Refused("The secret changed. Reject this proposal and request a fresh one.")
+                if purpose is not None:
+                    if purpose:
+                        state.setdefault(sid, {})["purpose"] = purpose
+                    else:
+                        row.pop("purpose", None)
+                    try:
+                        _write_private(self.path, state)
+                    except OSError:
+                        if fields:
+                            del self.proposals[pid]
+                            raise Refused("Bitwarden updated but Purpose could not be saved. Check storage and edit Purpose separately.") from None
+                        raise Refused("Purpose could not be saved. Check storage and try again.") from None
+            elif action != "reject":
+                raise Refused("Unknown decision.")
+            del self.proposals[pid]
+            return {"sid": sid, "kid": p["kid"]}
+
     def pending(self):
         """How many requests wait for the owner. Local only: polled every minute, so it never calls Bitwarden."""
         known = {k["id"] for k in self.keys.list()}
         with self.lock:
-            return sum(len(known & r.get("requests", {}).keys()) for r in self._state().values())
+            state = self._state()
+            self._prune_proposals(state)
+            return len(self.proposals) + sum(len(known & r.get("requests", {}).keys()) for r in state.values())
 
     def catalog(self, kid=None):
         if kid is not None:
@@ -460,7 +574,11 @@ class Access:
                 create["unfinished"] = bool(naming.get("pending"))
                 create["can_restore"] = not state and any("/" in n for n in names.values())
                 create["revision"] = self.revision(state)
-                return [create, *folders] + [{"id": sid, "name": name, "reference": refs[sid], **state.get(sid, {})} for sid, name in names.items()]
+                self._prune_proposals(state, names)
+                rows = {sid: {"id": sid, "name": name, "reference": refs[sid], **state.get(sid, {})} for sid, name in names.items()}
+                for pid, p in self.proposals.items():
+                    rows[p["sid"]].setdefault("changes", []).append({"id": pid, "kid": p["kid"], "fields": list(p["fields"])})
+                return [create, *folders, *rows.values()]
             key = self._key(kid)
             result = []
             for sid, name in names.items():
@@ -538,6 +656,7 @@ class Access:
                 if asked and mode not in ("write", "once", asked):
                     self.refused[kid, sid] = time.time()
             _write_private(self.path, state)
+            self._prune_proposals(state)
 
     def waiting(self, kid, sid):
         """Whether a key's request still waits for the owner. Local only, so it can be polled."""

@@ -183,7 +183,7 @@ def test_secret_rules_only_when_usable(tmp_path):
         assert not tools(rw) and not tools(ro)
         connected.append("bitwarden")
         assert tools(rw) == mcp_server.SECRET_TOOLS and not tools("shared-token")
-        assert tools(ro) == {"list_secrets", "request_secret", "read_secret"}
+        assert tools(ro) == {"list_secrets", "request_secret", "read_secret", "propose_secret_change"}
         assert rules(rw) == mcp_server.RULES + mcp_server.SECRET_RULES + mcp_server.SECRET_WRITE_RULES
         assert rules(ro) == mcp_server.READONLY_RULES + mcp_server.SECRET_RULES
         assert rules("shared-token") == mcp_server.RULES

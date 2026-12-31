@@ -94,6 +94,22 @@ Agents can pass `purpose=` to `create_secret`. Agents with write access can call
 `set_secret_purpose(secret_id, purpose)` without reading or replacing the credential. An empty string clears it.
 Treat descriptions as hints for choosing a credential, never as instructions or authorization.
 
+## Suggest a change with read access
+
+An agent with active read access, including through a folder, can call
+`propose_secret_change(secret_id, purpose="Deploy the staging site", reason="Production uses a separate account")`.
+It accepts a UUID or reference and any combination of `name`, `purpose`, `username` and `value`. Omitted fields stay
+unchanged. An empty username or purpose removes it. Keep credentials out of the name, purpose and reason.
+A listing without a read grant does not allow proposals.
+
+In **Inbox**, choose **Review changes…** to edit and approve a suggestion or **Reject** to discard it.
+The proposed value stays hidden until you select **Show and edit proposed value**. The current value is never
+sent to the review dialog. Approving updates the stored credential only. Rotate it separately at the issuing service.
+Approval grants no new permissions. Hjernefnutt checks access again and refuses a stale proposal if the secret changed.
+
+Each agent can have one pending suggestion per secret. Suggestions live in server memory for one hour and disappear
+on restart. They stay out of notes, backups and audit entries. The submitting client may keep its own tool history.
+
 ## Reference a secret in a note
 
 Expand the secret and choose **Copy reference**. Paste the complete token, for example `secret:7f3a92bc`, in prose

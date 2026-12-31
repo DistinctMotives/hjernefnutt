@@ -2271,6 +2271,10 @@ const bwCatalog = async () => {
     d.folders = folders; d.creation = creation;
     d.secrets = d.rows.filter(r => r !== creation && !folders.includes(r)).sort((a, b) => a.name.localeCompare(b.name));
     d.pending = d.rows.flatMap(r => d.keys.filter(k => r.requests?.[k.id]).map(k => [r, k]));
+    for (const r of d.secrets) for (const change of r.changes || []) {
+      const k = d.keys.find(k => k.id === change.kid);
+      if (k) d.pending.push([r, k, change]);
+    }
     bwNames = Object.fromEntries([...d.rows, ...d.keys].map(x => [x.id, x.name]));
     $('#scount').textContent = d.pending.length || '';
   }
@@ -3752,7 +3756,10 @@ async function loadInbox(auto) {  // auto: redrawn under the owner's eyes, so ti
   $('#icount').textContent = inboxRows.length || ''; $('#pcount').textContent = ps.length || ''; $('#dcount').textContent = dn.length || '';
   const dueHtml = dueList.length ? `<div class="glabel dhd">Due or overdue <button class="btn dcopyall" data-dl="inbox" title="Copy instructions for all of them, for an AI agent with hjernefnutt's MCP tools">Copy all</button></div><div class="dlist">${dueRows(dueList, du.today, 'inbox')}</div>` : '';
   // approvals first: they wait on you just like unsorted notes do (the same proposals as on the Proposals page)
-  const waiting = ps.length || asks.length ? `<div class="glabel">Waiting for your approval</div>${asks.map(([r, k]) => !r ? `<p class="note-msg">${k} secret request${k === 1 ? '' : 's'}: Bitwarden can't be reached, so ${k === 1 ? 'it' : 'they'} can't be shown yet.</p>`
+  const waiting = ps.length || asks.length ? `<div class="glabel">Waiting for your approval</div>${asks.map(([r, k, change]) => !r ? `<p class="note-msg">${k} secret request${k === 1 ? '' : 's'}: Bitwarden can't be reached, so ${k === 1 ? 'it' : 'they'} can't be shown yet.</p>`
+      : change ? `<div class="icard pin"><div class="t">${I.key} ${esc(r.name)}</div>
+      <div class="pv">${badge(k.name)} proposes changes to ${esc(change.fields.join(', '))}</div>
+      <div class="acts"><button class="btn p" data-review-change="${esc(change.id)}">Review changes…</button><button class="btn" data-review-change="${esc(change.id)}" data-reject>Reject</button></div></div>`
       : `<div class="icard pin"><div class="t">${I.key} ${r.id === 'create' ? 'New secret' : esc(r.name)}</div><div class="pv">${badge(k.name)} wants to ${esc(bwWants(r, k))}</div>
       <div class="acts"><button class="btn p" data-ask="${esc(r.id)}" data-kid="${esc(k.id)}">Give access…</button><button class="btn" data-ask="${esc(r.id)}" data-kid="${esc(k.id)}" data-dismiss>Dismiss</button></div></div>`).join('')}${ps.map(p => `<div class="icard pin"><div class="t"><span class="dir">mcp/${esc(split(p.target)[0])}</span>${esc(split(p.target)[1])}${p.target === DIR.guide ? ' <span class="cnt warn" title="Every agent follows this note">agent guide</span>' : ''}</div>
       <div class="pv">${esc(p.reason)}${p.kind === 'append' ? ' · adds to the end' : ''} · <span title="${esc(p.created)}">${ago(p.created)}</span></div>
@@ -3774,7 +3781,55 @@ async function loadInbox(auto) {  // auto: redrawn under the owner's eyes, so ti
   for (const c of cards()) { if (unfolded.includes(id(c))) c.querySelector('details').open = true;
     if (place && id(c) === place[0]) parts(c)[place[1]]?.focus({preventScroll: true}); }
 }
+async function reviewSecretChange(id, reject = false) {
+  const send = (action, edits = {}) => api('/api/bitwarden/change/' + encodeURIComponent(id) + '/' + action, json('POST', edits));
+  const finish = async action => {
+    toast(action === 'approve' ? 'Secret updated' : 'Change rejected');
+    await loadInbox();
+    await bwCatalog();
+  };
+  try {
+    if (reject) { await send('reject'); return finish('reject'); }
+    const p = await send('review'), dlg = document.createElement('dialog');
+    const labels = {name: 'Name', purpose: 'Purpose', username: 'Username', value: 'Value'};
+    const agent = bw.keys.find(k => k.id === p.kid);
+    dlg.id = 'bw-dlg'; dlg.setAttribute('aria-labelledby', 'bw-t');
+    dlg.innerHTML = `<form class="body bw-form" autocomplete="off"><div class="askt" id="bw-t">Review changes to ${esc(p.name)}</div>
+      <p class="mut">${badge(agent?.name || 'Agent')} · Expires ${esc(new Date(p.expires * 1000).toLocaleTimeString())}</p>
+      ${p.reason ? `<p class="bw-purpose">Agent’s reason · ${esc(p.reason)}</p>` : ''}
+      ${Object.keys(p.fields).map(key => key === 'value' ? `<p>Replace the stored value. This won’t rotate the credential at its source.</p>
+        <label class="bw-opt"><input type="checkbox" data-show>Show and edit proposed value</label>
+        <div hidden data-value><label>Proposed value<textarea class="txt" name="value" maxlength="16384" rows="3" spellcheck="false" autocapitalize="off"></textarea></label></div>`
+        : `<label>${labels[key]}<small>Current · ${esc(p[key] || 'None')}</small>
+          <input class="txt" name="${key}" maxlength="${key === 'name' ? 128 : 256}" ${key === 'name' ? 'required' : ''} spellcheck="false" placeholder="Remove ${key}"></label>`).join('')}
+      ${'purpose' in p.fields || 'name' in p.fields ? '<p class="mut">Agents who can find this secret can see its name and purpose before approval.</p>' : ''}
+      <div class="row"><span class="kerr" role="alert" hidden></span><button class="btn" type="button" data-close>Cancel</button>
+      <button class="btn p" type="submit">Approve changes</button></div></form>`;
+    const f = dlg.querySelector('form'), save = f.querySelector('.p'), err = f.querySelector('.kerr'), edits = {};
+    for (const [key, value] of Object.entries(p.fields)) {
+      const input = f.elements.namedItem(key);
+      if (key !== 'value') input.value = value;
+      input.oninput = () => { edits[key] = input.value; };
+    }
+    const show = f.querySelector('[data-show]');
+    if (show) show.onchange = () => {
+      f.querySelector('[data-value]').hidden = !show.checked;
+      f.elements.namedItem('value').value = show.checked ? edits.value ?? p.fields.value : '';
+    };
+    f.querySelector('[data-close]').onclick = () => dlg.close();
+    dlg.onclose = () => dlg.remove();
+    dlg.oncancel = e => { if (save.disabled) e.preventDefault(); };
+    f.onsubmit = async e => {
+      e.preventDefault(); save.disabled = true;
+      try { await send('approve', edits); dlg.close(); await finish('approve'); }
+      catch (x) { err.textContent = x.message; err.hidden = false; save.disabled = false; }
+    };
+    document.body.append(dlg); dlg.showModal();
+  } catch (x) { toast(x.message, 'bad'); loadInbox(); }
+}
 $('#v-inbox').onclick = async e => {
+  const change = e.target.closest('[data-review-change]');
+  if (change) return reviewSecretChange(change.dataset.reviewChange, 'reject' in change.dataset);
   const sa = e.target.closest('[data-ask]');
   if (sa) return 'dismiss' in sa.dataset ? bwSave([{sid: sa.dataset.ask, kid: sa.dataset.kid, mode: 'dismiss'}])
     : bwEdit([{r: bw.rows.find(r => r.id === sa.dataset.ask), k: bw.keys.find(k => k.id === sa.dataset.kid)}], sa.dataset.ask, 'ask');
@@ -3840,7 +3895,7 @@ const agentTabs = () => '<h1 class="atitle">Agent stats</h1>';
 let liveTimer = 0;
 const live = {recs: [], key: '', kind: '', paused: false, unseen: 0, lastShown: null, ready: false};
 const LKIND = t => ['search', 'grep_notes', 'list_notes', 'related_notes'].includes(t) ? 'search'
-  : ['write_note', 'edit_note', 'append_note', 'update_properties', 'move_note', 'roll_over_log', 'create_secret', 'update_secret', 'request_secret', 'request_create_secret', 'secret_access', 'secret_folder', 'secret_create', 'secret_username', 'set_secret_purpose', 'secret_purpose', 'secret_delete'].includes(t) ? 'write' : 'read';
+  : ['write_note', 'edit_note', 'append_note', 'update_properties', 'move_note', 'roll_over_log', 'create_secret', 'update_secret', 'request_secret', 'request_create_secret', 'secret_access', 'secret_folder', 'secret_create', 'secret_username', 'set_secret_purpose', 'secret_purpose', 'propose_secret_change', 'secret_change', 'secret_delete'].includes(t) ? 'write' : 'read';
 function liveStop() { clearTimeout(liveTimer); }
 function liveText(r) {
   const a = r.args || {}, n = x => x ? `<a href="#mcp/${enc(x)}">${esc(x)}</a>` : '?', q = `“${esc(a.query || '')}”`;
@@ -3864,6 +3919,8 @@ function liveText(r) {
         dismiss: `dismissed the request from ${k} for ${s}`, once: `let ${k} add one secret`}[a.mode] || `gave ${k} ${a.sid === 'create' ? '' : a.mode === 'write' ? 'read/write ' : 'read '}access to ${s}`; },
     secret_folder: () => ({new: 'created the secret folder ', rename: 'renamed the secret folder ', delete: 'deleted a secret folder', move: a.fid ? 'moved secrets to ' : 'took secrets out of their folder'}[a.action] || 'changed a secret folder ') + (a.action === 'delete' || !a.fid ? '' : sec(a.fid)),
     secret_create: () => 'created the secret ' + sec(a.sid) + (a.fid ? ' in ' + sec(a.fid) : ''),
+    propose_secret_change: () => 'suggested changes to ' + sec(r.secret_id),
+    secret_change: () => (a.action === 'approve' ? 'approved' : 'rejected') + ' changes to ' + sec(a.sid),
     set_secret_purpose: () => 'changed the purpose of ' + sec(r.secret_id),
     secret_purpose: () => 'changed the purpose of ' + sec(a.sid),
     secret_username: () => 'changed the username of ' + sec(a.sid),

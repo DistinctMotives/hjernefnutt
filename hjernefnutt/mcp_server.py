@@ -69,6 +69,7 @@ READONLY_RULES = _rules(readonly=True)
 SECRET_RULES = ("\n- Need a credential? Don't ask for it in chat: find it with list_secrets, then call request_secret, which waits for the owner to\n"
                 "  approve it in the Inbox. While it says pending, call it again; don't ask the user to tell you. If it isn't\n"
                 "  listed, tell the owner its name. Never copy a value into a note, a channel or a reply.\n"
+                "  With read access, use propose_secret_change to suggest edits for owner approval.\n"
                 "  In notes use the reference from list_secrets (secret:…); pass it unchanged as secret_id.")
 SECRET_WRITE_RULES = ("\n  To store a new credential, call request_create_secret (folder: where it belongs), then create_secret once approved.")
 
@@ -382,7 +383,7 @@ def fix_arguments(name: str, args: dict | None) -> dict | None:
 
 
 WAIT_FOR_OWNER = 600  # seconds an agent keeps repeating a request for a secret before it tells the user
-SECRET_TOOLS = {"list_secrets", "request_create_secret", "request_secret", "read_secret", "update_secret", "create_secret", "set_secret_purpose"}
+SECRET_TOOLS = {"list_secrets", "request_create_secret", "request_secret", "read_secret", "update_secret", "create_secret", "set_secret_purpose", "propose_secret_change"}
 
 
 def _audited(call_tool, path: Path):
@@ -643,6 +644,18 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             expires_in_minutes: how long you can keep reading it, null for no end date."""
             kid, sid = target(ctx, secret_id)
             return connected().call(kid, "read", sid)
+
+        @tool(annotations=ToolAnnotations(openWorldHint=True))
+        def propose_secret_change(secret_id: str, ctx: Context, name: str | None = None, purpose: str | None = None,
+                                  username: str | None = None, value: str | None = None, reason: str = "") -> dict:
+            """Suggest edits for owner approval with read access. Pass the UUID or reference and only changed fields.
+            Empty username or purpose clears it. Never include credentials in name, purpose or reason. The owner can edit
+            or reject. Expires after one hour or restart. Does not rotate upstream credentials or grant access."""
+            kid, sid = target(ctx, secret_id)
+            for text in (name, purpose, reason):
+                check_purpose(text or "", patterns, value)
+            fields = {k: v for k, v in dict(name=name, purpose=purpose, username=username, value=value).items() if v is not None}
+            return connected().propose_change(kid, sid, fields, reason)
 
         @tool(annotations=ToolAnnotations(openWorldHint=True))
         def update_secret(secret_id: str, value: str, ctx: Context, username: str | None = None) -> dict:
