@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 from . import bitwarden, chat, clip, digest, mcp_server, push, reminders
 from . import meili as bundled_meili
 from .chats import Chats
+from .release import VERSION, changelog as release_notes
 from .auth import ApiKeys, Sessions, _write_private
 from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, JOURNAL_TEMPLATE, LAYOUT, folders, PROJECTS, TEMPLATES, IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, embedder, fill_template, link_key, notifier, search_all
 from .vault import _frontmatter as vault_frontmatter
@@ -880,21 +881,10 @@ def _prefs() -> dict:
     return p if isinstance(p, dict) else {}
 
 
-ROOT = Path(__file__).parent.parent  # pyproject.toml and CHANGELOG.md sit next to the package (in the image too)
-try:
-    import tomllib
-    VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-except (OSError, KeyError, ValueError):
-    VERSION = "unknown"
-
-
 @app.get("/api/changelog")
 def changelog():
     """What changed in each release (CHANGELOG.md, shipped in the image)."""
-    try:
-        return {"version": VERSION, "markdown": (ROOT / "CHANGELOG.md").read_text()}
-    except OSError:
-        return {"version": VERSION, "markdown": "No changelog in this build. See the releases page on GitHub."}
+    return {"version": VERSION, "markdown": release_notes()}
 
 
 def guide_review() -> bool:

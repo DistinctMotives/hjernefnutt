@@ -25,13 +25,16 @@ def _sse_json(resp) -> dict:
     raise AssertionError(f"no JSON payload in {resp.text!r}")
 
 
-def _mcp_app(tmp_path, secrets=None, env_token=""):
+def _mcp_app(tmp_path, secrets=None, env_token="", *, review=False):
     v = Vault("s", tmp_path / "v", Client("http://unused"), tmp_path / "f")
     v.index_text = v.unindex = lambda *a, **k: None
     v.root.mkdir(parents=True, exist_ok=True)
     keys = ApiKeys(tmp_path / "keys.json", env_token)
     ro = keys.create("reader", readonly=True)["key"]
-    rw = keys.create("writer", readonly=False)["key"]
+    writer = keys.create("writer")
+    if review:
+        keys.set_access(writer["id"], review=True)
+    rw = writer["key"]
     mcp = mcp_server.build(v, require_key=True, secrets_access=secrets)
     mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp", host="0.0.0.0")
     app = FastAPI(lifespan=lambda _: mcp.session_manager.run())
@@ -145,7 +148,7 @@ def test_required_key_guards_reads_and_identity(tmp_path):
         return SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(state=SimpleNamespace(**flags))))
 
     for context in (None, ctx(), ctx(key="reader", readonly=True), ctx(key="reader", readonly="no", review=False)):
-        for name, args in (("read_note", {"path": "n.md"}), ("whoami", {})):
+        for name, args in (("read_note", {"path": "n.md"}), ("whoami", {}), ("help", {})):
             with pytest.raises(mcp_server.ToolError, match="no authenticated API key"):
                 asyncio.run(m.call_tool(name, args, context))
 
@@ -187,3 +190,84 @@ def test_secret_rules_only_when_usable(tmp_path):
         assert rules(rw) == mcp_server.RULES + mcp_server.SECRET_RULES + mcp_server.SECRET_WRITE_RULES
         assert rules(ro) == mcp_server.READONLY_RULES + mcp_server.SECRET_RULES
         assert rules("shared-token") == mcp_server.RULES
+
+
+@pytest.mark.parametrize("access", ["read-only", "review", "write", "shared"])
+def test_product_help_matches_live_discovery(tmp_path, access):
+    from hjernefnutt.release import VERSION
+
+    connected = [object()]  # no catalog or provider calls needed for help
+    _, app, ro, rw = _mcp_app(tmp_path, lambda: connected, "shared-token", review=access == "review")
+    key = {"read-only": ro, "shared": "shared-token"}.get(access, rw)
+    with TestClient(app) as client:
+        headers = {"Authorization": f"Bearer {key}", "Accept": "application/json, text/event-stream"}
+
+        def rpc(method, **params):
+            r = client.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+            if method == "initialize":
+                headers["Mcp-Session-Id"] = r.headers["mcp-session-id"]
+            return _sse_json(r)["result"]
+
+        def call(name, **args):
+            res = rpc("tools/call", name=name, arguments=args)
+            assert not res.get("isError"), res
+            return json.loads(res["content"][0]["text"])
+
+        init = rpc("initialize", protocolVersion="2025-03-26", capabilities={}, clientInfo={"name": "t", "version": "1"})
+        client.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+        assert "help()" in init["instructions"]
+        index = call("help")
+        identity = call("whoami")
+        assert index["version"] == identity["version"] == VERSION != "unknown"
+        assert index["access"] == identity["access"] == ("write" if access == "shared" else access)
+        assert set(index["tools"]) == {t["name"] for t in rpc("tools/list")["tools"]}
+        assert "help" in index["tools"] and "content" not in index
+        assert {"tasks", "search", "channels", "permissions", "what's new"} <= set(index["topics"])
+        docs = {k: call("help", topic=k)["content"] for k in index["topics"]}
+        assert "grep_notes" in docs["search"] and "semantic" in docs["search"]
+        assert "wait_for_change" in docs["channels"] and "list_tasks" in docs["tasks"]
+        assert ("append_note" in docs["channels"]) == ("writing" in docs) == (access != "read-only")
+        if access == "review":
+            assert "proposal" in docs["writing"] and "move_note" not in index["tools"]
+        if access == "shared":
+            assert "secrets" not in docs
+        else:
+            assert "propose_secret_change" in docs["secrets"] and "overrides" in docs["permissions"]
+            assert ("create_secret" in docs["secrets"]) == ("create_secret" in index["tools"]) == (access == "write")
+        assert call("help", topic="  WHAT’S NEW ")["content"] == docs["what's new"]
+        connected.clear()
+        # Same session, different integration state. Arbitrary topics must never become file paths.
+        hidden = call("help", topic="secrets")
+        assert "content" not in hidden and "secrets" not in hidden["topics"]
+        assert not mcp_server.SECRET_TOOLS.intersection(hidden["tools"])
+        assert call("help", topic="../docs/bitwarden.md") == hidden
+        assert "secret" not in call("help", topic="changelog")["content"].lower()
+
+
+def test_recent_help_starts_with_installed_version_and_limits_context(monkeypatch):
+    from hjernefnutt import mcp_help, release
+
+    monkeypatch.setattr(release, "VERSION", "1.2.3")
+    monkeypatch.setattr(release, "changelog", lambda: """# Releases
+## 1.2.4 (future)
+- Unreleased
+## 1.2.3 (today)
+- Current
+  continuation
+- Optional feature
+  requiring Bitwarden
+## 1.2.2 (earlier)
+- Earlier
+## 1.2.1 (earlier)
+- Third
+## 1.2.0 (old)
+- Old
+""")
+    mcp_help._recent.cache_clear()
+    try:
+        news = mcp_help.lookup("what's new", "read-only", [])["content"]
+        assert news.startswith("## 1.2.3") and "continuation" in news and "Third" in news
+        assert "Unreleased" not in news and "Old" not in news and "Optional" not in news
+        assert "Optional" in mcp_help.lookup("what's new", "read-only", ["list_secrets"])["content"]
+    finally:
+        mcp_help._recent.cache_clear()

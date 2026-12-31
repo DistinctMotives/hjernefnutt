@@ -17,15 +17,16 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import TextContent, ToolAnnotations
 
-from . import reminders
+from . import mcp_help, release, reminders
 from .bitwarden import Refused
 from .vault import (ARCHIVE, CHANNELS, EXCLUDE, GUIDE, INBOX, JOURNAL, LAYOUT, TEMPLATES, WEEKLY, ConflictError, PathError, Vault, folders,
                     _fm_match, _frontmatter, appended_under, edited, find_section, search_all, under, with_properties)
 from .vault import link_key, outline as _outline
 
-def _rules(readonly: bool = False) -> str:
+def _rules(readonly: bool = False, review: bool = False) -> str:
     lines = [
         "This is the user's shared second brain: plain Markdown with Obsidian [[wikilinks]].",
+        "Call help() for workflows and tools available to this key, or help(topic='changelog') for recent releases.",
         "Conventions:",
         "- At the start of a task about a system, project or topic, search the brain first and read the relevant notes.",
         *([] if readonly else [
@@ -40,8 +41,9 @@ def _rules(readonly: bool = False) -> str:
             f"- File notes in the folders {GUIDE} describes; unsorted ones in {INBOX}."
             + (f" Daily log lines go in {JOURNAL}YYYY-MM-DD.md." if JOURNAL else ""),
             "- Filenames are kebab-case .md. New notes start with frontmatter: created (YYYY-MM-DD) and tags.",
-            f"- Edit existing notes only to correct or extend them; never empty them. Don't delete: move to {ARCHIVE}.\n"
-            f"  Notes in {', '.join((ARCHIVE, WEEKLY, TEMPLATES, *EXCLUDE))} and notes marked generated: true can't be changed by agents.",
+            ("- Note changes need owner approval. Ask the owner to move notes or roll over logs.\n" if review else
+             f"- Edit existing notes only to correct or extend them; never empty them. Don't delete: move to {ARCHIVE}.\n")
+            + f"  Notes in {', '.join((ARCHIVE, WEEKLY, TEMPLATES, *EXCLUDE))} and notes marked generated: true can't be changed by agents.",
             "- NEVER store secrets, passwords, tokens, keys or personal/sensitive information here.",
             "- Keep entries short and factual; link related notes with [[note-name]].",
         ]),
@@ -65,6 +67,7 @@ def _rules(readonly: bool = False) -> str:
 
 RULES = _rules()
 READONLY_RULES = _rules(readonly=True)
+REVIEW_RULES = _rules(review=True)
 # Added for named keys while Bitwarden is connected: otherwise an agent asks for the password in chat.
 SECRET_RULES = ("\n- Need a credential? Don't ask for it in chat: find it with list_secrets, then call request_secret, which waits for the owner to\n"
                 "  approve it in the Inbox. While it says pending, call it again; don't ask the user to tell you. If it isn't\n"
@@ -168,6 +171,10 @@ def _access(ctx: Context, require_key: bool) -> tuple[bool, bool]:
     if not isinstance(key, str) or not key or not isinstance(readonly, bool) or not isinstance(review, bool):
         raise PermissionError("no authenticated API key for this call")
     return readonly, review
+
+
+def _access_name(readonly: bool, review: bool) -> str:
+    return "read-only" if readonly else "review" if review else "write"
 
 
 def _who(ctx: Context, require_key: bool = False) -> tuple[str, bool]:
@@ -474,7 +481,9 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         return (f"Saved as proposal {pid} for the owner to review; it is not in the brain until approved. "
                 "Don't retry or write it again.")
     mcp = MCPServer("hjernefnutt", instructions=RULES)
-    call, writes = mcp.call_tool, {"write_note", "edit_note", "append_note", "update_properties", "move_note", "roll_over_log"}
+    call = mcp.call_tool
+    direct_only = {"move_note", "roll_over_log", "create_secret", "update_secret", "request_create_secret", "set_secret_purpose"}
+    writes = direct_only | {"write_note", "edit_note", "append_note", "update_properties"}
 
     def mutate(operation, *args, **kwargs):
         result, commit = shared.agent_write(operation, *args, client=_client.get(), **kwargs)
@@ -531,30 +540,29 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     if audit:  # outermost, so its record can name the commit the write made
         mcp.call_tool = _audited(mcp.call_tool, audit)
 
-    def is_readonly(ctx) -> bool:
-        req = getattr(ctx, "request", None)
-        if req is None:
-            return False
-        ro_flag = getattr(req.state, "readonly", None)
-        return ro_flag if isinstance(ro_flag, bool) else require_key
+    def capabilities(request):
+        """Use the same per-request key flags for discovery, instructions and product help."""
+        state = getattr(request, "state", None)
+        readonly = getattr(state, "readonly", None)
+        if not isinstance(readonly, bool):
+            readonly = require_key
+        access = _access_name(readonly, getattr(state, "review", False))
+        usable = getattr(state, "kid", "") and (secrets_access() if callable(secrets_access) else secrets_access)
+        hidden = writes if readonly else direct_only if access == "review" else set()
+        return access, hidden if usable else hidden | SECRET_TOOLS
 
-    async def readonly_filter(ctx, call_next):
+    async def discovery_filter(ctx, call_next):
         res = await call_next(ctx)
-        if not isinstance(res, dict):
+        if not isinstance(res, dict) or ctx.method not in ("tools/list", "initialize", "server/discover"):
             return res
-        readonly = is_readonly(ctx)
-        # secrets need a named key and a connected Bitwarden: without both, an agent sees no trace of them
-        usable = getattr(getattr(getattr(ctx, "request", None), "state", None), "kid", "") and (secrets_access() if callable(secrets_access) else secrets_access)
+        access, hidden = capabilities(getattr(ctx, "request", None))
         if ctx.method == "tools/list":
-            hidden = (writes if readonly else set()) | (set() if usable else SECRET_TOOLS)
             return {**res, "tools": [t for t in res.get("tools", []) if t.get("name") not in hidden]}
-        if ctx.method in ("initialize", "server/discover"):
-            rules = READONLY_RULES if readonly else RULES
-            if usable:
-                rules += SECRET_RULES + ("" if readonly else SECRET_WRITE_RULES)
-            return {**res, "instructions": rules}
-        return res
-    mcp.middleware.append(readonly_filter)
+        rules = {"read-only": READONLY_RULES, "review": REVIEW_RULES, "write": RULES}[access]
+        if "list_secrets" not in hidden:
+            rules += SECRET_RULES + (SECRET_WRITE_RULES if access == "write" else "")
+        return {**res, "instructions": rules}
+    mcp.middleware.append(discovery_filter)
 
     ro = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
     wo = ToolAnnotations(openWorldHint=False)
@@ -562,8 +570,6 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
     tool = lambda **kw: lambda fn: mcp.tool(**kw)(_expose(fn))  # noqa: E731
 
     if secrets_access:
-        writes.update({"create_secret", "update_secret", "request_create_secret", "set_secret_purpose"})
-
         def connected():
             access = secrets_access() if callable(secrets_access) else secrets_access
             if not access:
@@ -1128,13 +1134,22 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         return shared.recent(max(1, min(n, 100)))
 
     @tool(annotations=ro)
+    async def help(ctx: Context, topic: str = "") -> dict:
+        """Hjernefnutt product help for this server version and key. Omit topic for available topics and tools.
+        Pass one topic, e.g. "search", "permissions", "tasks", "channels" or "what's new".
+        For this vault's own conventions, read the guide at whoami().layout.guide."""
+        _access(ctx, require_key)
+        access, hidden = capabilities(_request(ctx))
+        tools = [t.name for t in await mcp.list_tools() if t.name not in hidden]
+        return await asyncio.to_thread(mcp_help.lookup, topic, access, tools)
+
+    @tool(annotations=ro)
     def whoami(ctx: Context) -> dict:
-        """Your API key's name (what your changes are recorded as), what it may do (write, review: writes become
+        """Running Hjernefnutt version, API key name (what your changes are recorded as), what it may do (write, review: writes become
         proposals for the owner and moves are refused, or read-only), the vault's folder layout and agent guide, how many notes there are, and
         whether search is current: git_ok (+ git_error; git_conflict names a branch holding local changes that clashed), last_sync (UTC), semantic (ready, setting up, failing or off)
         and index_pending (queued index changes)."""
-        readonly, review = _access(ctx, require_key)
-        access = "read-only" if readonly else "review" if review else "write"
+        access = _access_name(*_access(ctx, require_key))
         health = {"git_ok": not shared.git_error, **({"git_error": shared.git_error[-200:]} if shared.git_error else {}),
                   **({"git_conflict": shared.git_conflict} if shared.git_conflict else {}), "last_sync": shared.last_sync}
         try:
@@ -1142,7 +1157,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             health |= {"semantic": status["embedder"], "index_pending": status["pending"]}
         except Exception:  # Meilisearch unreachable: whoami still answers
             health |= {"semantic": "unknown", "index_pending": None}
-        return {"name": _key_name(ctx), "access": access, "layout": LAYOUT,
+        return {"version": release.VERSION, "name": _key_name(ctx), "access": access, "layout": LAYOUT,
                 "notes": sum(1 for _ in shared.notes()), **health}
 
     @tool(annotations=ro)

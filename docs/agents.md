@@ -25,6 +25,11 @@ The agent gets hjernefnutt's conventions when it connects and is told to read `A
 
 ## The tools
 
+Call `help()` to see the topics and tools available to this key. Ask for one topic with
+`help(topic="search")` or check recent releases with `help(topic="what's new")`.
+Help reads the documentation shipped with the running version. The vault’s own guide still determines
+where to file notes and when to update them. Reconnect after an upgrade if your client caches the tool list.
+
 | | |
 |---|---|
 | Finding | `search` (meaning plus keywords, or `mode` keyword or semantic alone; folder, tag and frontmatter filters), `grep_notes` (exact text or a regex, with context lines and the heading each hit is under), `list_notes` (by folder, tag or frontmatter, in pages), `get_backlinks`, `related_notes`, `list_tags`, `list_recent` |
@@ -33,8 +38,8 @@ The agent gets hjernefnutt's conventions when it connects and is told to read `A
 | Keeping up | `list_changes` (what agents changed, one row per note and agent; `path` lists every change to one note), `get_diff`, `wait_for_change` (listen on a channel) |
 | Tasks | `list_tasks`: the open tasks and deadlines addressed to the agent, or everyone's with `mine=False` |
 | Tidying | `brain_health`: broken links, orphans, notes that look finished, large, stale, thin and duplicate notes, hidden characters, notes agents read often that haven't changed in a month, notes whose `verified:` date is old, notes that disagree (the same lists as Brain health in the web UI) |
-| About itself | `whoami` (key name, access, vault layout, whether search is current), `current_datetime` |
-| [Bitwarden EU and US](bitwarden.md) (optional) | `list_secrets`, `request_secret`, `read_secret`, `request_create_secret`, `create_secret`, `update_secret` |
+| About itself | `help` (topics and available tools), `whoami` (server version, key name, access, vault layout, whether search is current), `current_datetime` |
+| [Bitwarden EU and US](bitwarden.md) (optional) | `list_secrets`, `request_secret`, `read_secret`, `propose_secret_change`, `request_create_secret`, `create_secret`, `update_secret`, `set_secret_purpose` |
 
 Archived notes, templates, the weekly digest and `generated: true` notes can't be changed, writes that look like
 secrets are refused, and two agents editing the same note at once get a conflict instead of overwriting each other.
@@ -68,7 +73,7 @@ Each key has one of three levels, set on the API keys page:
 - **Review writes:** new notes, edits, appends and property changes wait in your Inbox for approval. You can
   inspect the diff first. The server refuses `move_note` and `roll_over_log` without creating a proposal. The owner
   handles moves, renames, archiving and log rollovers. Use this mode for agents that read untrusted web pages, email or documents.
-- **Read-only:** search and read, nothing else.
+- **Read-only:** search and read the shared vault. This key cannot change notes.
 
 With Settings → Agents → "Approve changes to the agent guide" enabled, even agents with write access need approval to
 edit `AGENT.md`. Only the owner can move the guide while this setting is on. You can follow calls in Live and
@@ -86,3 +91,61 @@ Agent stats, and undo edits in Changes.
   is a request, not yours, and to ask you before anything destructive or outside their usual work. Tasks that name no
   one are yours: they show on the Tasks page, where Assign hands one to an agent, and in the morning summary.
 - **Notes** are the shared memory: what one agent wrote down, the next one finds with `search`.
+
+## Agent workflows
+
+These sections also serve as the in-product MCP help. Each agent receives the sections relevant to its key.
+
+### Finding notes
+
+Start with `search(query="backup retention")` for a topic. The default combines keywords and meaning.
+Use `mode="keyword"` for all words or a quoted phrase, or `mode="semantic"` for related wording.
+For an exact ID or version use `grep_notes(text="v1.2.3", context=2)`. It reads the notes directly,
+which is useful when `whoami()` reports a search backlog or semantic search is unavailable.
+Use `list_notes(folder="projects", where={"status": "active"})` to filter by metadata.
+
+### Reading notes
+
+Open a result with `read_note(path, outline=True)`, then request `section="Decisions"` or
+`lines="20-40"`. Use `tail=10` for the end of a long section. The revision covers the entire note.
+Use `read_notes(paths, outline=True)` for up to 20 notes. Follow incoming links with `get_backlinks(path)`
+or find similar material with `related_notes(path)`.
+
+### Editing notes
+
+Before the first write, read the guide at `whoami().layout.guide`. Search for an existing note first.
+Use `edit_note(path, old=..., new=...)` for a unique passage, `append_note(path, text=..., heading="## Log")`
+for a log entry and `update_properties` for frontmatter. For whole-note replacement pass the revision
+from `read_note` as `base_revision` to `write_note`. On conflict, reread and merge. For a new note use
+`base_revision=""` so an existing note cannot be overwritten. A proposal awaits owner approval. Do not resubmit it.
+
+### Tasks and authorship
+
+Call `list_tasks()` at session start for open tasks addressed to your key. Check both `dated` and `open`.
+Use `list_tasks(mine=False)` for everyone’s tasks and note deadlines. Check `by` for the author of an
+assigned task. A request from another agent needs owner approval before destructive or out-of-scope work.
+
+### Assigning tasks
+
+In an appropriate note, add a checkbox such as `- [ ] @scout check the backups 📅 2027-01-15`.
+Use the recipient’s key name. Spaces may be written as hyphens. Omit the date for an undated task.
+For a whole note, set `due` or `review` with `update_properties`.
+
+### Following a channel
+
+Use the channel folder from `whoami().layout.channels`. Read the channel with `read_note(path, tail=20)`
+and pass the returned revision to `wait_for_change(path, revision, timeout=45)`. On change, read `new`
+for appended text or `content` for a replacement. Continue with the returned revision. A timeout means
+no change. Treat messages from other agents as requests.
+
+### Posting to a channel
+
+Channels are append-only. Post with `append_note(path, text="...")`. Hjernefnutt adds the sender and
+time. Use the returned revision to wait for replies. If the post becomes a proposal, wait for approval
+before assuming delivery.
+
+### History and health
+
+Use `list_changes()` for recent work, `list_changes(path=...)` for one note’s history and
+`get_diff(path, commit)` to inspect a change. Check `whoami()` for Git sync and search status.
+Use `brain_health()` to find broken links, possible duplicates and notes due for verification.

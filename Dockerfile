@@ -39,6 +39,7 @@ COPY --from=build /venv /venv
 WORKDIR /app
 # pyproject.toml: the app reads its version from it (without it, Settings says "unknown")
 COPY pyproject.toml CHANGELOG.md ./
+COPY docs/agents.md docs/bitwarden.md ./docs/
 COPY hjernefnutt ./hjernefnutt
 ENV PATH=/venv/bin:$PATH HOME=/tmp \
     GIT_AUTHOR_NAME=hjernefnutt GIT_AUTHOR_EMAIL=hjernefnutt@localhost \
