@@ -35,6 +35,8 @@ jobs:
           uv version --bump patch --no-sync
           uv lock
           v=$(uv version --short)
+          # the app shows the changelog, and a test wants an entry for each version
+          sed -i "0,/^## /s//## $v ($(date -u +%F))\n\n- Dependency and security updates (automatic release).\n\n## /" CHANGELOG.md
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -q -am "Version $v"
