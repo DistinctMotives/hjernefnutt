@@ -456,15 +456,31 @@ async def secret_create(request: Request):
         raise HTTPException(404)
     try:
         data = await request.json()
-        name, value, fid = data["name"], data["value"], data.get("folder", "")
-        if not all(isinstance(x, str) for x in (name, value, fid)):
+        name, value, fid, username = data["name"], data["value"], data.get("folder", ""), data.get("username", "")
+        if not all(isinstance(x, str) for x in (name, value, fid, username)):
             raise TypeError
     except (TypeError, ValueError, KeyError, AttributeError):
         raise HTTPException(400, "Enter a name and a value") from None
-    sid = await asyncio.to_thread(access.create, name, value, fid)
+    sid = await asyncio.to_thread(access.create, name, value, fid, username)
     mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
                                   "tool": "secret_create", "args": {"sid": sid, "fid": fid}, "ms": 0})
     return {"id": sid}
+
+
+class SecretUsername(BaseModel):
+    sid: UUID
+    username: str | None = None  # None only reads it
+
+
+@app.post("/api/bitwarden/username")
+def secret_username(body: SecretUsername):
+    if not secrets_access:
+        raise HTTPException(404)
+    username = secrets_access.username(str(body.sid), body.username)
+    if body.username is not None:
+        mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
+                                      "tool": "secret_username", "args": {"sid": str(body.sid)}, "ms": 0})
+    return {"username": username}
 
 
 class SecretDelete(BaseModel):
@@ -685,7 +701,7 @@ def activity(days: int = 14):
         t = tools[tool]
         t["calls"] += 1
         t["errors"] += err
-        if tool != "wait_for_change" and isinstance(r.get("ms"), (int, float)):  # a long poll would swamp the timings
+        if tool not in ("wait_for_change", "request_secret", "request_create_secret") and isinstance(r.get("ms"), (int, float)):  # a long poll would swamp the timings
             t["ms"].append(r["ms"])
         args = r.get("args") or {}
         q = args.get("query")

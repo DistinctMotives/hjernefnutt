@@ -73,6 +73,7 @@ def test_one_popup_per_new_request(tmp_path, monkeypatch):
     a.set_access("create", kid, "dismiss", 0)
     assert push.popups(a.catalog(), keys.list()) == []  # answered elsewhere: no popup about nothing
     assert push.popups(a.catalog(), keys.list(), test=True)[0]["title"] == "Popups are on"
+    assert a.call(kid, "request", sid, mode="read")["granted"] is False and len(calls) == 2  # it hears the no first
     a.call(kid, "request", sid, mode="read")  # asked again after an answer: that is new
     assert len(calls) == 3
 

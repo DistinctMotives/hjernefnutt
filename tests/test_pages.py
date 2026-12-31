@@ -750,13 +750,27 @@ def test_secrets_sidebar(server):
         dialog = page.locator("#bw-dlg")
         sync_api.expect(dialog).to_contain_text("through the folder: Agent.")  # the folder is picked: says who gains access
         dialog.locator('[name="name"]').fill("Mail")
+        dialog.get_by_label("Username (optional)").fill("svc-demo")
         dialog.locator('[name="value"]').fill("dummy\n")
         dialog.get_by_role("button", name="Create secret").click()
         sync_api.expect(dialog.get_by_role("alert")).to_have_text("Bitwarden unavailable.")
         sync_api.expect(dialog.locator('[name="value"]')).to_have_value("dummy\n")  # nothing to type again
         dialog.get_by_role("button", name="Create secret").click()
         sync_api.expect(dialog).to_have_count(0)
-        assert made[-1] == {"name": "Mail", "value": "dummy", "folder": fid}
+        assert made[-1] == {"name": "Mail", "username": "svc-demo", "value": "dummy", "folder": fid}
         sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Servers")
         sync_api.expect(page.locator('[data-row="new"]')).to_have_attribute("open", "")
+
+        def username(route):
+            users.append(route.request.post_data_json)
+            route.fulfill(json={"username": users[-1].get("username", "svc-demo")})
+
+        users = []
+        page.route("**/api/bitwarden/username", username)
+        page.locator('[data-user="new"]').click()
+        sync_api.expect(page.locator("#ask-in")).to_have_value("svc-demo")
+        page.locator("#ask-in").fill("svc-mail")
+        page.locator("#ask-ok").click()
+        sync_api.expect(page.locator("#toasts")).to_contain_text("Username saved")
+        assert users == [{"sid": "new"}, {"sid": "new", "username": "svc-mail"}]
         page.context.close()

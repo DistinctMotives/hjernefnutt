@@ -147,11 +147,20 @@ says that an agent is asking for a secret.
 ## Add secrets
 
 Choose **New secret…** on the Secrets page, on a folder's page or from the right-click menu of a folder or **secrets**. Enter a name and
-a value (several lines are fine, for keys and certificates) and pick a folder if you want one. Before you create it, you see which agents get access
-through the folder. A secret outside any folder starts with no agents.
+a value (several lines are fine, for keys and certificates), a username if one goes with it, and pick a folder if you want one.
+Before you create it, you see which agents get access through the folder. A secret outside any folder starts with no agents.
 
 The value goes to Bitwarden and isn't kept or logged by hjernefnutt. The web UI never shows it again: to look at a value or change it, open
 the secret in Bitwarden. You can also add secrets there; they show up when you refresh the Secrets page.
+
+### Usernames
+
+`read_secret` gives an agent the username together with the value, under the same access. `list_secrets` never shows it. To see, add, change or
+remove one later, open the secret and choose **Username…**, or use its right-click menu.
+
+Secrets Manager has no field for it, so hjernefnutt keeps it as a line in the secret's notes in Bitwarden: `username: svc-backup`.
+If you already have a line there that starts with `username:`, in upper or lower case, agents that can read the secret get what follows on that
+line. They never get the rest of the notes, and hjernefnutt leaves the rest as it is.
 
 ## Delete secrets
 
@@ -164,16 +173,18 @@ Deleting doesn't revoke the credential: an agent that already read it can still 
 1. Under **secrets** open the dummy entry and check **Requestable**. Every named key can now see its name and ID.
    Hidden entries are visible only to grantees. Unchecking Requestable preserves active grants.
 2. Call `list_secrets` from an agent and then `request_secret(secret_id, mode="read")`. For both read and
-   update access request `mode="write"`. Requests only record the key ID, secret ID and requested level.
+   update access request `mode="write"`. The call waits for your answer, and the agent goes on by itself within a second or two of it. It holds
+   for 45 seconds at a time (`wait`, at most 50; 0 doesn't wait), and agents are told to repeat it for up to 10 minutes. If you
+   dismiss the request, a waiting agent is told no and not to ask again. Requests only record the key ID, secret ID and requested level.
 3. The request waits in your **Inbox** and counts in the bell. Choose **Give access…** and pick how long: 15 minutes to 30 days (1 hour by default),
    or Permanent. Dismissing a request preserves any existing grant. **Checked out**, at the top of the Secrets page, shows what each key can
    use right now and how long it has left, with **Revoke** on every line. To change a grant, open the secret and choose **Change**.
    To end it for several agents, open the secret or folder and choose **Revoke access…**.
 4. Call `list_secrets` again to check the grant. Try `read_secret` with the dummy ID. Revoke it and verify
    that the same call fails. A grant follows the two IDs through renames. A recreated key starts with no grants.
-5. To add credentials, call `request_create_secret(folder="Media")`, or leave out `folder`. Repeat to check approval.
+5. To add credentials, call `request_create_secret(folder="Media")`, or leave out `folder`. It waits for approval in the same way.
    The owner can allow one creation within an hour, a duration, or permanent creation. After approval call
-   `create_secret(name, value, folder="Media")`. The single-use grant is spent before the outbound request, even if it fails.
+   `create_secret(name, value, folder="Media")`, with `username=` if there is one. The single-use grant is spent before the outbound request, even if it fails.
    Check Bitwarden before retrying. A secret outside any folder starts with no grants, even for its creator, and hidden unless all secrets are requestable.
    Only direct writers can create or update credentials. Review and read-only keys can request read access.
 
@@ -193,4 +204,4 @@ and whether the agent can ask again.
 Revocation and expiration block future calls. They cannot recall copies already made or cancel in-flight calls.
 Never put credentials in notes, requests, labels or secret names. Live and the audit log record operations
 and IDs. The secret tools omit values and provider error details. `update_secret(secret_id, value)` replaces the
-stored value only. Rotate the actual credential with the issuing service separately.
+stored value, and the username only if you pass `username`. Rotate the actual credential with the issuing service separately.

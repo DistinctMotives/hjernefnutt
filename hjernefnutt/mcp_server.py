@@ -67,8 +67,9 @@ def _rules(readonly: bool = False) -> str:
 RULES = _rules()
 READONLY_RULES = _rules(readonly=True)
 # Added for named keys while Bitwarden is connected: otherwise an agent asks for the password in chat.
-SECRET_RULES = ("\n- Need a credential? Don't ask for it in chat: find it with list_secrets, then call request_secret; the owner approves it in the\n"
-                "  Inbox. If it isn't listed, tell the owner its name. Never copy a value into a note, a channel or a reply.")
+SECRET_RULES = ("\n- Need a credential? Don't ask for it in chat: find it with list_secrets, then call request_secret, which waits for the owner to\n"
+                "  approve it in the Inbox. While it says pending, call it again; don't ask the user to tell you. If it isn't\n"
+                "  listed, tell the owner its name. Never copy a value into a note, a channel or a reply.")
 SECRET_WRITE_RULES = ("\n  To store a new credential, call request_create_secret (folder: where it belongs), then create_secret once approved.")
 
 MENTION = re.compile(r"(?<![\w@])@\w")  # a task addressed to someone (not an email address)
@@ -374,6 +375,7 @@ def fix_arguments(name: str, args: dict | None) -> dict | None:
     return args
 
 
+WAIT_FOR_OWNER = 600  # seconds an agent keeps repeating a request for a secret before it tells the user
 SECRET_TOOLS = {"list_secrets", "request_create_secret", "request_secret", "read_secret", "update_secret", "create_secret"}
 
 
@@ -578,34 +580,61 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             kid = principal(ctx)
             return connected().catalog(kid) + connected().folders(kid)
 
+        waits = {}  # (key, secret) -> when an agent started waiting for the owner, and when it last did
+
+        async def ask_owner(kid, sid, wait, *args, **kw) -> dict:
+            """Ask, then hold the call until the owner answers or `wait` seconds pass: the agent goes on by itself."""
+            access, now = connected(), time.monotonic()
+            result = await asyncio.to_thread(access.call, kid, *args, **kw)
+            while result.get("pending") and time.monotonic() - now < min(wait, 50):
+                await asyncio.sleep(1)
+                if not await asyncio.to_thread(access.waiting, kid, sid):
+                    result = await asyncio.to_thread(access.call, kid, *args, **kw)
+                    break
+            if not result.get("pending"):
+                waits.pop((kid, sid), None)
+                return result
+            began, last = waits.get((kid, sid), (now, now))
+            if now - last > 180:  # after a break it is a new wait
+                began = now
+            waits[kid, sid] = (began, now)
+            return {**result, "message": "No answer yet. Call this again now to keep waiting." if time.monotonic() - began < WAIT_FOR_OWNER else
+                    "No answer for 10 minutes. Stop waiting and tell the user that the request is in the hjernefnutt Inbox."}
+
         @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True))
-        def request_secret(secret_id: UUID, ctx: Context, mode: Literal["read", "write"] = "read") -> dict:
-            """Ask the owner for read or read/write access to a listed Bitwarden secret. Check list_secrets later.
-            If you already have that access, the answer says granted and how long it lasts, and the owner isn't asked."""
-            return connected().call(principal(ctx, secret_id), "request", str(secret_id), mode=mode)
+        async def request_secret(secret_id: UUID, ctx: Context, mode: Literal["read", "write"] = "read", wait: int = 45) -> dict:
+            """Ask the owner for read or read/write access to a listed Bitwarden secret, and wait for the answer.
+            Blocks up to `wait` seconds (max 50; 0 returns at once). While it says pending, call it again as its message says:
+            that keeps waiting and doesn't ask twice. Once it says granted, go on without asking the user.
+            If you already have that access, it says so with how long it lasts, and the owner isn't asked."""
+            return await ask_owner(principal(ctx, secret_id), str(secret_id), wait, "request", str(secret_id), mode=mode)
 
         @tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
         def read_secret(secret_id: UUID, ctx: Context) -> dict:
             """Return a granted Bitwarden value to this client. It may enter chat history. Never copy it into notes.
+            username: the login name that goes with the value, if one is stored.
             expires_in_minutes: how long you can keep reading it, null for no end date."""
             return connected().call(principal(ctx, secret_id), "read", str(secret_id))
 
         @tool(annotations=ToolAnnotations(openWorldHint=True))
-        def update_secret(secret_id: UUID, value: str, ctx: Context) -> dict:
-            """Replace only the stored value. Requires read/write. This does not rotate the upstream credential."""
-            return connected().call(principal(ctx, secret_id), "update", str(secret_id), value=value)
+        def update_secret(secret_id: UUID, value: str, ctx: Context, username: str | None = None) -> dict:
+            """Replace the stored value. Requires read/write. This does not rotate the upstream credential.
+            username: also replace the stored username. Leave it out to keep the current one; "" removes it."""
+            return connected().call(principal(ctx, secret_id), "update", str(secret_id), value=value, username=username)
 
         @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True))
-        def request_create_secret(ctx: Context, folder: str = "") -> dict:
-            """Ask the owner to allow creation before supplying a credential. Repeat to check approval. No secret data.
+        async def request_create_secret(ctx: Context, folder: str = "", wait: int = 45) -> dict:
+            """Ask the owner to allow creation before supplying a credential, and wait for the answer. No secret data.
+            Blocks up to `wait` seconds (max 50; 0 returns at once). While it says pending, call it again as its message says.
             folder: the folder it should go in, by name. A new name makes a new folder, if the owner agrees."""
-            return connected().call(principal(ctx), "request_create", "create", folder=folder)
+            return await ask_owner(principal(ctx), "create", wait, "request_create", "create", folder=folder)
 
         @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True))
-        def create_secret(name: str, value: str, ctx: Context, folder: str = "") -> dict:
-            """Store a new Bitwarden secret. Requires creation permission. folder: put it in this folder (by name), made if new;
+        def create_secret(name: str, value: str, ctx: Context, folder: str = "", username: str = "") -> dict:
+            """Store a new Bitwarden secret. Requires creation permission. username: the login name that goes with the
+            value, if there is one; it isn't shown in lists, and readers of the secret get it. folder: put it in this folder (by name), made if new;
             keys with access to the folder get access to the secret. Without a folder, no key gets access."""
-            result = connected().call(principal(ctx), "create", "create", value=value, name=name, folder=folder)
+            result = connected().call(principal(ctx), "create", "create", value=value, name=name, folder=folder, username=username)
             if (rec := _audit_record.get()) is not None:
                 rec["secret_id"] = result["id"]
             return result

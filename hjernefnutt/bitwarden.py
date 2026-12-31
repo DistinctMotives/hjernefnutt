@@ -19,6 +19,26 @@ class Refused(ValueError):
     """A refusal whose message an agent may see: fixed text, never a value, a name or a provider error."""
 
 
+# Secrets Manager has no username field, so it is a line in the secret's note. The rest of the note is never shown.
+_USERNAME = re.compile(r"^username:[ \t]*(.*?)[ \t\r]*(?:\n|\Z)", re.I | re.M)
+
+
+def _username(note):
+    match = _USERNAME.search(note or "")
+    return match[1] if match else ""
+
+
+def _with_username(note, username):
+    """The note with its username line set, or taken out when username is empty. None leaves the note as it is."""
+    note = note or ""
+    if username is None or username == _username(note):
+        return note
+    line = f"username: {username}\n" if username else ""
+    if _USERNAME.search(note):
+        return _USERNAME.sub(lambda _: line, note, count=1)
+    return line + note
+
+
 class Bitwarden:
     def __init__(self, config: Path):
         self.config = config
@@ -57,17 +77,20 @@ class Bitwarden:
         return {str(s.id): s.key for s in api.list(org).data.data
                 if s.organization_id == org and s.project_ids == [project]}
 
-    def perform(self, action, sid, value, name):
+    def perform(self, action, sid, value, name, username=None):
+        """update: a value or username of None stays as it is."""
         api, org, project = self.connect()
         if action == "create":
-            result = api.create(org, name, value, "", [project]).data
+            result = api.create(org, name, value, _with_username("", username), [project]).data
             return {"id": str(result.id)}
         secret = api.get(UUID(sid)).data
         if secret.organization_id != org or secret.project_id != project or str(secret.id) != sid:
             raise Unavailable()
         if action == "read":
-            return {"value": secret.value}
-        api.update(org, secret.id, secret.key, value, secret.note, [project])
+            username = _username(secret.note)
+            return {"value": secret.value, **({"username": username} if username else {})}
+        api.update(org, secret.id, secret.key, secret.value if value is None else value,
+                   _with_username(secret.note, username), [project])
         return {"updated": True}
 
     def rename(self, changes):
@@ -106,6 +129,7 @@ class Access:
     def __init__(self, provider, path, keys):
         self.provider, self.path, self.keys = provider, path, keys
         self.lock = threading.Lock()
+        self.refused = {}  # (key, secret) -> when the owner said no to a request, until the key has heard it
 
     def _state(self):
         return json.loads(self.path.read_text()) if self.path.exists() else {}
@@ -283,21 +307,39 @@ class Access:
             return fid
 
     @staticmethod
+    def _clean_username(username):
+        username = username.strip()
+        if len(username) > 256 or not username.isprintable():
+            raise Refused("Use a username of up to 256 characters on one line")
+        return username
+
+    def username(self, sid, username=None):
+        """For the owner: the username stored with a secret, after setting it unless it is None. Never the value."""
+        if username is not None:
+            username = self._clean_username(username)
+        with self.lock:
+            if username is None:
+                return remote(self.provider.perform, "read", sid, None, "").get("username", "")
+            remote(self.provider.perform, "update", sid, None, "", username)
+            return username
+
+    @staticmethod
     def _check(value, name=None):
         if not value or len(value) > 16384:
             raise ValueError("Supply a nonempty value up to 16384 characters")
         if name is not None and (not name.strip() or len(name) > 128):
             raise ValueError("Supply a name up to 128 characters")
 
-    def create(self, name, value, fid=""):
+    def create(self, name, value, fid="", username=""):
         """The owner adds a secret, in a folder or outside them. Only agents with access to that folder can use it."""
         self._check(value, name)
+        username = self._clean_username(username)
         with self.lock:
             state = self._state()
             if fid and (not fid.startswith("folder:") or fid not in state):
                 raise ValueError("That folder is gone. Refresh and try again.")
             stored = self._stored(state, state.get(fid, {}).get("name", ""), name.strip())
-            sid = remote(self.provider.perform, "create", "", value, stored)["id"]
+            sid = remote(self.provider.perform, "create", "", value, stored, username)["id"]
             if fid:
                 state.setdefault(sid, {})["folder"] = fid
                 _write_private(self.path, state)
@@ -424,17 +466,29 @@ class Access:
                     grants[kid] = {"mode": "write", "once": True, "until": int(time.time()) + 3600, **extra}
                 elif mode in ("read", "write"):
                     grants[kid] = {"mode": mode, "until": int(time.time()) + minutes * 60 if minutes else None, **extra}
-                row.setdefault("requests", {}).pop(kid, None)
+                asked = row.setdefault("requests", {}).pop(kid, None)
+                if asked and mode not in ("write", "once", asked):
+                    self.refused[kid, sid] = time.time()
             _write_private(self.path, state)
 
-    def _ask(self, state, row, kid, what):
+    def waiting(self, kid, sid):
+        """Whether a key's request still waits for the owner. Local only, so it can be polled."""
+        with self.lock:
+            return kid in self._state().get(sid, {}).get("requests", {})
+
+    def _ask(self, state, sid, kid, what, grant):
+        row = state[sid]
+        if time.time() - self.refused.pop((kid, sid), 0) < 600:  # an agent that waits hears no once, instead of asking again
+            return {"granted": False, **self._timed(grant), "message": "The owner answered, but didn't give this access."
+                    " Don't ask again unless the user tells you to."}
         waiting = row.setdefault("requests", {})
         if waiting.get(kid) != what:  # agents repeat a request to see if it was answered
             waiting[kid] = what
             _write_private(self.path, state)
             self.on_request()
+        return {"pending": True}
 
-    def call(self, kid, action, sid, *, mode="", value="", name="", folder=""):
+    def call(self, kid, action, sid, *, mode="", value="", name="", folder="", username=None):
         folder = self._folder_name(folder) if folder.strip() else ""
         with self.lock:
             key = self._key(kid)
@@ -446,8 +500,7 @@ class Access:
                     raise PermissionError("Creation requires a direct writer")
                 if grant and (not folder or self._may_add_to(state, grant, key, folder)):
                     return {"granted": True, **self._timed(grant)}
-                self._ask(state, row, kid, {"folder": folder} if folder else "create")
-                return {"pending": True}
+                return self._ask(state, sid, kid, {"folder": folder} if folder else "create", grant)
             if action == "request":
                 if not row and self._visible(state, row) and sid not in remote(self.provider.catalog):
                     raise PermissionError("Access denied")  # everything is requestable, but this isn't a secret
@@ -455,8 +508,7 @@ class Access:
                     raise PermissionError("Access denied")
                 if grant and mode in ("read", grant["mode"]):
                     return {"granted": True, **self._timed(grant), "message": "You already have this access. The owner was not asked again."}
-                self._ask(state, row, kid, mode)
-                return {"pending": True}
+                return self._ask(state, sid, kid, mode, grant)
             if not grant and self._expired(state, row, key):
                 raise Refused("Your permission to add secrets has expired. Call request_create_secret to ask again." if action == "create"
                               else "Your access to this secret has expired. Call request_secret to ask again." if self._visible(state, row)
@@ -465,6 +517,7 @@ class Access:
                 raise PermissionError("Access denied")
             if action != "read":
                 self._check(value, name if action == "create" else None)
+                username = None if username is None else self._clean_username(username)
             if action == "create" and grant.get("once"):
                 folder = folder or grant.get("folder", "")  # one secret, where the owner approved it
             if folder and not self._may_add_to(state, grant, key, folder):
@@ -476,7 +529,7 @@ class Access:
                 # Consume before sending. A lost response may still mean Bitwarden created the secret.
                 del row["grants"][kid]
                 _write_private(self.path, state)
-            result = remote(self.provider.perform, action, sid, value, name)
+            result = remote(self.provider.perform, action, sid, value, name, username)
             if folder:  # only now, so a failed create leaves no empty folder
                 fid = self._find_folder(state, folder)
                 if not fid:

@@ -16,17 +16,20 @@ class Fake:
         self.sid = str(uuid4())
         self.value = "fake-value-123"
         self.name = "Testing"
+        self.user = ""
 
     def catalog(self):
         return {self.sid: self.name}
 
-    def perform(self, action, sid, value, name):
+    def perform(self, action, sid, value, name, username=None):
         if action == "create":
+            self.created = username
             return {"id": str(uuid4())}
         assert sid == self.sid
         if action == "read":
-            return {"value": self.value}
-        self.value = value
+            return {"value": self.value, **({"username": self.user} if self.user else {})}
+        self.value = self.value if value is None else value
+        self.user = self.user if username is None else username
         return {"updated": True}
 
 
@@ -139,7 +142,7 @@ def test_mcp(setup, tmp_path):
     def call(tool, **args):
         return asyncio.run(m.call_tool(tool, args, ctx))
 
-    call("request_create_secret")
+    call("request_create_secret", wait=0)
     assert a.catalog()[0]["requests"][k] == "create"
     a.set_access("create", k, "once", 60)
     call("create_secret", name="Test", value="fake-value-2")
@@ -148,22 +151,68 @@ def test_mcp(setup, tmp_path):
     with pytest.raises(mcp_server.ToolError, match="request_create_secret"):  # says what to do, not just "failed"
         a.set_access("create", k, "once", 60)
         call("create_secret", name="Test", value="fake-value-4", folder="Media")
-    call("request_create_secret", folder="Media")
+    call("request_create_secret", folder="Media", wait=0)
     a.set_access("create", k, "once", 60, "Media")
     call("create_secret", name="Test", value="fake-value-5")
     assert "Media" in str(call("list_secrets"))
     a.set_access(sid, "", "show", 0)
     assert sid in str(call("list_secrets"))
-    call("request_secret", secret_id=sid, mode="write")
+    call("request_secret", secret_id=sid, mode="write", wait=0)
     a.set_access(sid, k, "write", 60)
     assert a.provider.value in str(call("read_secret", secret_id=sid))
     call("update_secret", secret_id=sid, value="new-fake-value")
-    assert a.provider.value == "new-fake-value"
+    assert a.provider.value == "new-fake-value" and "username" not in str(call("read_secret", secret_id=sid))
+    call("update_secret", secret_id=sid, value="new-fake-value", username="svc-demo")
+    call("update_secret", secret_id=sid, value="new-fake-value")  # leaving it out keeps it
+    assert "svc-demo" in str(call("read_secret", secret_id=sid)) and "svc-demo" not in str(call("list_secrets"))
+    with pytest.raises(mcp_server.ToolError, match="username of up to 256"):
+        call("update_secret", secret_id=sid, value="x", username="two\nlines")
+    a.set_access("create", k, "once", 60)
+    call("create_secret", name="Test", value="fake-value-6", username="svc-demo")
+    assert a.provider.created == "svc-demo"
     a.set_access(sid, k, "deny", 0)
     with pytest.raises(mcp_server.ToolError):
         call("read_secret", secret_id=sid)
-    assert "fake-value" not in log.read_text()
+    assert "fake-value" not in log.read_text() and "svc-demo" not in log.read_text()
     assert json.loads(log.read_text().splitlines()[-1])["secret_id"] == sid
+
+
+def test_agent_waits_for_the_answer(setup, tmp_path, monkeypatch):
+    """The request holds until the owner answers, so nobody has to tell the agent. A no is heard once and not asked again."""
+    a, k, sid = setup
+    asked = []
+    monkeypatch.setattr(a, "on_request", lambda: asked.append(1))
+    m = mcp_server.build(Vault("s", tmp_path / "v", Client("http://unused"), tmp_path / "files"), require_key=True, secrets_access=a)
+    ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(
+        state=SimpleNamespace(key="writer", kid=k, readonly=False, review=False), headers={})))
+    a.set_access(sid, "", "show", 0)
+
+    def request(answer=None, tool="request_secret", wait=20, **args):
+        async def run():
+            waiting = asyncio.create_task(m.call_tool(tool, {"wait": wait, **args}, ctx))
+            if answer:
+                while not a.waiting(k, args.get("secret_id", "create")):
+                    await asyncio.sleep(.01)
+                a.set_access(*answer)
+            return json.loads((await waiting).content[0].text)
+        return asyncio.run(run())
+
+    assert request((sid, k, "read", 5), secret_id=sid)["expires_in_minutes"] in (4, 5)
+    no = request((sid, k, "dismiss", 0), secret_id=sid, mode="write")
+    assert no["granted"] is False and no["mode"] == "read" and "Don't ask again" in no["message"] and len(asked) == 2
+    assert request(secret_id=sid, mode="write", wait=0)["pending"] and len(asked) == 3  # told to ask again: that works
+    a.set_access(sid, k, "dismiss", 0)  # answered between two calls: also heard, not asked again
+    assert request(secret_id=sid, mode="write", wait=0)["granted"] is False and len(asked) == 3
+    assert request(("create", k, "once", 60, "Media"), "request_create_secret", folder="Media")["granted"]
+    a.set_access(sid, k, "deny", 0)
+    now = [1000.0]
+    monkeypatch.setattr(mcp_server, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    for minute in range(12):
+        message = request(secret_id=sid, wait=0)["message"]
+        assert ("Call this again now" in message) == (minute < 10), minute
+        now[0] += 60
+    now[0] += 3600
+    assert "Call this again now" in request(secret_id=sid, wait=0)["message"] and len(asked) == 5
 
 
 @pytest.mark.parametrize("region,domain", [("eu", "eu"), ("us", "com")])
@@ -174,7 +223,7 @@ def test_provider_with_sdk_wire_format(tmp_path, monkeypatch, region, domain):
                   creationDate="2026-01-01T00:00:00Z", revisionDate="2026-01-01T00:00:00Z")
     config = tmp_path / "config.json"
     config.write_text(json.dumps(dict(organization=org, project=project, token="fixture", region=region)))
-    refuse = False
+    refuse, note, values = False, "keep me", []
     class Transport:
         def __init__(self, settings):
             s = json.loads(settings)
@@ -194,7 +243,8 @@ def test_provider_with_sdk_wire_format(tmp_path, monkeypatch, region, domain):
                     result = {"data": [{"id": i, "error": "no access" if refuse else None} for i in op["delete"]["ids"]]}
                 else:
                     if op.get("update"):
-                        assert op["update"]["note"] == "keep me" and op["update"]["projectIds"] == [project]
+                        values.append(op["update"]["value"])
+                        assert op["update"]["note"] == note and op["update"]["projectIds"] == [project]
                         if op["update"]["key"] == "Group/Test":
                             assert op["update"]["value"] == "example"
                             return json.dumps(dict(success=True, data={**secret, "key": "Group/Test"}))
@@ -207,6 +257,15 @@ def test_provider_with_sdk_wire_format(tmp_path, monkeypatch, region, domain):
     assert eu.perform("read", sid, "", "") == {"value": "example"}
     assert eu.perform("update", sid, "fresh", "") == {"updated": True}
     assert eu.perform("create", "create", "test", "Test") == {"id": sid}
+    for old, username, new in [("keep me", "bob", "username: bob\nkeep me"), ("keep me\nUsername:  al \r\nand me", "bob", "keep me\nusername: bob\nand me"),
+                               ("username: al\nkeep me", "", "keep me"), ("", r"dom\1", "username: dom\\1\n"), ("no username: here", "", "no username: here")]:
+        secret["note"], note = old, new
+        assert eu.perform("update", sid, None, "", username) == {"updated": True}
+    assert values == ["fresh"] + ["example"] * 5  # setting only the username sends the value back as it was
+    note = "username: al"
+    secret["note"] = note
+    assert eu.perform("read", sid, "", "") == {"value": "example", "username": "al"}
+    note = secret["note"] = "keep me"
     eu.rename({sid: ("Test", "Group/Test")})
     with pytest.raises(bitwarden.Unavailable):
         eu.rename({sid: ("Stale", "Group/Test")})
@@ -284,7 +343,7 @@ def test_owner_creates_secrets(setup):
     a.set_access(fid, k, "read", 0)
     sent = []
     a.provider.perform = lambda *args: sent.append(args) or {"id": f"new-{len(sent)}"}
-    assert a.create(" one ", "two\nlines\n", fid) == "new-1" and sent == [("create", "", "two\nlines\n", "one")]
+    assert a.create(" one ", "two\nlines\n", fid) == "new-1" and sent == [("create", "", "two\nlines\n", "one", "")]
     a.provider.catalog = lambda: {"new-1": "one", "new-2": "two"}
     assert [r["name"] for r in a.catalog(k)] == ["one"]  # the folder's agents can use it
     a.create("two", "dummy")
@@ -433,7 +492,7 @@ class NamedSecrets:
             if self.fail:
                 raise RuntimeError("provider error with sensitive details")
 
-    def perform(self, action, sid, value, name):
+    def perform(self, action, sid, value, name, username=None):
         assert action == "create"
         sid = str(uuid4())
         self.names[sid] = name

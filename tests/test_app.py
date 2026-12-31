@@ -828,9 +828,18 @@ def test_secret_folder_api(app, client, tmp_path, monkeypatch):
     for bad in ({"name": 5, "value": "hush-hush-1"}, {"value": "hush-hush-1"}, ["hush-hush-1"], {"name": "x", "value": "hush-hush-1", "folder": "folder:x"}):
         r = client.post(route, json=bad)
         assert r.status_code == 400 and "hush" not in r.text
+    # a username: set, read back and removed by the owner; the value isn't in the answer
+    route2 = "/api/bitwarden/username"
+    assert client.post(route, json={"name": "New", "value": "hush-hush-1", "username": " svc-demo "}).is_success and provider.created == "svc-demo"
+    assert client.post(route2, json={"sid": provider.sid}).json() == {"username": ""}
+    assert client.post(route2, json={"sid": provider.sid, "username": "svc-demo"}).json() == {"username": "svc-demo"}
+    assert client.post(route2, json={"sid": provider.sid}).json() == {"username": "svc-demo"} and provider.value == "fake-value-123"
+    assert client.post(route2, json={"sid": provider.sid, "username": "a\nb"}).status_code == 400
+    assert client.post(route2, json={"sid": provider.sid, "username": ""}).json() == {"username": ""} and provider.user == ""
     log = app.AUDIT.read_text()
-    assert "secret_create" in log and "hush" not in log
+    assert "secret_create" in log and "secret_username" in log and "hush" not in log and "svc-demo" not in log
     from fastapi.testclient import TestClient
     agent = TestClient(app.app, headers={"Authorization": "Bearer " + key["key"], "X-Hjernefnutt": "1"})
     assert agent.post(route, json={"name": "x", "value": "y"}).status_code == 401
+    assert agent.post(route2, json={"sid": provider.sid}).status_code == 401
     app.keys.revoke(key["id"])
