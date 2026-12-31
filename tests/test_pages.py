@@ -373,10 +373,18 @@ def test_remove_many_agents_from_one_secret_or_folder(server):
         page.locator(f'[data-row="{sid}"] > summary').click()
         secret, folder = page.locator(f'[data-acc="{sid}"]'), page.locator(f'[data-acc="{fid}"]')
         sync_api.expect(page.locator(f'[data-remove="{sid}"]')).to_be_visible()
-        sync_api.expect(page.locator(".bw-acc:visible")).to_have_count(0)  # access is one line until it's opened
+        sync_api.expect(page.locator(".bw-acc:visible")).to_have_count(0)
+        sync_api.expect(page.locator(".bw-source")).to_contain_text("scout · Read, laptop · Read and 1 more")
         page.locator(f'[data-permissions="{sid}"]').click()
         sync_api.expect(page.locator(".bw-kind")).to_have_text("Secret permissions")
         sync_api.expect(secret).to_contain_text("Via Media")
+        exceptions = page.get_by_role("button", name="Exceptions only (3)")
+        secret.get_by_label("coder").check()
+        exceptions.click()
+        sync_api.expect(secret.locator(".bw-line:visible")).to_have_count(3)
+        sync_api.expect(secret.locator("input:checked")).to_have_count(0)
+        sync_api.expect(secret.locator(".bw-line", has_text="other")).to_contain_text("Folder access: none")
+        exceptions.click()
         # one secret: whoever the folder lets in is blocked from it, the other just loses its own access
         sync_api.expect(secret.get_by_role("button")).to_have_count(0)  # everyone has it: nothing to give
         secret.get_by_label("coder").check()
@@ -388,6 +396,9 @@ def test_remove_many_agents_from_one_secret_or_folder(server):
         dialog.get_by_text("Remove access", exact=True).click()
         sync_api.expect(toast).to_have_text("2 agents lost access to INSIDE.")
         assert [(d["sid"], d["kid"], d["mode"]) for d in saved] == [(sid, "k2", "deny"), (sid, "k4", "inherit")]
+        blocked = secret.locator(".bw-line", has_text="coder")
+        sync_api.expect(blocked).to_contain_text("Blocked on this secret")
+        sync_api.expect(blocked).to_contain_text("Folder access: Read, permanent")
         # a blocked agent has nothing to remove, but can get the folder's access back
         secret.get_by_label("coder").check()
         sync_api.expect(secret.get_by_role("button", name="Remove access")).to_be_hidden()
@@ -654,6 +665,10 @@ def test_secret_folders_on_phone(server):
         sync_api.expect(loose).to_be_visible()
         sync_api.expect(names).to_have_count(0)  # every folder starts folded
         loose.locator("> summary").click()
+        page.locator('.bw-item[data-name="Deploy"] summary').click()
+        page.locator(".bw-acts [data-move-one]:visible").click()
+        sync_api.expect(page.locator("#ask-sel option")).to_have_text(["Servers"])
+        page.keyboard.press("Escape")
         page.get_by_label("Select Deploy", exact=True).check()
         page.get_by_label("Select Backup", exact=True).check()
         page.get_by_text("Move 2 selected").click()
@@ -779,10 +794,16 @@ def test_secrets_sidebar(server):
         sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Servers")
         sync_api.expect(folder).to_have_attribute("open", "")
         page.go_back()
+        folder_state = page.locator(f'[data-fold="{fid}"] > summary .bw-requestable')
+        secret_state = page.locator(f'[data-row="{sid}"] > summary .bw-requestable')
+        sync_api.expect(folder_state).to_have_text("not requestable")
         page.locator('[data-permissions="create"]').click()
         page.locator('[data-visible="all"]').check()
         sync_api.expect(page.locator('[data-visible="all"]')).to_be_focused()
         page.locator(".bw-return").click()
+        # The global default applies to both the folder and its secret without a local override.
+        sync_api.expect(folder_state).to_have_text("requestable")
+        sync_api.expect(secret_state).to_have_text("requestable")
         inherited = page.locator(f'[data-visible="{sid}"]')
         page.locator("#bw .bw-fold > summary .chev").first.click()
         page.locator(f'[data-row="{sid}"] > summary').click()
@@ -792,7 +813,8 @@ def test_secrets_sidebar(server):
         sync_api.expect(inherited).to_be_focused()
         page.locator(".bw-return").click()
         sync_api.expect(page.locator(f'[data-permissions="{sid}"]')).to_be_focused()
-        sync_api.expect(page.locator(f'[data-row="{sid}"] > summary')).to_contain_text("not requestable")
+        sync_api.expect(secret_state).to_have_text("not requestable")
+        sync_api.expect(folder_state).to_have_text("requestable")
         page.locator(f'[data-remove="{sid}"]').click()
         sync_api.expect(page.locator("#ask-b")).to_contain_text("Agents that lose access: Agent.")
         page.locator("#ask-ok").click()
@@ -803,7 +825,7 @@ def test_secrets_sidebar(server):
             made.append(route.request.post_data_json)
             if len(made) == 1:
                 return route.fulfill(status=400, json={"error": "Bitwarden unavailable."})
-            rows.append({"id": "new", "name": made[-1]["name"], "folder": fid})
+            rows.append({"id": "new", "name": made[-1]["name"], "purpose": made[-1]["purpose"], "folder": fid})
             route.fulfill(json={"id": "new"})
 
         made = []
@@ -813,6 +835,7 @@ def test_secrets_sidebar(server):
         dialog = page.locator("#bw-dlg")
         sync_api.expect(dialog).to_contain_text("through the folder: Agent.")  # the folder is picked: says who gains access
         dialog.locator('[name="name"]').fill("Mail")
+        dialog.locator('[name="purpose"]').fill("Send weekly digests")
         dialog.get_by_label("Username (optional)").fill("svc-demo")
         dialog.locator('[name="value"]').fill("dummy\n")
         dialog.get_by_role("button", name="Create secret").click()
@@ -820,7 +843,7 @@ def test_secrets_sidebar(server):
         sync_api.expect(dialog.locator('[name="value"]')).to_have_value("dummy\n")  # nothing to type again
         dialog.get_by_role("button", name="Create secret").click()
         sync_api.expect(dialog).to_have_count(0)
-        assert made[-1] == {"name": "Mail", "username": "svc-demo", "value": "dummy", "folder": fid}
+        assert made[-1] == {"name": "Mail", "purpose": "Send weekly digests", "username": "svc-demo", "value": "dummy", "folder": fid}
         sync_api.expect(page.locator("#v-secrets h1")).to_have_text("Servers")
         new = page.locator('[data-row="new"]')
         sync_api.expect(new.locator("> summary")).to_be_focused()  # there it is, but folded
@@ -839,4 +862,85 @@ def test_secrets_sidebar(server):
         page.locator("#ask-ok").click()
         sync_api.expect(page.locator("#toasts")).to_contain_text("Username saved")
         assert users == [{"sid": "new"}, {"sid": "new", "username": "svc-mail"}]
+
+        def purpose(route):
+            rows[-1]["purpose"] = route.request.post_data_json["purpose"]
+            route.fulfill(json={"ok": True})
+
+        page.route("**/api/bitwarden/purpose", purpose)
+        new.locator("[data-purpose]").click()
+        sync_api.expect(page.locator("#ask-in")).to_have_value("Send weekly digests")
+        page.locator("#ask-in").fill("SMTP <alerts>")
+        page.locator("#ask-ok").click()
+        sync_api.expect(new.locator(".bw-purpose")).to_have_text("SMTP <alerts>")
+        page.locator("#bw-search").fill("smtp")
+        sync_api.expect(new).to_be_visible()
+        page.locator("#bw-search").fill("digests")
+        sync_api.expect(new).to_be_hidden()
+        page.locator("#bw-search").fill("")
+        new.locator("[data-purpose]").click()
+        page.locator("#ask-in").fill("")
+        page.locator("#ask-ok").click()
+        sync_api.expect(new.locator("[data-purpose]")).to_have_text("Add purpose…")
+        page.context.close()
+
+
+def test_workspace_navigation_and_table_on_small_screens(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(viewport={"width": 320, "height": 800})
+        login(page, server)
+        page.locator(".quick [data-quick=searchbar]").click()
+        sync_api.expect(page.locator("#k-input")).to_be_focused()
+        page.keyboard.press("Escape")
+        for selector in [".tools", "#welcome"]:
+            assert page.locator(selector).evaluate("e => e.scrollWidth <= e.clientWidth")
+        page.goto(server + "/#mcp/resources/homelab/nas.md")
+        sync_api.expect(page.locator("#crumb")).to_contain_text("nas")
+        page.locator(".tools [data-view=tasks]").click()
+        sync_api.expect(page.locator("#crumb")).to_be_empty()
+        sync_api.expect(page).to_have_title("Tasks · hjernefnutt")
+        page.goto(server + "/#/table/mcp/projects")
+        page.locator("th button", has_text="name").press("Enter")
+        sync_api.expect(page.locator("th[aria-sort=descending] button")).to_be_focused()
+        assert page.locator("#v-table").evaluate("e => e.scrollWidth <= e.clientWidth")
+        page.set_viewport_size({"width": 820, "height": 900})
+        for route in ["keys", "folder/mcp/resources/"]:
+            page.goto(server + "/#/" + route)
+            panel = page.locator("#v-" + route.split("/")[0])
+            sync_api.expect(panel.locator("h1")).to_be_visible()
+            assert panel.evaluate("e => e.scrollWidth <= e.clientWidth")
+        page.context.close()
+
+
+def test_secret_references_in_note_preview(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(permissions=["clipboard-read", "clipboard-write"])
+        sid, path = str(uuid.uuid4()), "inbox/secret-links.md"
+        ref = "secret:" + sid[:8]
+        rows = [{"id": "create", "name": "Create"}, {"id": sid, "name": "Deploy <token>", "reference": ref}]
+        saved = secrets_page(page, server, [], rows)
+        page.evaluate("openSecrets()")
+        page.locator("#bw-search").fill(ref)
+        page.locator(".bw-item summary").click()
+        page.get_by_role("button", name="Copy reference").click()
+        assert page.evaluate("navigator.clipboard.readText()") == ref
+        content = (f"Access via {ref}. Also `{ref}`. Missing secret:feefab12.\n\n"
+                   f"[{ref}](https://example.org/)\n\n```\n{ref}\n```\n")
+        page.evaluate("""async ([path, content]) => {
+            await api('/api/note/mcp/' + path, json('PUT', {content, base_revision: ''}));
+            await openNote('mcp', path);
+        }""", [path, content])
+        links = page.locator("#pv a.secret-ref")
+        sync_api.expect(links).to_have_text(["Deploy <token>"] * 2)
+        sync_api.expect(page.locator("#pv .secret-missing")).to_have_text("secret:feefab12")
+        sync_api.expect(page.locator("#pv pre")).to_contain_text(ref)
+        sync_api.expect(page.locator('#pv a[href="https://example.org/"]')).to_have_text(ref)
+        assert page.evaluate("text()") == content
+        links.first.click()
+        sync_api.expect(page.locator("#bw-head h1")).to_have_text("Deploy <token>")
+        sync_api.expect(page.locator(".bw-kind")).to_have_text("Secret permissions")
+        rows[1]["name"] = "Renamed"
+        page.go_back()
+        sync_api.expect(links).to_have_text(["Renamed"] * 2)
+        assert page.evaluate("text()") == content and saved == []
         page.context.close()

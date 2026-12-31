@@ -829,6 +829,16 @@ def test_secret_folder_api(app, client, tmp_path, monkeypatch):
         r = client.post(route, json=bad)
         assert r.status_code == 400 and "hush" not in r.text
     # a username: set, read back and removed by the owner; the value isn't in the answer
+    purpose = "/api/bitwarden/purpose"
+    made = client.post(route, json={"name": "New", "value": "dummy", "purpose": " For staging "})
+    assert access._state()[made.json()["id"]] == {"purpose": "For staging"}
+    assert client.post(route, json={"name": "New", "value": "dummy", "purpose": "dummy"}).status_code == 400
+    assert client.post(purpose, json={"sid": provider.sid, "purpose": "password=Sample123"}).status_code == 400
+    assert client.post(purpose, json={"sid": provider.sid, "purpose": "Deploy builds"}).is_success
+    assert access.catalog(key["id"])[0]["purpose"] == "Deploy builds"
+    assert "Deploy builds" not in app.AUDIT.read_text()
+    assert client.post(purpose, json={"sid": provider.sid, "purpose": ""}).is_success
+    assert "purpose" not in access.catalog(key["id"])[0]
     route2 = "/api/bitwarden/username"
     assert client.post(route, json={"name": "New", "value": "hush-hush-1", "username": " svc-demo "}).is_success and provider.created == "svc-demo"
     assert client.post(route2, json={"sid": provider.sid}).json() == {"username": ""}
@@ -841,5 +851,6 @@ def test_secret_folder_api(app, client, tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     agent = TestClient(app.app, headers={"Authorization": "Bearer " + key["key"], "X-Hjernefnutt": "1"})
     assert agent.post(route, json={"name": "x", "value": "y"}).status_code == 401
+    assert agent.post(purpose, json={"sid": provider.sid, "purpose": "Edited"}).status_code == 401
     assert agent.post(route2, json={"sid": provider.sid}).status_code == 401
     app.keys.revoke(key["id"])

@@ -123,6 +123,35 @@ def remote(fn, *args):
         raise Unavailable("Bitwarden unavailable. Check the project, SDK and machine account.") from None
 
 
+# One registry for the installation, including projects the owner later disconnects.
+# A note has no project qualifier. Never recycle a short name, even after deletion.
+_reference_lock = threading.Lock()
+
+
+def _references(path, ids):
+    with _reference_lock:
+        try:
+            refs = json.loads(path.read_text()) if path.exists() else {}
+            used = set(refs.values())
+            if len(used) != len(refs) or any(not re.fullmatch(r"secret:(?:[0-9a-f]{2}){4,16}", ref)
+                                             or not UUID(sid).hex.startswith(ref[7:]) for sid, ref in refs.items()):
+                raise ValueError
+            before = len(refs)
+            for sid in sorted(ids - refs.keys()):
+                digits = UUID(sid).hex
+                for size in range(8, 33, 2):
+                    ref = "secret:" + digits[:size]
+                    if ref not in used:
+                        refs[sid] = ref
+                        used.add(ref)
+                        break
+            if len(refs) != before:
+                _write_private(path, refs)
+            return refs
+        except (OSError, ValueError, TypeError, AttributeError):
+            raise Unavailable("Cannot read or save secret references. Check bitwarden-references.json.") from None
+
+
 class Access:
     on_request = staticmethod(lambda: None)  # called when a key asks for something it wasn't already waiting for
 
@@ -330,10 +359,35 @@ class Access:
         if name is not None and (not name.strip() or len(name) > 128):
             raise ValueError("Supply a name up to 128 characters")
 
-    def create(self, name, value, fid="", username=""):
+    @staticmethod
+    def _clean_purpose(text):
+        text = text.strip()
+        if len(text) > 256 or not text.isprintable():
+            raise Refused("Use up to 256 characters on one line for the purpose")
+        return text
+
+    def set_purpose(self, sid, purpose, *, kid=None):
+        purpose = self._clean_purpose(purpose)
+        with self.lock:
+            state = self._state()
+            if kid is not None and self._effective(state, state.get(sid, {}), self._key(kid)).get("mode") != "write":
+                raise PermissionError("Access denied")
+            if sid not in remote(self.provider.catalog):
+                raise Refused("Secret unavailable. Refresh and try again.")
+            row = state.setdefault(sid, {})
+            if purpose:
+                row["purpose"] = purpose
+            else:
+                row.pop("purpose", None)
+                if not row:
+                    del state[sid]
+            _write_private(self.path, state)
+
+    def create(self, name, value, fid="", username="", purpose=""):
         """The owner adds a secret, in a folder or outside them. Only agents with access to that folder can use it."""
         self._check(value, name)
         username = self._clean_username(username)
+        purpose = self._clean_purpose(purpose)
         with self.lock:
             state = self._state()
             if fid and (not fid.startswith("folder:") or fid not in state):
@@ -342,6 +396,9 @@ class Access:
             sid = remote(self.provider.perform, "create", "", value, stored, username)["id"]
             if fid:
                 state.setdefault(sid, {})["folder"] = fid
+            if purpose:
+                state.setdefault(sid, {})["purpose"] = purpose
+            if fid or purpose:
                 _write_private(self.path, state)
             return sid
 
@@ -389,6 +446,7 @@ class Access:
         with self.lock:
             state = self._state()
             names = {sid: self._display(state, sid, raw) for sid, raw in remote(self.provider.catalog).items()}
+            refs = _references(self.path.with_name("bitwarden-references.json"), names.keys())
             if kid is None:
                 gone = [r for sid, r in state.items() if r.get("requests") and sid != "create" and sid not in names]
                 if gone:  # deleted in Bitwarden: nothing is left to approve, so don't keep counting them
@@ -402,7 +460,7 @@ class Access:
                 create["unfinished"] = bool(naming.get("pending"))
                 create["can_restore"] = not state and any("/" in n for n in names.values())
                 create["revision"] = self.revision(state)
-                return [create, *folders] + [{"id": sid, "name": name, **state.get(sid, {})} for sid, name in names.items()]
+                return [create, *folders] + [{"id": sid, "name": name, "reference": refs[sid], **state.get(sid, {})} for sid, name in names.items()]
             key = self._key(kid)
             result = []
             for sid, name in names.items():
@@ -410,9 +468,19 @@ class Access:
                 grant = self._effective(state, row, key)
                 if grant or self._visible(state, row):
                     folder = state.get(row.get("folder"), {}).get("name") if grant else None
-                    result.append({"id": sid, "name": name, "mode": "request", **self._timed(grant), **({"folder": folder} if folder else {}),
+                    result.append({"id": sid, "name": name, "reference": refs[sid], "mode": "request", **self._timed(grant), **({"folder": folder} if folder else {}),
+                                   **({"purpose": row["purpose"]} if row.get("purpose") else {}),
                                    "pending": row.get("requests", {}).get(kid)})
             return result
+
+    def resolve_secret(self, kid, identifier):
+        """Only exact, visible references resolve. Grant checks still run on the UUID."""
+        if re.fullmatch(r"secret:(?:[0-9a-f]{2}){4,16}", identifier, re.I):
+            for row in self.catalog(kid):
+                if row["reference"] == identifier.lower():
+                    return row["id"]
+            raise Refused("Secret reference unavailable. Check list_secrets for a current reference.")
+        return str(UUID(identifier))
 
     def folders(self, kid):
         """The folders this key has access to, also the empty ones."""
@@ -488,7 +556,7 @@ class Access:
             self.on_request()
         return {"pending": True}
 
-    def call(self, kid, action, sid, *, mode="", value="", name="", folder="", username=None):
+    def call(self, kid, action, sid, *, mode="", value="", name="", folder="", username=None, purpose=""):
         folder = self._folder_name(folder) if folder.strip() else ""
         with self.lock:
             key = self._key(kid)
@@ -518,6 +586,8 @@ class Access:
             if action != "read":
                 self._check(value, name if action == "create" else None)
                 username = None if username is None else self._clean_username(username)
+            if action == "create":
+                purpose = self._clean_purpose(purpose)
             if action == "create" and grant.get("once"):
                 folder = folder or grant.get("folder", "")  # one secret, where the owner approved it
             if folder and not self._may_add_to(state, grant, key, folder):
@@ -537,8 +607,11 @@ class Access:
                     access = grant.get("folder_mode", "write") if approved else "write"
                     state[fid] = {"name": folder, "grants": {} if access == "none" else {kid: {"mode": access, "until": None}}}
                 state.setdefault(result["id"], {})["folder"] = fid
-                _write_private(self.path, state)
                 result["folder"] = state[fid]["name"]
+            if action == "create" and purpose:
+                state.setdefault(result["id"], {})["purpose"] = purpose
+            if action == "create" and (folder or purpose):
+                _write_private(self.path, state)
             if action == "read":
                 result["expires_in_minutes"] = self._timed(grant)["expires_in_minutes"]
             return result

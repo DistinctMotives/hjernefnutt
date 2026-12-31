@@ -21,8 +21,12 @@
   label { display:grid; gap:6px; color:var(--mut); font-size:13px; }
   input { background:var(--bg); border:1px solid var(--line2); border-radius:8px; padding:10px 12px; color:var(--fg); font:inherit; outline:none; }
   input:focus { border-color:var(--acc); }
+  input:focus-visible, button:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  input { min-width:0; font-size:16px; }
+  @media (max-width:380px) { pre { font-size:9px; } form { padding:18px; } }
   button { margin-top:6px; background:var(--acc); color:var(--onacc); border:0; border-radius:8px; padding:10px; font:inherit; font-weight:600; cursor:pointer; }
   button:hover { filter:brightness(1.1); }
+  .err:empty { display:none; }
   .err { color:var(--bad); font-size:13px; min-height:1em; }
 
   /* neuron sparks, as on the home page: red at the centre, fainter rings ripple out */

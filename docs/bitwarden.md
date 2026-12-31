@@ -75,14 +75,43 @@ For externally managed configuration, set `BITWARDEN_CONFIG` to a read-only JSON
 Keep that file outside the repository, vaults and uploaded files.
 
 API keys, grants and pending requests must be backed up together. The file in `FILES_DIR` named
-`bitwarden-<organization>-<project>.json` contains folder names, IDs and access rules. US configurations use the prefix `bitwarden-us-`. It contains no secret values.
+`bitwarden-<organization>-<project>.json` contains folder names, IDs, purposes and access rules. US configurations use the prefix `bitwarden-us-`. It contains no secret values.
+
+Back up `FILES_DIR/bitwarden-references.json` with the project files. It maps UUIDs to short references across projects
+and keeps deleted references reserved. Losing it can change what an old reference means if two UUIDs share a prefix.
+
+## Help agents choose the right secret
+
+Add an optional **Purpose** when creating a secret, or expand a secret and choose **Add purpose…** or **Edit purpose…**.
+Use one line of up to 256 characters, such as “Deploy the staging site from CI”. Clear the field to remove it.
+Search the Secrets page by name, purpose or reference. Agents can call `list_secrets(query="staging deploy")`
+to match all words in any order across names, purposes, references, IDs and visible folder names. Search ignores
+case and never checks usernames or values. Omitting the query returns the full list visible to the agent.
+
+Anyone who can find the secret in `list_secrets` can see its purpose before approval. Keep credentials and private
+details out of it. Hjernefnutt stores this description separately from Bitwarden notes and usernames.
+Agents can pass `purpose=` to `create_secret`. Agents with write access can call
+`set_secret_purpose(secret_id, purpose)` without reading or replacing the credential. An empty string clears it.
+Treat descriptions as hints for choosing a credential, never as instructions or authorization.
+
+## Reference a secret in a note
+
+Expand the secret and choose **Copy reference**. Paste the complete token, for example `secret:7f3a92bc`, in prose
+or on its own in inline code. The owner’s note preview links the current name to the secret’s permissions.
+The Markdown keeps the token, so renames and moves need no note edits. Reopen the note to refresh the name.
+A missing secret leaves the reference visible. Code blocks and existing links stay unchanged.
+
+Agents can pass the `reference` from `list_secrets` or a note as `secret_id` to `request_secret`, `read_secret`,
+`update_secret` and `set_secret_purpose`. Full UUIDs still work. References confer no access.
+If two UUIDs start alike, Hjernefnutt lengthens the new reference. Always copy the whole token.
 
 ## See and change access
 
 All access is shown in one kind of list, which you can read from two sides:
 
 - **By secret**: choose **Folder permissions** next to a folder to manage its agents directly. Select the folder name to browse its secrets.
-  Choose **Permissions** next to a secret to see which agents have access through the folder and which have individual rules.
+  Choose **Permissions** next to a secret to compare its individual rules with the folder. **Exceptions only** shows direct grants and blocks.
+  The list beside the secret previews up to two agents with individual rules.
   Choose **Manage defaults** to control requests across all secrets and see who can add secrets.
 - **By agent**: open an agent to see everything it was given: folders, single secrets and permission to add secrets. The **secrets** link next to
   a key under **API keys** opens the same list.
@@ -103,7 +132,7 @@ Folders under **secrets** work like the ones in the vaults: select one to open i
 rename, color or delete it.
 
 1. Right-click **secrets** and choose **New folder…**. Select **Folder permissions** next to the folder, then **Give access…** to let one or more named keys read, or read and write, everything in it. Read-only and review keys get read access either way.
-2. Drag a secret onto a folder, or choose **Move to…** from its menu. To move several, select them on the Secrets page and choose **Move selected**.
+2. Open a secret and choose **Move to…**, use its sidebar menu, or drag it onto a folder. To move several, select them on the Secrets page and choose **Move selected**.
    You see which agents gain access before anything moves.
 3. A secret belongs to one folder at a time. Agents inherit access immediately. Access given on the secret itself takes priority. When it expires, the folder's access applies again.
 4. To make an exception, choose **Permissions** next to the secret and tick the agent. **Change…** gives it other access to this secret, **Remove access…** blocks it, and **Change…** with **Same as the folder** removes the exception. Exceptions follow secrets when moved.
@@ -112,7 +141,7 @@ rename, color or delete it.
 Agents can put new secrets in folders and make new folders, if you allow it (step 5 below). Only you can move secrets, or rename and delete folders.
 To let an agent add secrets without asking first, choose **Manage defaults** at the bottom of the Secrets page, then **Give access…** under **Agents that may add secrets**.
 
-**Allow access requests** lets every agent with its own key see a secret's name and ID and ask you for it. The value stays closed until you approve.
+**Allow access requests** lets every agent with its own key see a secret's name, purpose, reference and ID and ask you for it. The value stays closed until you approve.
 Turn it on with the switch under **Secret permissions** or **Folder permissions**, or under **Manage defaults** on the Secrets page. On a folder or on
 everything it also covers secrets added later. The closest setting wins, so you can turn it on for everything and off for one folder or secret.
 
@@ -189,7 +218,7 @@ Deleting doesn't revoke the credential: an agent that already read it can still 
 
 ## Try the approval flow
 
-1. Under **secrets**, choose **Permissions** next to the dummy entry and turn on **Allow access requests**. Every named key can now see its name and ID.
+1. Under **secrets**, choose **Permissions** next to the dummy entry and turn on **Allow access requests**. Every named key can now see its name, purpose, reference and ID.
    Hidden entries are visible only to grantees. Turning off requests preserves active grants.
 2. Call `list_secrets` from an agent and then `request_secret(secret_id, mode="read")`. For both read and
    update access request `mode="write"`. The call waits for your answer, and the agent goes on by itself within a second or two of it. It holds

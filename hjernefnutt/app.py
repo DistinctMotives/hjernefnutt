@@ -98,10 +98,11 @@ if bw_sdk and bw_path.exists():
         secrets_access = bitwarden.Access(provider, files / f"bitwarden-{provider.scope}.json", keys)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         logging.error("Bitwarden disabled. Check the configuration file and restart.")
+secret_patterns = mcp_server.load_patterns(files / "secret-patterns.txt")
 mcp = mcp_server.build(shared, rerank, secrets_access=(lambda: secrets_access) if bw_sdk else None, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(),
                        conflicts=lambda: _conflicts("mcp"),  # the last scan's conflicts between shared notes only
                        task_reminder=lambda: task_reminder(),
-                       patterns=mcp_server.load_patterns(files / "secret-patterns.txt"),  # the mcp vault only, by construction; writes need a key
+                       patterns=secret_patterns,
                        # review-mode keys queue proposals in private outbox/: a write-only door, MCP never gets the vault
                        propose=lambda path, content, reason, by, kind, base:
                            chat.propose(private, path, content, reason, shared, by=by, kind=kind, base=base))
@@ -457,14 +458,32 @@ async def secret_create(request: Request):
     try:
         data = await request.json()
         name, value, fid, username = data["name"], data["value"], data.get("folder", ""), data.get("username", "")
-        if not all(isinstance(x, str) for x in (name, value, fid, username)):
+        purpose = data.get("purpose", "")
+        if not all(isinstance(x, str) for x in (name, value, fid, username, purpose)):
             raise TypeError
     except (TypeError, ValueError, KeyError, AttributeError):
         raise HTTPException(400, "Enter a name and a value") from None
-    sid = await asyncio.to_thread(access.create, name, value, fid, username)
+    mcp_server.check_purpose(purpose, secret_patterns, value)
+    sid = await asyncio.to_thread(access.create, name, value, fid, username, purpose)
     mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
                                   "tool": "secret_create", "args": {"sid": sid, "fid": fid}, "ms": 0})
     return {"id": sid}
+
+
+class SecretPurpose(BaseModel):
+    sid: UUID
+    purpose: str
+
+
+@app.post("/api/bitwarden/purpose")
+def secret_purpose(body: SecretPurpose):
+    if not (access := secrets_access):
+        raise HTTPException(404)
+    mcp_server.check_purpose(body.purpose, secret_patterns)
+    access.set_purpose(str(body.sid), body.purpose)
+    mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
+                                  "tool": "secret_purpose", "args": {"sid": str(body.sid)}, "ms": 0})
+    return {"ok": True}
 
 
 class SecretUsername(BaseModel):

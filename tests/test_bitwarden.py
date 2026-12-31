@@ -145,7 +145,8 @@ def test_mcp(setup, tmp_path):
     call("request_create_secret", wait=0)
     assert a.catalog()[0]["requests"][k] == "create"
     a.set_access("create", k, "once", 60)
-    call("create_secret", name="Test", value="fake-value-2")
+    call("create_secret", name="Test", value="fake-value-2", purpose="Deploy builds")
+    assert any(row.get("purpose") == "Deploy builds" for row in a._state().values())
     with pytest.raises(mcp_server.ToolError):
         call("create_secret", name="Test", value="fake-value-3")
     with pytest.raises(mcp_server.ToolError, match="request_create_secret"):  # says what to do, not just "failed"
@@ -156,11 +157,32 @@ def test_mcp(setup, tmp_path):
     call("create_secret", name="Test", value="fake-value-5")
     assert "Media" in str(call("list_secrets"))
     a.set_access(sid, "", "show", 0)
-    assert sid in str(call("list_secrets"))
-    call("request_secret", secret_id=sid, mode="write", wait=0)
+    ref = "secret:" + sid[:8]
+    listing = str(call("list_secrets"))
+    assert sid in listing and ref in listing
+    with pytest.raises(mcp_server.ToolError):
+        call("set_secret_purpose", secret_id=ref, purpose="Not allowed")
+    call("request_secret", secret_id=ref, mode="write", wait=0)
+    assert a.waiting(k, sid)
+    with pytest.raises(mcp_server.ToolError):
+        call("read_secret", secret_id=ref)
     a.set_access(sid, k, "write", 60)
     assert a.provider.value in str(call("read_secret", secret_id=sid))
-    call("update_secret", secret_id=sid, value="new-fake-value")
+    assert a.provider.value in str(call("read_secret", secret_id=ref.upper()))
+    call("set_secret_purpose", secret_id=ref, purpose="Deploy builds")
+    assert "Deploy builds" in str(call("list_secrets")) and "Deploy builds" not in log.read_text()
+    assert sid in str(call("list_secrets", query="BUILDS testing"))
+    assert sid in str(call("list_secrets", query=ref))
+    assert sid not in str(call("list_secrets", query="builds production"))
+    assert sid not in str(call("list_secrets", query=a.provider.value))
+    assert "BUILDS" not in log.read_text()
+    assert a.provider.value == "fake-value-123"
+    with pytest.raises(mcp_server.ToolError, match="credential"):
+        call("set_secret_purpose", secret_id=sid, purpose="password=Sample123")
+    call("set_secret_purpose", secret_id=sid, purpose="")
+    assert "purpose" not in a.catalog(k)[0]
+    call("update_secret", secret_id=ref, value="new-fake-value")
+    assert json.loads(log.read_text().splitlines()[-1])["secret_id"] == sid
     assert a.provider.value == "new-fake-value" and "username" not in str(call("read_secret", secret_id=sid))
     call("update_secret", secret_id=sid, value="new-fake-value", username="svc-demo")
     call("update_secret", secret_id=sid, value="new-fake-value")  # leaving it out keeps it
@@ -344,12 +366,13 @@ def test_owner_creates_secrets(setup):
     fid = a.folder("new", name="Media", revision=a.revision(a._state()))
     a.set_access(fid, k, "read", 0)
     sent = []
-    a.provider.perform = lambda *args: sent.append(args) or {"id": f"new-{len(sent)}"}
-    assert a.create(" one ", "two\nlines\n", fid) == "new-1" and sent == [("create", "", "two\nlines\n", "one", "")]
-    a.provider.catalog = lambda: {"new-1": "one", "new-2": "two"}
+    first, second = str(uuid4()), str(uuid4())
+    a.provider.perform = lambda *args: sent.append(args) or {"id": [first, second][len(sent) - 1]}
+    assert a.create(" one ", "two\nlines\n", fid) == first and sent == [("create", "", "two\nlines\n", "one", "")]
+    a.provider.catalog = lambda: {first: "one", second: "two"}
     assert [r["name"] for r in a.catalog(k)] == ["one"]  # the folder's agents can use it
     a.create("two", "dummy")
-    assert [r["name"] for r in a.catalog(k)] == ["one"] and "new-2" not in a._state()  # outside folders: nobody
+    assert [r["name"] for r in a.catalog(k)] == ["one"] and second not in a._state()  # outside folders: nobody
     for bad in (("", "x"), ("x" * 129, "x"), ("x", ""), ("x", "y" * 16385), ("x", "y", "folder:gone"), ("x", "y", "create")):
         with pytest.raises(ValueError):
             a.create(*bad)
@@ -612,3 +635,83 @@ def test_offline_migration(tmp_path, monkeypatch, capsys):
     secret_names.main()
     log = capsys.readouterr().out
     assert "preview: 3 affected" in log and "applied: 0 affected" in log and "Token" not in log
+
+
+def test_reference_reservations_and_visibility(setup):
+    a, k, _ = setup
+    first = "abc12345-ffff-4000-8000-000000000001"
+    other = "abc12345-0000-4000-8000-000000000002"
+    names = {first: "First"}
+    a.provider.catalog = lambda: names.copy()
+    ref = a.catalog()[-1]["reference"]
+    assert ref == "secret:abc12345"
+    with pytest.raises(bitwarden.Refused, match="unavailable"):
+        a.resolve_secret(k, ref)
+    a.set_access(first, "", "show", 0)
+    names[first] = "Renamed"
+    names[other] = "Hidden"
+    assert a.resolve_secret(k, ref) == first
+    assert a.catalog(k)[0]["name"] == "Renamed"
+    ref2 = a.catalog()[-1]["reference"]
+    assert ref2 == "secret:abc1234500"
+    with pytest.raises(bitwarden.Refused, match="unavailable"):
+        a.resolve_secret(k, ref2)
+    assert ref2 not in str(a.catalog(k))
+    fid = a.folder("new", name="Testing", revision=a.catalog()[0]["revision"])
+    a.folder("move", fid=fid, ids=[first], revision=a.catalog()[0]["revision"])
+    assert a.resolve_secret(k, ref) == first
+    del names[first]
+    a = bitwarden.Access(a.provider, a.path, a.keys)
+    a.set_access(other, k, "read", 0)
+    assert a.resolve_secret(k, ref2) == other
+    with pytest.raises(bitwarden.Refused):
+        a.resolve_secret(k, ref)  # never reuse a deleted reference
+    for invalid in ("secret:abc1", ref2 + "00", "secret:abc12345!", "create", "folder:" + first):
+        with pytest.raises(ValueError):
+            a.resolve_secret(k, invalid)
+    registry = a.path.with_name("bitwarden-references.json")
+    assert registry.stat().st_mode & 0o777 == 0o600
+    assert "Hidden" not in registry.read_text()
+    registry.write_text(json.dumps({first: ref, other: ref}))
+    with pytest.raises(bitwarden.Unavailable):
+        a.catalog()
+
+
+def test_purpose_and_note_visibility(setup, tmp_path):
+    a, k, _ = setup
+    sid = a.provider.sid = "abc12345-ffff-4000-8000-000000000001"
+    a.set_purpose(sid, "Deploy staging")
+    assert not a.catalog(k)
+    v = Vault("s", tmp_path / "v", Client("http://unused"), tmp_path / "files")
+    v.index_text = lambda *a, **k: None
+    m = mcp_server.build(v, require_key=True, secrets_access=a)
+    state = SimpleNamespace(key="writer", kid=k, readonly=False, review=False)
+    ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(state=state, headers={})))
+    def find():
+        return str(asyncio.run(m.call_tool("list_secrets", {"query": "staging"}, ctx)))
+    assert sid not in find()
+    def append(text):
+        asyncio.run(m.call_tool("append_note", {"path": "n.md", "text": text}, ctx))
+    with pytest.raises(mcp_server.ToolError):
+        append("Use secret:abc12345.")
+    a.set_access(sid, "", "show", 0)
+    assert sid in find() and a.catalog(k)[0]["purpose"] == "Deploy staging"
+    append("Use secret:abc12345.")
+    for line in ("secret:abc12345 password=Sample123", "secret:abc12345more", "secret:abc12346"):
+        with pytest.raises(mcp_server.ToolError, match="credential"):
+            append(line)
+    a.set_access(sid, k, "read", 0)
+    with pytest.raises(PermissionError):
+        a.set_purpose(sid, "Other", kid=k)
+    for text in ("a\nb", "a" * 257):
+        with pytest.raises(bitwarden.Refused):
+            a.set_purpose(sid, text)
+    a.set_access(sid, k, "deny", 0)
+    fid = a.folder("new", name="Test", revision=a.catalog()[0]["revision"])
+    a.folder("move", fid=fid, ids=[sid], revision=a.catalog()[0]["revision"])
+    a.set_access(fid, k, "write", 0)
+    a.set_purpose(sid, "Other", kid=k)
+    assert a.catalog(k)[0]["purpose"] == "Other"
+    a.set_access(sid, k, "block", 0)
+    with pytest.raises(PermissionError):
+        a.set_purpose(sid, "", kid=k)

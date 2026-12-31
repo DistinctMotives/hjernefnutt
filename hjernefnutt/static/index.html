@@ -51,6 +51,11 @@
   button { font:inherit; color:inherit; }
   svg.i { width:18px; height:18px; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none; }
   svg.i.sm { width:15px; height:15px; }
+  :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  :where(.tools, .seg, .tree, .side-list, .mdbar, .tabs) :focus-visible { outline-offset:-2px; }
+  @media (prefers-reduced-motion:reduce) {
+    *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:0s !important; scroll-behavior:auto !important; }
+  }
   .ib { background:none; border:0; padding:6px; border-radius:8px; color:var(--mut); cursor:pointer; display:inline-flex; position:relative; }
   .ib:hover, .ib[aria-pressed=true] { background:var(--hover); color:var(--fg); }
   .ib .dotc { position:absolute; top:-2px; right:-3px; min-width:17px; height:17px; padding:0 4px; border-radius:99px; background:var(--accbg);
@@ -75,7 +80,27 @@
   #searchbar kbd { font:12px var(--mono); border:1px solid var(--line2); border-radius:4px; padding:1px 6px; color:var(--mut); }
   #crumb .dir { color:var(--mut); } #crumb b { font-weight:500; }
   #crumb .meta { color:var(--mut); overflow:hidden; text-overflow:ellipsis; }
-  .tools { display:flex; align-items:center; gap:10px; }  /* room for the badges between icons */
+  .tools { display:flex; align-items:center; gap:10px; }
+  .tools .ib { flex-shrink:0; }
+  #saved { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  #saved::before { flex:none; }
+  .tool-name { display:none; }
+  .tools .ib[aria-pressed=true], #inboxbar a[aria-current=page] { background:var(--sel); color:var(--acc); }
+  #crumb > span:first-of-type { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  #crumb .meta { flex-shrink:3; }
+  @media (min-width:1150px), (max-width:760px) {
+    .tools { gap:3px; }
+    .tools .ib { flex-direction:column; justify-content:center; align-items:center; gap:3px; min-width:54px; height:44px; padding:3px 6px; }
+    .tools .dotc { top:0; right:2px; }
+    .tool-name { display:block; font:500 11px/1.15 var(--sans); }
+  }
+  @media (min-width:761px) and (max-width:1000px) {
+    header { gap:8px; padding:0 10px; }
+    .logo { margin-right:0; }
+    .tools { gap:6px; }
+    #searchbar { min-width:116px; }
+    #crumb .meta, #searchbar kbd { display:none; }
+  }
   #saved { display:flex; align-items:center; gap:7px; color:var(--mut); margin-right:10px; white-space:nowrap; }
   #saved::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--ok); }
   #idx { display:flex; align-items:center; gap:7px; color:var(--mut); font-size:13px; white-space:nowrap; margin-right:8px; background:none; border:0; cursor:pointer; }
@@ -115,7 +140,10 @@
        text-decoration:none; cursor:pointer; white-space:nowrap; overflow:hidden; list-style:none; }
   .tree details > summary::-webkit-details-marker { display:none; }
   .tree details > summary:hover, .tree a:hover { background:var(--hover); }
-  .tree a.cur { background:var(--sel); }
+  .tree a.cur { background:var(--sel); box-shadow:inset 3px 0 var(--acc); }
+  #inboxbar .mut { font-size:12px; font-variant-numeric:tabular-nums; }
+  #inboxbar .mut:not(:empty) { padding:1px 7px; border-radius:99px; background:var(--hover); }
+  body:not([data-screen=note]) aside :is([data-sec=outline], [data-sec=backlinks], [data-sec=related]) { display:none; }
   .tree .kids { margin-left:14px; padding-left:8px; border-left:1px solid var(--line); }
   .tree .chev { width:12px; height:12px; color:var(--mut); transition:transform .12s; }
   .tree details[open] > summary .chev { transform:rotate(90deg); }
@@ -162,11 +190,20 @@
   #ed textarea { width:100%; height:100%; border:0; background:transparent; color:inherit; font:14px/1.75 var(--mono); padding:28px 40px; resize:none; outline:none; }
   #pv { overflow:auto; padding:28px 40px 80px; min-height:0; }
   .view { flex:1; overflow:auto; min-height:0; }
+  .welcome, .view:has(> .page) { container-type:inline-size; }
   .page { max-width:1100px; margin:0 auto; padding:34px 40px 80px; }
-  .page h1 { font:650 26px/1.2 var(--sans); letter-spacing:-.015em; margin:0 0 6px; }
+  .page h1 { overflow-wrap:anywhere; font:650 26px/1.2 var(--sans); letter-spacing:-.015em; margin:0 0 6px; }
   .sub { color:var(--mut); margin-bottom:22px; } .mut { color:var(--mut); } #pw-msg, #share-msg { color:var(--bad); }
   .brain { font:22.5px/1.2 var(--mono); color:var(--acc); text-align:left; display:inline-block; margin:0 0 calc(22px + 1.2em); text-shadow:0 0 12px color-mix(in srgb, var(--acc) 35%, transparent); }
   .welcome { color:var(--mut); display:grid; place-items:center; height:100%; text-align:center; }
+  .welcome > div { min-width:0; width:min(520px, 92%); }
+  .welcome .brain { font-size:min(22.5px, 3.65cqw); }
+  .quick { display:flex; justify-content:center; flex-wrap:wrap; gap:4px; }
+  .quick .lnk { display:inline-flex; align-items:center; gap:7px; color:var(--mut); padding:9px; font-size:13px; }
+  .quick .lnk:hover { color:var(--fg); }
+  .quick svg.i { width:16px; height:16px; }
+  .quick kbd { font:12px var(--mono); }
+  @container (max-width:500px) { .quick kbd { display:none; } .quick .lnk { padding:9px 5px; gap:4px; } }
 
   /* rendered markdown */
   .md { max-width:46rem; font:17px/1.75 var(--serif); }
@@ -194,6 +231,13 @@
   .md img { max-width:100%; } .md hr { border:0; border-top:1px solid var(--line); }
   .md li:has(> input[type=checkbox]) { list-style:none; margin-left:-1.3em; } .md input[type=checkbox] { margin-right:.6em; accent-color:var(--mut); }
   .md .br { color:var(--mut); font:.75em var(--mono); letter-spacing:-.05em; }
+  .md a.secret-ref { background:var(--sel); padding:1px 5px; border-radius:4px; overflow-wrap:anywhere; }
+  .md a.secret-ref svg.i { vertical-align:-2px; width:15px; height:15px; margin-right:5px; }
+  .md .secret-missing { color:var(--mut); text-decoration:underline dotted; }
+  .bw-purpose { display:block; color:var(--mut); font-size:13px; margin-top:2px; white-space:normal; overflow-wrap:anywhere; }
+  .bw-reference { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; margin-bottom:4px; }
+  .bw-reference code { font:13px var(--mono); overflow-wrap:anywhere; }
+  .bw-reference .lnk { color:var(--acc); }
   .md a.wl.missing { color:var(--mut); text-decoration:underline dashed; }
   .props { font:14px var(--sans); border:1px solid var(--line); border-radius:12px; padding:6px 18px; margin:0 0 28px; max-width:46rem; }
   .props div { display:grid; grid-template-columns:180px 1fr; padding:8px 0; border-bottom:1px dashed var(--line); }
@@ -317,6 +361,14 @@
   .csug select { justify-self:start; } .csug .cline { display:grid; gap:4px; } .csug .cline textarea { width:100%; font-family:var(--mono); resize:vertical; } .csug .cold { overflow-wrap:anywhere; } .csug .acts { display:flex; gap:6px; }
   .hq { margin:0 8px 4px; padding:1px 10px; border-left:3px solid var(--warn); font-size:13px; overflow-wrap:anywhere; } .hsec [data-more] { margin:6px 8px 4px; }
   .hrow { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; padding:6px 8px; border-radius:8px; cursor:pointer; } .hrow .hn { overflow-wrap:anywhere; } .hrow:hover { background:var(--sel); } .hrow .x { color:var(--mut); font-size:13px; }
+  .table-scroll { overflow:auto; border:1px solid var(--line); border-radius:10px; }
+  .ptable th { background:var(--panel); }
+  .ptable th button { padding:4px 0; font:inherit; color:inherit; cursor:pointer; background:none; border:0; }
+  .ptable td { min-width:12ch; overflow-wrap:anywhere; }
+  .ptable :is(th, td):first-child { position:sticky; left:0; min-width:13ch; max-width:40cqw; background:var(--bg); box-shadow:1px 0 var(--line); }
+  .ptable th:first-child { background:var(--panel); }
+  .ptable a { color:var(--acc); text-decoration:none; }
+  .ptable a:hover { text-decoration:underline; }
   .ptable { border-collapse:collapse; width:100%; font-size:14px; } .ptable th, .ptable td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
   .ptable th { cursor:pointer; user-select:none; color:var(--mut); font-weight:500; white-space:nowrap; } .ptable th[aria-sort] { color:var(--fg); }
   /* folder view */
@@ -349,6 +401,9 @@
   #mention .dir { color:var(--mut); }
   .krow .ro { font:13px var(--sans); padding:3px 6px; border:1px solid var(--line2); border-radius:8px; background:var(--panel); color:var(--fg); }
   .md .mermaid { margin:14px 0; text-align:center; } .md .mermaid svg { max-width:100%; height:auto; }
+  .tgrp + .tgrp { border-top:1px solid var(--line); padding-top:14px; }
+  .tgrp .tnote { margin-bottom:5px; overflow-wrap:anywhere; }
+  .tgrp:hover .tnote { color:var(--acc); }
   .tgrp { margin:0 0 16px; cursor:pointer; } .tgrp .tnote { font-weight:600; } .tgrp .tnote .dir { color:var(--mut); font-weight:400; }
   .titem { padding:3px 8px 3px 22px; border-radius:8px; text-indent:-14px; } .titem:hover { background:var(--sel); } .titem input { margin:0 6px 0 0; vertical-align:-2px; accent-color:var(--c-green); cursor:pointer; } .titem.done .tx { text-decoration:line-through; color:var(--mut); }
   .titem .sec { color:var(--mut); font-size:12px; margin-left:6px; }
@@ -422,11 +477,15 @@
   .cbar { display:flex; align-items:center; gap:4px; min-width:0; }
   .cbar select { border:0; background:transparent; color:var(--mut); font:13px var(--sans); padding:4px 2px; max-width:190px; min-width:0; text-overflow:ellipsis; cursor:pointer; }
   .cbar select:hover { color:var(--fg); } #model:not([hidden]) + select { border-left:1px solid var(--line2); border-radius:0; padding-left:10px; margin-left:6px; } .cbar .btn { margin-left:auto; padding:6px 14px; } #ctxuse:not([hidden]) + .btn { margin-left:0; }
-  .homeask { display:flex; gap:8px; width:min(520px, 90vw); margin:0 auto 18px; } .homeask .txt { flex:1; height:40px; font-size:16px; }
+  .homeask { display:flex; gap:8px; width:100%; margin:0 auto 10px; } .homeask .txt { min-width:0; flex:1; height:40px; font-size:16px; }
   #ctxuse { display:flex; align-items:center; gap:6px; margin-left:auto; padding-right:6px; white-space:nowrap; font-size:12px; color:var(--mut); }
   .ctxbar { width:48px; height:6px; border-radius:4px; background:var(--line2); overflow:hidden; display:inline-block; }
   #ctxfill { display:block; height:100%; width:0; background:var(--c-green); transition:width .3s; }
   #ctxfill.warn { background:var(--c-orange); } #ctxfill.full { background:var(--bad); }
+  #v-chat:not([hidden]) { display:flex; flex-direction:column; }
+  #v-chat > :is(.chathd, .chat, .chatform) { width:100%; flex:none; }
+  #v-chat .chatform { margin-top:auto; }
+  #v-chat .chat { padding-bottom:24px; }
   .chatform { position:sticky; bottom:0; display:flex; gap:8px; padding:14px 40px; background:var(--bg); border-top:1px solid var(--line); max-width:860px; margin:0 auto; }
   input.txt, textarea.txt { flex:1; background:var(--panel); border:1px solid var(--line2); border-radius:8px; padding:9px 12px; color:var(--fg); font:inherit; outline:none; }
   input.txt:focus, textarea.txt:focus { border-color:var(--acc); }
@@ -438,7 +497,7 @@
   #k-input { width:100%; border:0; border-bottom:1px solid var(--line); background:none; color:var(--fg); padding:18px 22px; font:17px var(--sans); outline:none; }
   #k-list { max-height:58vh; overflow:auto; padding:6px; }
   #k-list .it { padding:11px 16px; border-radius:8px; cursor:pointer; }
-  #k-list .it[aria-selected=true] { background:var(--hover); }
+  #k-list .it[aria-selected=true] { background:var(--sel); box-shadow:inset 3px 0 var(--acc); }
   #k-list .t { font-weight:500; } #k-list .p { color:var(--mut); font-size:13px; margin:2px 0; }
   #k-list .s { color:var(--fg); opacity:.85; font-size:14px; }
   #k-list .hd { color:var(--mut); font-size:13px; font-weight:600; padding:8px 16px 4px; }
@@ -462,9 +521,13 @@
   .krow { display:grid; grid-template-columns:12rem minmax(0,1fr) auto auto auto auto; align-items:center; gap:4px 14px; padding:9px 2px;
     border-bottom:1px solid var(--line); } .krow:last-child { border:0; }
   .krow > :first-child { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .krow [data-revoke] { margin-right:-10px; }
+  .krow [data-revoke] { padding-right:2px; }
   .krow code { font:12px var(--mono); color:var(--mut); } .krow .r a { color:var(--acc); text-decoration:none; } .kerr { color:var(--bad); }
   .kwarn { color:var(--warn); } .krow.kold > :first-child { opacity:.55; }
+  .guide { margin:0 0 20px; max-width:74ch; color:var(--mut); }
+  .guide summary { cursor:pointer; color:var(--acc); width:fit-content; padding:4px 0; font-size:13px; font-weight:500; }
+  .guide p { margin:6px 0; }
+  .page .sub:has(+ .guide) { margin-bottom:4px; }
   .klegend { display:grid; gap:4px; font-size:14px; color:var(--mut); margin:10px 0 14px; padding:10px 14px; border:1px solid var(--line); border-radius:12px; } .klegend b { color:var(--fg); }
   /* secrets: folder rows and secret rows share one shape; agents are badges, as everywhere else */
    #v-secrets .glabel { margin:26px 0 6px; }
@@ -486,6 +549,13 @@
   .bw-source + .bw-perms { margin-left:4px; border-color:transparent; background:transparent; }
   .bw-source + .bw-perms:hover { border-color:var(--line2); background:var(--panel); }
   .bw-row > summary .bw-source { max-width:40%; }
+  .bw-acts [data-remove] { margin-left:auto; }
+  @container (max-width:650px) {
+    .bw-row > summary { flex-wrap:wrap; }
+    .bw-row > summary .bw-source { order:5; max-width:none; flex-basis:100%; text-align:left; margin-left:21px; }
+    .bw-row > summary .bw-perms { margin-left:auto; }
+    .bw-bar { flex-wrap:wrap; }
+  }
   .bw-row > summary .nm { min-width:0; }
   .bw-agent .bw-perms { color:var(--acc); margin-left:12px; }
   .bw-agent .bw-perms svg { width:12px; height:12px; }
@@ -505,6 +575,10 @@
   .bw-caption { color:var(--mut); margin:0 0 12px; font-size:13px; }
   #bw-head .bw-title { overflow-wrap:anywhere; margin:6px 0 4px; }
   .bw-kind { display:block; margin-top:20px; font-weight:500; color:var(--acc); }
+  .bw-heading [aria-pressed=true] { color:var(--acc); border-color:var(--acc); background:var(--sel); }
+  .bw-line[data-exception] { padding-block:8px; }
+  .bw-line[data-exception] .bw-override { font-weight:600; } .bw-override small { font-weight:400; }
+  .bw-line[data-exception] .bw-blocked { color:var(--bad); }
   .bw-acc .bw-line > span > small { display:block; }
   .bw-acc .bw-bar:has(input:checked, input:indeterminate) { background:var(--panel); }
   .bw-acc .bw-line[hidden] { display:none; }
@@ -545,7 +619,6 @@
     .bw-agent .bw-who { order:3; margin-left:0; }
     .bw-fold > summary .bw-perms small { display:none; }
     .bw-acc .bw-bar { flex-wrap:wrap; }
-    .bw-row > summary .bw-source { max-width:none; order:5; flex-basis:100%; text-align:left; margin-left:21px; }
     .bw-row > summary .bw-perms { margin-left:auto; min-height:38px; }
     .bw-heading input { width:100%; }
     .bw-defaults .bw-perms { margin-left:0; }
@@ -594,6 +667,24 @@
   @keyframes tin { from { opacity:0; transform:translateY(8px); } }
   [hidden] { display:none !important; }
 
+  /* Use the available pane width, including when the sidebar is resized. */
+  @container (max-width:800px) {
+    .phead, .phead .pacts { flex-wrap:wrap; }
+    .phead .pacts { margin-left:0; flex:0 1 auto; }
+    .phead .sub { margin-bottom:4px; }
+    .phead { margin-bottom:16px; }
+    .krow { grid-template-columns:auto auto minmax(0,1fr); }
+    .krow code { display:none; }
+    .krow > :first-child { grid-column:1 / 3; }
+    .krow .ro { max-width:100%; justify-self:end; }
+    .krow .r { grid-row:3; }
+    .krow [data-rename] { margin-left:-10px; }
+    .krow [data-revoke] { justify-self:end; }
+    .page { padding:24px; }
+    .chat { padding:18px 16px; }
+    .bw-tools { flex-wrap:wrap; }
+    .bw-tools .txt { flex:1 1 200px; }
+  }
   /* ---------- phones: sidebar becomes a drawer, header wraps, one pane at a time ---------- */
   @media (max-width: 760px) {
     body { grid-template-rows:auto 1fr; }
@@ -601,9 +692,24 @@
     #menubtn { display:inline-flex; }
     .logo { margin-right:0; } #crumb, #searchbar kbd { display:none; }
     #searchbar { flex:1 1 0; min-width:0; margin:0; height:38px; }
-    .krow { grid-template-columns:auto auto minmax(0,1fr); } .krow code { display:none; } .krow > :first-child { grid-column:1 / 3; } .krow .ro { max-width:100%; justify-self:end; } .krow .r { grid-row:3; } .krow [data-rename] { margin-left:-10px; } .krow [data-revoke] { justify-self:end; }
     #idx { order:5; margin:0; font-size:0; } #idx::before { margin:0 4px; }
-    .tools { order:10; width:100%; justify-content:space-between; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; }
+    .tools { order:10; width:100%; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)) 1.2fr; gap:0; }
+    .tools .ib { min-width:0; padding:0; }
+    .tools .dotc { top:0; right:0; }
+    #searchbar span { font-size:0; }
+    #searchbar span::before { content:"Search"; font-size:14px; }
+    #saved.bad { order:11; width:100%; white-space:normal; font-size:12px; }
+    #saved:not(.bad) { margin:0; }
+    #settings .tabs { flex-wrap:wrap; margin-left:0; }
+    #settings .tabs button { padding-inline:5px; }
+    #settings .seg { max-width:100%; flex-wrap:wrap; }
+    #settings .seg button { padding-inline:8px; }
+    @media (max-width:370px) {
+      .tool-name { font-size:10px; }
+      #settings .tabs { display:grid; grid-template-columns:1fr 1fr; }
+      #settings .seg button { font-size:13px; padding-inline:6px; }
+      .bar .ib { padding-inline:7px; }
+    }
     .ib { padding:11px; }  /* finger-sized: 40px */
     .app { grid-template-columns:1fr; } #sidegrip { display:none; }
     aside { position:fixed; z-index:60; inset:0 auto 0 0; width:min(86vw, 340px); transform:translateX(-102%); transition:transform .2s ease;
@@ -625,10 +731,9 @@
     dialog { width:calc(100vw - 16px); margin-top:5vh; max-height:88vh; overflow:auto; }
     .setrow { flex-wrap:wrap; gap:10px; } .setrow:has(> input[type=checkbox]) { flex-wrap:nowrap; }  /* a checkbox stays beside its text */
     .setrow > input[type=checkbox] { width:22px; height:22px; } .tabs { gap:2px; }
-    pre.brain { font-size:12px; }
+    .toast { max-width:calc(100vw - 36px); overflow-wrap:anywhere; }
     /* phone pass: let rows and button groups wrap instead of squeezing their text */
-    .phead { flex-wrap:wrap; } .phead .pacts { margin-left:0; flex:0 1 auto; flex-wrap:wrap; } .phead .sub { margin-bottom:6px; } .phead { margin-bottom:16px; }
-    .thread { padding:20px 16px 24px; } .thhd .cn { flex-basis:100%; margin-left:0; } .welcome .tip { padding:0 16px; } .tip span { display:none; }
+    .thread { padding:20px 16px 24px; } .thhd .cn { flex-basis:100%; margin-left:0; }
     .titem { padding:6px 4px 6px 32px; text-indent:-28px; } .titem input { vertical-align:-6px; } .titem .due, .titem .sec { text-indent:0; }
     .drow { padding-left:44px; } .dtick { padding:6px 10px 12px 10px; }
     .titem .tassign { padding:4px 12px; } .drow .dacts .btn, .dhd .btn, .hjump { padding:8px 12px; } .hsec .lnk { padding:10px 8px; } .icard summary { padding:10px 0; } .bw-fold a.nm, .bw-foot a { padding:8px 0; }
@@ -690,19 +795,19 @@ paintTheme(themeOf(themeWanted()));
   <button class="ib" id="menubtn" title="Notes and panels" aria-label="Open sidebar" aria-controls="side"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <a class="logo" href="#" id="home" title="Home"><svg class="i" viewBox="0 0 24 24"><path d="M8 3H4v18h4M16 3h4v18h-4"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg><b>hjerne<span>fnutt</span></b></a>
   <div id="crumb"></div>
-  <button id="searchbar" title="Search (Ctrl+K or /)"><svg class="i sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+  <button id="searchbar" aria-label="Search notes and documents" title="Search (Ctrl+K or /)"><svg class="i sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
     <span>Search notes and documents…</span><kbd>Ctrl K</kbd></button>
   <button id="idx" hidden title="Search index status (Settings)"></button>
-  <div class="tools">
-    <span id="saved"></span>
-    <button class="ib" id="review" title="Waiting for you: approvals, agent edits to look at, inbox" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="dotc" id="rcount"></span><span hidden><span id="ccount"></span><span id="icount"></span><span id="pcount"></span><span id="hcount"></span><span id="dcount"></span><span id="scount"></span></span></button>
-    <button class="ib" id="agentsbtn" data-view="live" title="Live feed: what agents are doing"><svg class="i" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></button>
-    <button class="ib" data-view="tasks" title="Open tasks: unchecked - [ ] items across your notes"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m8 12 3 3 5-6"/></svg><span class="dotc n" id="tbadge"></span></button>
-    <button class="ib" id="daily" title="Today's journal note"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></button>
-    <button class="ib" data-view="graph" title="Graph: how notes link together"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="17" r="2.5"/><path d="m10.8 7.2-4.6 8.6M13.2 7.2l4.6 7.6M7.5 17.8h9"/></svg></button>
-    <button class="ib" data-view="chat" title="Chat (local model, sees both vaults)"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
-    <button class="ib" id="setbtn" title="Settings, API keys, agent stats, brain health, log out" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
-  </div>
+  <span id="saved" role="status"></span>
+  <nav class="tools" aria-label="Workspace">
+    <button class="ib" id="review" title="Waiting for you: approvals, agent edits to look at, inbox" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="dotc" id="rcount"></span><span hidden><span id="ccount"></span><span id="icount"></span><span id="pcount"></span><span id="hcount"></span><span id="dcount"></span><span id="scount"></span></span><span class="tool-name">Review</span></button>
+    <button class="ib" id="agentsbtn" data-view="live" title="Live feed: what agents are doing"><svg class="i" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><span class="tool-name">Live</span></button>
+    <button class="ib" data-view="tasks" title="Open tasks: unchecked - [ ] items across your notes"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m8 12 3 3 5-6"/></svg><span class="dotc n" id="tbadge"></span><span class="tool-name">Tasks</span></button>
+    <button class="ib" id="daily" title="Today's journal note"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><span class="tool-name">Today</span></button>
+    <button class="ib" data-view="graph" title="Graph: how notes link together"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="17" r="2.5"/><path d="m10.8 7.2-4.6 8.6M13.2 7.2l4.6 7.6M7.5 17.8h9"/></svg><span class="tool-name">Graph</span></button>
+    <button class="ib" data-view="chat" title="Chat (local model, sees both vaults)"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="tool-name">Chat</span></button>
+    <button class="ib" id="setbtn" title="Settings, API keys, agent stats, brain health, log out" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span class="tool-name">Settings</span></button>
+  </nav>
 </header>
 
 <div class="app">
@@ -741,7 +846,7 @@ paintTheme(themeOf(themeWanted()));
               `.`-' | `-'.'
                 `.  |  .'
                   `.|.'</pre><form id="homeask" class="homeask"><input class="txt" placeholder="Ask your brain…" aria-label="Ask your brain" autocomplete="off"><button class="btn p">Ask</button></form>
-      <p class="tip">Pick a note in the sidebar<span>, or search with <b>Ctrl K</b> or <b>/</b></span>.</p></div></div>
+      <div class="quick"><button class="lnk" data-quick="newnote">New note</button><button class="lnk" data-quick="daily">Journal</button><button class="lnk" data-quick="searchbar">Search <kbd>Ctrl K</kbd></button></div></div></div>
       <div id="noteui" hidden style="display:contents">
         <div class="bar">
           <div class="seg" role="group" aria-label="View mode">
@@ -787,11 +892,11 @@ paintTheme(themeOf(themeWanted()));
     <section id="v-activity" class="view" hidden></section>
     <section id="v-live" class="view" hidden></section>
     <section id="v-keys" class="view" hidden><div class="page"><div class="phead"><div><h1>API keys</h1>
-      <div class="sub">One key per AI agent or tool, so you can see who did what and switch one off without touching the others. Keys reach the mcp vault only, never private.</div></div>
+      <div class="sub">Use a separate key for each agent or tool. Keys only reach the mcp vault.</div></div>
       <span class="pacts"><button type="button" class="btn p" id="key-new">New key</button></span></div>
-      <div class="klegend"><div><b>Can write</b> changes notes directly; every edit shows under its name in Changes and History.</div>
+      <details class="guide"><summary>What can each access level do?</summary><div class="klegend"><div><b>Can write</b> changes notes directly; every edit shows under its name in Changes and History.</div>
         <div><b>Review writes</b> lets agents propose new notes and edits for your approval. You handle moves, renames and archiving.</div>
-        <div><b>Read-only</b> can search and read, nothing else.</div></div>
+        <div><b>Read-only</b> can search and read, nothing else.</div></div></details>
       <div id="key-fresh" hidden></div><div id="key-list"></div></div></section>
     <section id="v-secrets" class="view" hidden><div class="page"><div id="bw-head"></div>
       <div id="bw" hidden></div>
@@ -998,9 +1103,10 @@ async function api(url, opt = {}) {
   return body;
 }
 // in-app replacements for confirm() / prompt() / alert()
-function ask({title, body = '', ok = 'OK', danger = false, value = null, placeholder = '', options = null}) {
+function ask({title, body = '', ok = 'OK', danger = false, value = null, placeholder = '', options = null, maxLength = null}) {
   const d = $('#askdlg'), inp = $('#ask-in'), sel = $('#ask-sel');
   $('#ask-t').textContent = title; $('#ask-b').textContent = body; $('#ask-b').hidden = !body;
+  if (maxLength) inp.maxLength = maxLength; else inp.removeAttribute('maxlength');
   inp.hidden = value === null; inp.value = value ?? ''; inp.placeholder = placeholder;
   sel.hidden = !options?.length;  // no choices (e.g. no templates folder): the dialog looks as before
   if (options?.length) sel.innerHTML = options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
@@ -1144,6 +1250,7 @@ async function show(name) {
   if (name !== 'note' && !await leaveOk()) return false;
   if (name !== 'note') watchCtl?.abort();
   view = name;
+  document.body.dataset.screen = name === 'note' && !current ? 'home' : name;
   bwTree();
   if (name !== 'secrets') bwForm.reset();
   if (name !== 'live') liveStop();
@@ -1156,7 +1263,8 @@ async function show(name) {
   if (name === 'channel') return true;
   if (name !== 'note') setCrumb(null, ['live', 'graph'].includes(name), {changes: 'Changes', docs: 'Documents', proposals: 'Proposals', chat: 'Chat', history: 'History', graph: 'Graph', tasks: 'Tasks', inbox: 'Inbox', health: 'Brain health', activity: 'Agent stats', live: 'Live feed', keys: 'API keys', secrets: 'Secrets', table: 'Table', clip: 'Clip a web page', share: 'Save to brain', about: 'About'}[name]);
   const v = $('#v-' + name); if (['inbox', 'tasks', 'changes', 'docs', 'proposals', 'activity'].includes(name) && !v.innerHTML) v.innerHTML = `<div class="page"><h1>${esc(document.title.split(' · ')[0])}</h1><p class="note-msg">Loading…</p></div>`;
-  else if (current) setCrumb(current);
+  if (name === 'note' && current) setCrumb(current);
+  $('#inboxbar a').setAttribute('aria-current', name === 'inbox' ? 'page' : 'false');
   ({changes: loadChanges, docs: loadDocs, proposals: loadProposals, graph: loadGraph, tasks: loadTasks, chat: () => { loadModels(); fillScope(); }, inbox: loadInbox, health: loadHealth, activity: loadActivity, live: openLive, keys: openKeys, secrets: loadBitwarden, about: loadAbout})[name]?.();
   return true;
 }
@@ -1164,6 +1272,7 @@ $$('[data-view]').forEach(b => b.onclick = () => show(b.dataset.view));
 $('#vaulthome').onclick = e => { e.preventDefault(); closeNav(); goHome(); };  // the chevron still folds the section
 $$('.sacts').forEach(x => x.addEventListener('click', e => e.preventDefault()));  // buttons in the summary shouldn't fold the tree
 function setCrumb(n, named, title) {
+  if (n && view !== 'note' && view !== 'channel') return;
   if (!n) { $('#crumb').innerHTML = named ? `<b>${esc(title)}</b>` : ''; document.title = `${title} · hjernefnutt`; return; }
   const [dir, name] = split(n.path);
   $('#crumb').innerHTML = `${sideIcon(n.side)}<span><span class="dir">${esc(dir)}</span><b>${esc(name)}</b></span>
@@ -1475,11 +1584,57 @@ async function mermaidBlocks(root) {  // ```mermaid fences → diagrams; library
   await m.run({nodes: root.querySelectorAll('div.mermaid:not([data-processed])'), suppressErrors: true}).catch(() => {});
 }
 const highlight = root => window.hljs && root.querySelectorAll('pre code').forEach(el => hljs.highlightElement(el));
+// Only the owner's rendered note gets names. Never substitute in Markdown, code blocks or link targets.
+let refNote, refCatalog;
+async function secretLinks(article) {
+  if (!DIR.bitwarden || !article.isConnected || !/secret:/i.test(article.textContent)) return;
+  const pattern = /(?<![\w:/@.-])secret:(?:[a-f0-9]{2}){4,16}(?![\w/-])/gi;
+  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT), matches = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode, el = node.parentElement;
+    if (el.closest('a, pre, svg, .mermaid, button, textarea, select, kbd, samp')) continue;
+    const refs = [...node.data.matchAll(pattern)];
+    if (!refs.length || (el.closest('code') && refs[0][0] !== node.data)) continue;
+    matches.push([node, refs]);
+  }
+  if (!matches.length) return;
+  // Share one request across keystrokes, refresh names when the note is reopened.
+  if (current !== refNote || !refCatalog) {
+    refNote = current;
+    refCatalog = api('/api/bitwarden/catalog', json('POST', {})).then(d =>
+      new Map((d.rows || []).filter(r => r.reference).map(r => [r.reference, r]))).catch(() => null);
+  }
+  const catalog = await refCatalog;
+  if (!article.isConnected || !catalog) return;
+  for (const [node, refs] of matches) {
+    const out = document.createDocumentFragment();
+    let start = 0;
+    for (const {0: token, index} of refs) {
+      const row = catalog.get(token.toLowerCase()), link = document.createElement(row ? 'a' : 'span');
+      if (row) {
+        link.className = 'secret-ref';
+        link.href = '#/secrets/permissions/' + encodeURIComponent(row.id);
+        link.title = token + ' · Open secret permissions';
+        link.innerHTML = I.key;
+        link.append(row.name);
+      } else {
+        link.className = 'secret-missing';
+        link.title = 'Secret unavailable';
+        link.textContent = token;
+      }
+      out.append(node.data.slice(start, index), link);
+      start = index + token.length;
+    }
+    out.append(node.data.slice(start));
+    node.replaceWith(out);
+  }
+}
 function preview() {
   $('#pv').innerHTML = `<article class="md">${render(text(), current.side)}</article>`;
   markPreview($('#pv article'), liveMarks(), text());
   mermaidBlocks($('#pv')); highlight($('#pv'));  // mermaid first: it swaps its fences out synchronously
-  fillEmbeds($('#pv')).then(() => { mermaidBlocks($('#pv')); highlight($('#pv')); });
+  const article = $('#pv article');
+  fillEmbeds(article).then(() => { mermaidBlocks(article); highlight(article); secretLinks(article); });
   const hs = [...$('#pv article').querySelectorAll('h1,h2,h3,h4,h5,h6')];
   hs.forEach((h, i) => h.id = 'h-' + i);
   $('#outline').innerHTML = hs.length ? hs.map((h, i) => `<a href="#h-${i}" class="${h.tagName.toLowerCase()}">${esc(h.textContent)}</a>`).join('') : '<div class="empty">–</div>';
@@ -2137,7 +2292,7 @@ const bwOpt = r => {
   const all = r === bw.creation, folder = bw.folders.includes(r), on = bwVisible(r), up = !all && bwInherits(bwParent(r)), from = bwParent(r) ? `the folder ${esc(bwParent(r).name)}` : 'all secrets';
   return `<label class="bw-opt bw-set"><input type="checkbox" role="switch" data-visible="${all ? 'all' : esc(r.id)}" ${on ? 'checked' : ''}><span>${all ? 'Allow access requests by default' : 'Allow access requests'}<small>${up && !on ? `An exception: it’s on for ${from}.`
     : up && r.visible == null ? `On for ${from}. Turn it off to make an exception.`
-    : `Every agent with its own key can see ${all ? 'every name, now and later,' : folder ? 'the names in this folder, now and later,' : 'the name'} and ask you for access.${all ? ' You can make exceptions for folders and secrets.' : ''}`}</small></span></label>`;
+    : `Every agent with its own key can see ${all ? 'every name and purpose, now and later,' : folder ? 'names and purposes in this folder, now and later,' : 'the name and purpose'} and ask you for access.${all ? ' You can make exceptions for folders and secrets.' : ''}`}</small></span></label>`;
 };
 const bwCells = (r, k) => {  // [what the agent may do, the folder that gives it, how long]
   const g = bwGrant(r, k);
@@ -2168,7 +2323,10 @@ const bwList = (id, on) => { const free = bwFree(id).length;
   return `<div class="bw-acc" data-acc="${esc(id)}"><div class="bw-bar">${on.length ? `<label><input type="checkbox" data-all><span></span></label>` : `<span class="mut">${!bw.keys.length ? 'Give each agent its own key under <a href="#/keys" style="color:var(--acc)">API keys</a> first.' : bwIsKey(id) ? 'It has no access.' : id === 'create' ? 'No agents may add secrets.' : 'No agents have access.'}</span>`}
       <button class="btn p" data-give ${free ? '' : 'hidden'}>Give access…</button><button class="btn" data-change hidden>Change…</button><button class="btn danger" data-drop hidden>Remove<span> access</span>…</button></div>
     ${on.map(x => { const {r, k} = x, [may, from] = bwCells(r, k), {until} = bwGrant(r, k);
-      return `<label class="bw-line"><input type="checkbox" data-sid="${esc(r.id)}" data-kid="${esc(k.id)}">${bwNamed(x, id)}<span>${esc(may)} <small>${from ? 'Via ' + esc(bwParent(r).name) : id === r.id && bwParent(r) ? 'This secret only' : ''}</small></span><span class="mut" ${until ? `data-until="${until}" title="${esc(bwUntil(until))}">${bwLeft(until)}` : `>${may === 'Blocked' ? '' : 'Permanent'}`}</span></label>`; }).join('')}</div>`; };
+      const folder = bwParent(r), own = folder && bwDirect(r, k);
+      const source = own ? `Folder access: ${bwAllowed(folder, k) ? bwLevel(folder, k) : 'none'}` : from ? 'Via ' + folder.name : '';
+      return `<label class="bw-line" ${own ? 'data-exception' : ''}><input type="checkbox" data-sid="${esc(r.id)}" data-kid="${esc(k.id)}">${bwNamed(x, id)}
+        <span class="${own ? 'bw-override' : ''}${may === 'Blocked' ? ' bw-blocked' : ''}">${esc(may)}${own ? ' on this secret' : ''} <small>${esc(source)}</small></span><span class="mut" ${until ? `data-until="${until}" title="${esc(bwUntil(until))}">${bwLeft(until)}` : `>${may === 'Blocked' ? '' : 'Permanent'}`}</span></label>`; }).join('')}</div>`; };
 function bwBar(acc, e) {  // the line above a list: "Give access…", or with rows ticked what can be done with those
   const boxes = [...acc.querySelectorAll('.bw-line:not([hidden]) [data-sid]')], all = acc.querySelector('[data-all]'); if (!all) return;
   if (e?.target === all) for (const b of boxes) b.checked = all.checked;
@@ -2279,8 +2437,9 @@ function bwNewSecret(fid = '') {
   const dlg = document.createElement('dialog');
   dlg.id = 'bw-dlg'; dlg.setAttribute('aria-labelledby', 'bw-t');
   dlg.innerHTML = `<form class="body bw-form"><div class="askt" id="bw-t">New secret</div>
-    <p class="mut">The value is stored in Bitwarden. Agents may see the name, so keep it harmless.</p>
+    <p class="mut">The value is stored in Bitwarden. Keep credentials out of the name and purpose.</p>
     <label>Name <input class="txt" name="name" required maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="off"><small data-taken role="status" hidden>You already have a secret with this name. This makes another one.</small></label>
+    <label>Purpose (optional) <input class="txt" name="purpose" maxlength="256" autocomplete="off" placeholder="e.g. Deploy the staging site"><small>Visible to agents who can find this secret, even before approval.</small></label>
     <label>Username (optional) <input class="txt" name="username" maxlength="256" autocomplete="off" spellcheck="false" autocapitalize="off"></label>
     <label>Value <textarea class="txt masked" name="value" rows="3" required maxlength="16384" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea></label>
     <label class="bw-opt"><input type="checkbox" name="reveal">Show value</label>
@@ -2288,11 +2447,11 @@ function bwNewSecret(fid = '') {
     <p class="mut" data-gain aria-live="polite"></p>
     <div class="row"><span class="kerr" role="alert" hidden></span><span></span><button type="button" class="btn" data-close>Cancel</button><button class="btn p">Create secret</button></div></form>`;
   document.body.append(dlg);
-  const f = dlg.querySelector('form'), {name, username, value, reveal, folder} = f.elements, err = f.querySelector('.kerr'), save = f.querySelector('.btn.p');
+  const f = dlg.querySelector('form'), {name, purpose, username, value, reveal, folder} = f.elements, err = f.querySelector('.kerr'), save = f.querySelector('.btn.p');
   const sync = () => {
     const at = bw.folders.find(x => x.id === folder.value), gain = at ? bw.keys.filter(k => bwAllowed(at, k)).map(k => k.name).join(', ') : '';
     f.querySelector('[data-gain]').textContent = (gain ? `Agents that get access through the folder: ${gain}.` : 'No agent gets access yet.')
-      + (bwInherits(at) ? ` ${at ? 'The folder is' : 'All secrets are'} requestable, so every agent with its own key will see the name.` : '');
+      + (bwInherits(at) ? ` ${at ? 'The folder is' : 'All secrets are'} requestable, so every agent with its own key will see the name and purpose.` : '');
     f.querySelector('[data-taken]').hidden = !bw.secrets.some(s => s.name.toLowerCase() === name.value.trim().toLowerCase());
   };
   name.oninput = folder.onchange = sync; sync();
@@ -2302,7 +2461,7 @@ function bwNewSecret(fid = '') {
   f.onsubmit = async e => {
     e.preventDefault(); save.disabled = true; err.hidden = true;
     try {  // one line copied with its line break: the break isn't part of the value
-      const {id} = await api('/api/bitwarden/secret', json('POST', {name: name.value, username: username.value, value: value.value.replace(/^([^\n]*)\n+$/, '$1'), folder: folder.value}));
+      const {id} = await api('/api/bitwarden/secret', json('POST', {name: name.value, purpose: purpose.value, username: username.value, value: value.value.replace(/^([^\n]*)\n+$/, '$1'), folder: folder.value}));
       dlg.close(); toast(`Created ${name.value.trim()}`);
       await openSecrets(folder.value, id, false);  // in view with the keyboard on it, but folded
     } catch (x) {
@@ -2313,7 +2472,19 @@ function bwNewSecret(fid = '') {
   };
   dlg.showModal();
 }
-async function bwUsername(sid) {  // asked from Bitwarden each time: the catalog has names only
+async function bwPurpose(sid) {
+  const {name, purpose = ''} = bw.secrets.find(s => s.id === sid);
+  const next = await ask({title: `Purpose for ${name}`, value: purpose, maxLength: 256, ok: 'Save',
+    placeholder: 'What should agents use this for?',
+    body: 'Visible to agents who can find this secret, even before approval. Keep credentials out.' + (purpose ? ' Clear the field to remove it.' : '')});
+  if (next === null || next.trim() === purpose) return;
+  try {
+    await api('/api/bitwarden/purpose', json('POST', {sid, purpose: next}));
+    toast(next.trim() ? 'Purpose saved' : 'Purpose removed');
+    await bwRefresh();
+  } catch (e) { toast(e.message, 'bad'); }
+}
+async function bwUsername(sid) {
   const {name} = bw.secrets.find(s => s.id === sid), send = data => api('/api/bitwarden/username', json('POST', {sid, ...data}));
   try {
     const {username: old} = await send({});
@@ -2344,13 +2515,16 @@ async function bwRemove(ids) {
 async function bwMove(ids, fid) {  // always says who gains access before it moves anything
   const what = ids.length === 1 ? bw.secrets.find(s => s.id === ids[0]).name : `${ids.length} secrets`;
   if (fid === undefined) {
-    const dest = await ask({title: `Move ${what}`, options: [...bw.folders.map(f => [f.id, f.name]), ['', 'No folder']], ok: 'Continue'});
+    const options = [...bw.folders.map(f => [f.id, f.name]), ['', 'No folder']];
+    const destinations = options.filter(([id]) => bw.secrets.some(s => ids.includes(s.id) && (s.folder || '') !== id));
+    if (!destinations.length) return toast('Create a folder first to move secrets into it.');
+    const dest = await ask({title: `Move ${what}`, options: destinations, ok: 'Continue'});
     if (!dest) return;
     fid = dest.option;
   }
   const target = bw.folders.find(f => f.id === fid);
   const gain = target ? bw.keys.filter(k => bwAllowed(target, k)).map(k => `${k.name} (${bwLevel(target, k)})`).join('\n') : '';
-  if (await ask({title: target ? `Move ${what} to ${target.name}?` : `Take ${what} out of its folder?`, body: `${gain ? `These agents get access through the folder:\n${gain}` : 'No agent gets access through the move.'}${bwInherits(target) && ids.some(id => { const s = bw.secrets.find(x => x.id === id); return s.visible == null && !bwVisible(s); }) ? `\n\n${target ? 'The folder is' : 'All secrets are'} requestable: every agent with its own key will see the name.` : ''}\n\nAccess through the previous folder ends. Access set on a secret itself stays.${bw.creation.prefixes ? `\n\nThis also renames ${ids.length === 1 ? 'it' : 'them'} in Bitwarden.` : ''}`, ok: 'Move'})) bwManage({action: 'move', fid, ids});
+  if (await ask({title: target ? `Move ${what} to ${target.name}?` : `Take ${what} out of its folder?`, body: `${gain ? `These agents get access through the folder:\n${gain}` : 'No agent gets access through the move.'}${bwInherits(target) && ids.some(id => { const s = bw.secrets.find(x => x.id === id); return s.visible == null && !bwVisible(s); }) ? `\n\n${target ? 'The folder is' : 'All secrets are'} requestable: every agent with its own key will see the name and purpose.` : ''}\n\nAccess through the previous folder ends. Access set on a secret itself stays.${bw.creation.prefixes ? `\n\nThis also renames ${ids.length === 1 ? 'it' : 'them'} in Bitwarden.` : ''}`, ok: 'Move'})) bwManage({action: 'move', fid, ids});
 }
 async function loadBitwarden() {  // what we already know at once, then what Bitwarden says now
   const known = bw?.enabled && JSON.stringify(bw);
@@ -2392,16 +2566,20 @@ function bwRender(focus = '') {
     return;
   }
   const link = (r, label, hint = '') => `<a class="btn bw-perms" data-permissions="${esc(r.id)}" href="#${bwPath(r.id)}" aria-label="${label} for ${esc(r.name)}">${label}${hint ? ` <small>${hint}</small>` : ''}</a>`;
-  const state = r => r.visible === false && bwInherits(bwParent(r)) ? '<span class="mut">not requestable</span>' : r.visible ? '<span class="mut">requestable</span>' : '';
+  const state = r => `<span class="mut bw-requestable">${bwVisible(r) ? 'requestable' : 'not requestable'}</span>`;
   const count = r => bwCount(keys.filter(k => bwAllowed(r, k)).length, 'agent');
   const panel = r => {
-    const folder = bwParent(r), n = folder && keys.filter(k => bwDirect(r, k)).length;
-    const source = !folder ? count(r) : n ? bwCount(n, 'exception') : 'Inherited from ' + esc(folder.name);
+    const folder = bwParent(r), own = folder ? keys.filter(k => bwDirect(r, k)) : [];
+    // Name the exceptions here. The permissions page compares each one with its folder.
+    const exceptions = own.slice(0, 2).map(k => `${esc(k.name)} · ${bwCells(r, k)[0]}`).join(', ');
+    const source = !folder ? count(r) : !own.length ? 'Inherited from ' + esc(folder.name)
+      : `${own.length === 1 ? 'Exception' : 'Exceptions'}: ${exceptions}${own.length > 2 ? ' and ' + (own.length - 2) + ' more' : ''}`;
     return `<details class="bw-row" data-row="${esc(r.id)}" ${bwOpen.has(r.id) ? 'open' : ''}>
-      <summary>${I.chev}<span class="nm"><span>${esc(r.name)}</span> ${state(r)}</span><span class="mut bw-source">${source}</span>${link(r, 'Permissions')}</summary>
-      <div class="bw-body"><span class="bw-id">ID ${esc(r.id)}</span><div class="bw-acts"><button class="btn" data-user="${esc(r.id)}">Username…</button><button class="btn danger" data-remove="${esc(r.id)}">Delete secret…</button></div></div></details>`;
+      <summary>${I.chev}<span class="nm"><span>${esc(r.name)}</span> ${state(r)}${r.purpose ? `<span class="bw-purpose">${esc(r.purpose)}</span>` : ''}</span><span class="mut bw-source">${source}</span>${link(r, 'Permissions')}</summary>
+      <div class="bw-body">${r.reference ? `<div class="bw-reference"><code>${esc(r.reference)}</code><button class="lnk" data-copy-ref="${esc(r.reference)}">Copy reference</button></div>` : ''}
+        <span class="bw-id">ID ${esc(r.id)}</span><div class="bw-acts"><button class="btn" data-purpose="${esc(r.id)}">${r.purpose ? 'Edit' : 'Add'} purpose…</button><button class="btn" data-move-one="${esc(r.id)}">Move to…</button><button class="btn" data-user="${esc(r.id)}">Username…</button><button class="btn danger" data-remove="${esc(r.id)}">Delete secret…</button></div></div></details>`;
   };
-  const items = fid => secrets.filter(s => (bwParent(s)?.id || '') === fid).map(s => `<div class="bw-item" data-name="${esc(s.name)}">
+  const items = fid => secrets.filter(s => (bwParent(s)?.id || '') === fid).map(s => `<div class="bw-item" data-name="${esc(s.name)}" data-purpose-text="${esc(s.purpose || '')}" data-ref="${esc(s.reference || '')}">
     <input type="checkbox" aria-label="Select ${esc(s.name)}" value="${esc(s.id)}">${panel(s)}</div>`).join('');
   // the arrow folds a folder's secrets, its name opens the folder: the same as in the sidebar
   const group = f => `<details class="bw-group bw-row bw-fold" data-fold="${esc(f?.id || '')}" data-name="${esc(f?.name || '')}" ${bwUnfolded.has(f?.id || '') ? 'open' : ''}>
@@ -2414,10 +2592,10 @@ function bwRender(focus = '') {
   const requests = !at && pending.length ? `<p><a href="#/inbox" style="color:var(--acc)">${pending.length} request${pending.length === 1 ? '' : 's'} waiting in your Inbox</a></p>` : '';
   box.innerHTML = `${requests}${at ? `<div class="bw-defaults"><div>Folder permissions<small>${count(at)} · Applies to current and future secrets</small></div>${link(at, 'Manage permissions')}</div>` : ''}
     <div class="bw-tools" ${shown.length || agents ? '' : 'hidden'}>${at ? '' : `<div class="seg" role="group" aria-label="Show access">${[['', 'By secret'], ['agents', 'By agent']].map(([v, t]) => `<button data-by="${v}" aria-pressed="${agents === !!v}">${t}</button>`).join('')}</div>`}
-      <input class="txt" type="search" aria-label="Find ${agents ? 'an agent' : 'a secret'}" placeholder="Find ${agents ? 'an agent' : 'a secret'}…" id="bw-search">
+      <input class="txt" type="search" aria-label="Find ${agents ? 'an agent' : 'a secret'}" placeholder="${agents ? 'Find an agent' : 'Find by name, purpose or reference'}…" id="bw-search">
       <button class="btn" data-move hidden>Move selected</button><button class="btn danger" data-remove-sel hidden>Delete selected</button></div>
     <div id="bw-items">${agents ? `<div class="bw-group">${keys.map(agent).join('')}</div>` : at ? `<div class="bw-group">${items(at.id)}</div>` : folders.map(group).join('') + (!loose ? '' : folders.length ? group() : `<div class="bw-group">${loose}</div>`)}</div>
-    <p class="note-msg" data-empty hidden>${shown.length ? `No ${what} with that name.` : agents ? 'No agents yet. Give each one its own key under <a href="#/keys" style="color:var(--acc)">API keys</a>.' : at ? 'This folder is empty. Choose New secret to add one, or drag one onto the folder in the sidebar.' : 'No secrets yet. Choose New secret to add the first one.'}</p>
+    <p class="note-msg" data-empty hidden>${shown.length ? `No matching ${what}.` : agents ? 'No agents yet. Give each one its own key under <a href="#/keys" style="color:var(--acc)">API keys</a>.' : at ? 'This folder is empty. Choose New secret to add one, or drag one onto the folder in the sidebar.' : 'No secrets yet. Choose New secret to add the first one.'}</p>
     ${at || agents ? '' : `<div class="bw-defaults"><div>Secret defaults<small>Requests ${creation.all ? 'on' : 'off'} · ${count(creation)} can add secrets</small></div>${link(creation, 'Manage defaults')}</div>`}
     ${at ? '' : `<div class="bw-foot"><span>Your secrets are stored in <a href="https://vault.bitwarden.${region === 'us' ? 'com' : 'eu'}/#/sm" target="_blank" rel="noopener" style="color:var(--acc)">Bitwarden ${esc(region.toUpperCase())}</a>. To change a value, do it there.</span><button class="lnk" data-refresh>Refresh</button><button class="lnk" data-bwset>Bitwarden settings</button></div>
     <div id="bw-sync" role="status">${bwBusy || bwFix() || (creation.can_restore ? '<button class="btn" data-restore-folders>Restore folders from Bitwarden…</button>' : '')}</div>`}`;
@@ -2428,7 +2606,7 @@ function bwRender(focus = '') {
     bwQuery = search.value; const q = bwQuery.trim().toLowerCase();
     for (const g of $$('#bw-items .bw-group')) {
       const all = (g.dataset.name || '').toLowerCase().includes(q);  // a folder's name brings up everything in it
-      for (const i of g.querySelectorAll('.bw-item')) i.hidden = !all && !i.dataset.name.toLowerCase().includes(q);
+      for (const i of g.querySelectorAll('.bw-item')) i.hidden = !all && !i.dataset.name.toLowerCase().includes(q) && !i.dataset.ref?.includes(q) && !i.dataset.purposeText?.toLowerCase().includes(q);
       g.hidden = !!q && !all && !g.querySelector('.bw-item:not([hidden])');
       if (g.dataset.fold !== undefined) g.open = !!q || bwUnfolded.has(g.dataset.fold);  // a search looks inside folded folders too
     }
@@ -2449,6 +2627,9 @@ function bwRender(focus = '') {
     box.querySelector('[data-bwset]').onclick = () => { settab = 'agents'; openSettings(); };
   }
   move.onclick = () => bwMove(checked()); remove.onclick = () => bwRemove(checked());
+  for (const el of box.querySelectorAll('[data-copy-ref]')) el.onclick = () => copyText(el.dataset.copyRef, 'Secret reference copied');
+  for (const el of box.querySelectorAll('[data-move-one]')) el.onclick = () => bwMove([el.dataset.moveOne]);
+  for (const el of box.querySelectorAll('[data-purpose]')) el.onclick = () => bwPurpose(el.dataset.purpose);
   for (const el of box.querySelectorAll('[data-user]')) el.onclick = () => bwUsername(el.dataset.user);
   for (const el of box.querySelectorAll('[data-remove]')) el.onclick = () => bwRemove([el.dataset.remove]);
 }
@@ -2468,20 +2649,29 @@ function bwPermissions(box, target, at, byAgent, focus) {
     : 'Changes here affect only this secret.';
   const label = byAgent ? 'Access to secrets and folders' : defaults ? 'Agents that may add secrets' : 'Agent access';
   const lines = bwListed(id);
+  const exceptions = lines.filter(({r, k}) => bwParent(r) && bwDirect(r, k)).length;
   box.innerHTML = `<p class="bw-scope">${scope}</p>
-    <div class="bw-heading"><h2>${label}</h2>${lines.length > 6 ? `<input class="txt" type="search" aria-label="Filter permissions" placeholder="${byAgent ? 'Find a secret or folder' : 'Find an agent'}…">` : ''}</div>
+    <div class="bw-heading"><h2>${label}</h2>
+      ${exceptions ? `<button class="btn" data-exceptions aria-pressed="false">Exceptions only (${exceptions})</button>` : ''}
+      ${lines.length > 6 ? `<input class="txt" type="search" aria-label="Filter permissions" placeholder="${byAgent ? 'Find a secret or folder' : 'Find an agent'}…">` : ''}</div>
     ${lines.length ? '<p class="bw-caption">Select one or more rows to change or remove access.</p>' : ''}
     ${bwList(id, lines)}
     ${byAgent ? '' : `<div class="bw-scope">${bwOpt(target)}</div>`}`;
   const acc = box.querySelector('[data-acc]'), filter = box.querySelector('input[type=search]');
   bwBar(acc);
-  if (filter) filter.oninput = () => {
-    const q = filter.value.trim().toLowerCase();
+  const toggle = box.querySelector('[data-exceptions]');
+  const applyFilter = () => {
+    const q = filter?.value.trim().toLowerCase() || '', only = toggle?.getAttribute('aria-pressed') === 'true';
     for (const line of acc.querySelectorAll('.bw-line')) {
-      line.hidden = !line.children[1].textContent.toLowerCase().includes(q);
+      line.hidden = (only && !line.hasAttribute('data-exception')) || !line.children[1].textContent.toLowerCase().includes(q);
       if (line.hidden) line.querySelector('input').checked = false;
     }
     bwBar(acc);
+  };
+  if (filter) filter.oninput = applyFilter;
+  if (toggle) toggle.onclick = () => {
+    toggle.setAttribute('aria-pressed', toggle.getAttribute('aria-pressed') !== 'true');
+    applyFilter();
   };
   if (focus === 'permissions') head.querySelector('h1').focus();
   for (const el of box.querySelectorAll('[data-visible]')) el.onchange = () => bwSave([{sid: el.dataset.visible, mode: el.checked ? 'show' : 'hide'}], `[data-visible="${el.dataset.visible}"]`);
@@ -2764,6 +2954,11 @@ $('#set-jmonths').onchange = () => { settings.journalMonths = $('#set-jmonths').
 $('#set-taskcount').onchange = () => { settings.taskCount = $('#set-taskcount').checked; store.settings = JSON.stringify(settings); refreshCounts().catch(() => {}); };
 $('#set-homeask').onchange = () => { settings.homeAsk = $('#set-homeask').checked; store.settings = JSON.stringify(settings); $('#homeask').hidden = !settings.homeAsk; };
 $('#homeask').hidden = settings.homeAsk === false;
+for (const b of $$('.quick button')) {
+  const action = document.getElementById(b.dataset.quick);
+  b.prepend(action.querySelector('svg').cloneNode(true));
+  b.onclick = () => action.click();
+}
 $('#homeask').onsubmit = async e => {  // hand the question to the chat view and send it there
   e.preventDefault(); const inp = $('#homeask input'), q = inp.value.trim(); if (!q) return;
   await newChat(); await loadModels(); inp.value = ''; $('#ask').value = q; $('#chatform').requestSubmit();
@@ -2893,11 +3088,11 @@ function dueBrief(xs, today) {
     + xs.map(one).join('\n\n')
     + `\n\nStart with read_note on each note for the context. Ask me before doing anything you can't undo, and tell me what you changed.`;
 }
-async function copyText(t) {
+async function copyText(t, message = 'Copied: paste it to your AI agent') {
   try { await navigator.clipboard.writeText(t); }
   catch { const a = Object.assign(document.createElement('textarea'), {value: t}); document.body.append(a); a.select();  // plain-http pages have no clipboard API
     const ok = document.execCommand('copy'); a.remove(); if (!ok) return toast('Copying was blocked by the browser', 'bad'); }
-  toast('Copied: paste it to your AI agent');
+  toast(message);
 }
 document.addEventListener('click', async e => { const b = e.target.closest('.dcopy, .dcopyall, .dpush'); if (!b) return; e.stopPropagation();
   const l = dueShown[b.dataset.dl]; if (!l) return;
@@ -2943,7 +3138,10 @@ function renderTasks() {
     return `<div class="tgrp" data-side="${t.side}" data-path="${esc(t.path)}"><div class="tnote">${t.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name.replace(/\.md$/, ''))}</div>
         ${rows.map(i => `<div class="titem${i.done ? ' done' : ''}"><input type="checkbox" data-t="${taskRows.indexOf(i)}" aria-label="Done" title="Mark done (writes [x] into the note)"${i.done ? ' checked' : ''}><span class="tx">${md(i.text, t.side)}</span>${i.due ? dueTag({kind: 'task', date: i.due}, du.today) : ''}${i.section ? `<span class="sec">${esc(i.section)}</span>` : ''}${assign(i)}</div>`).join('')}</div>`; }).join('');
   $('#v-tasks').innerHTML = `<div class="page"><h1>Tasks</h1>
-    <div class="sub">${n} open item${n === 1 ? '' : 's'} in ${r.length} note${r.length === 1 ? '' : 's'}: unchecked boxes, and bullets under "Open items", "TODO" or "Next steps" (archive and channels left out). End a task with <code>📅 YYYY-MM-DD</code> to date it, or write <code>@name</code> in it to give it to an agent; a whole note can have <code>due:</code> or <code>review:</code>.</div>
+    <div class="sub">${n} open item${n === 1 ? '' : 's'} in ${r.length} note${r.length === 1 ? '' : 's'}.</div>
+    <details class="guide"><summary>How tasks, dates and assignments work</summary>
+      <p>Tasks come from unchecked boxes and bullets under “Open items”, “TODO” or “Next steps”. Archived notes and channels are excluded.</p>
+      <p>Add <code>@name</code> to assign a task. End it with <code>📅 YYYY-MM-DD</code> to set a deadline. Use <code>due:</code> or <code>review:</code> for a whole note.</p></details>
     ${chips}
     ${dated.length ? `<div class="glabel">Dated</div><div class="dlist">${showMentions(dueRows(dated, du.today, 'tasks'), keys)}</div><div class="glabel">By note</div>` : ''}
     ${groups || `<p class="note-msg">${taskWho ? 'Nothing open for this filter.' : 'Nothing open.'}</p>`}</div>`;
@@ -3566,7 +3764,7 @@ async function loadInbox(auto) {  // auto: redrawn under the owner's eyes, so ti
   const parts = c => [...c.querySelectorAll('button, input, summary')], had = auto && document.activeElement?.closest('#v-inbox .drow, #v-inbox .icard');
   const place = had && [id(had), parts(had).indexOf(document.activeElement)], unfolded = auto ? cards().filter(c => c.querySelector('details[open]')).map(id) : [];
   $('#v-inbox').innerHTML = `<div class="page"><h1>Inbox</h1>
-    <div class="sub">${what}. The suggested folders are where the most similar notes live.</div>${dueHtml}${waiting}
+    <div class="sub">${what}. ${inboxRows.some(n => n.suggest.length) ? 'Suggested folders contain similar notes.' : ''}</div>${dueHtml}${waiting}
     ${inboxRows.map((n, i) => `<div class="icard" data-i="${i}"><div class="t" data-open>${n.side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(n.side)}/${esc(split(n.path)[0])}</span>${esc(split(n.path)[1])}</div>
       <div class="pv">${esc(n.preview.replace(/^# .*\n+/, ''))}</div>
       <div class="acts">${n.suggest.map(d => `<button class="btn" data-to="${esc(d)}" title="Move to ${esc(n.side + '/' + d)}">${I.folder.replace('class="i"', 'class="i sm"')}${esc(d)}</button>`).join('')}
@@ -3642,7 +3840,7 @@ const agentTabs = () => '<h1 class="atitle">Agent stats</h1>';
 let liveTimer = 0;
 const live = {recs: [], key: '', kind: '', paused: false, unseen: 0, lastShown: null, ready: false};
 const LKIND = t => ['search', 'grep_notes', 'list_notes', 'related_notes'].includes(t) ? 'search'
-  : ['write_note', 'edit_note', 'append_note', 'update_properties', 'move_note', 'roll_over_log', 'create_secret', 'update_secret', 'request_secret', 'request_create_secret', 'secret_access', 'secret_folder', 'secret_create', 'secret_username', 'secret_delete'].includes(t) ? 'write' : 'read';
+  : ['write_note', 'edit_note', 'append_note', 'update_properties', 'move_note', 'roll_over_log', 'create_secret', 'update_secret', 'request_secret', 'request_create_secret', 'secret_access', 'secret_folder', 'secret_create', 'secret_username', 'set_secret_purpose', 'secret_purpose', 'secret_delete'].includes(t) ? 'write' : 'read';
 function liveStop() { clearTimeout(liveTimer); }
 function liveText(r) {
   const a = r.args || {}, n = x => x ? `<a href="#mcp/${enc(x)}">${esc(x)}</a>` : '?', q = `“${esc(a.query || '')}”`;
@@ -3666,6 +3864,8 @@ function liveText(r) {
         dismiss: `dismissed the request from ${k} for ${s}`, once: `let ${k} add one secret`}[a.mode] || `gave ${k} ${a.sid === 'create' ? '' : a.mode === 'write' ? 'read/write ' : 'read '}access to ${s}`; },
     secret_folder: () => ({new: 'created the secret folder ', rename: 'renamed the secret folder ', delete: 'deleted a secret folder', move: a.fid ? 'moved secrets to ' : 'took secrets out of their folder'}[a.action] || 'changed a secret folder ') + (a.action === 'delete' || !a.fid ? '' : sec(a.fid)),
     secret_create: () => 'created the secret ' + sec(a.sid) + (a.fid ? ' in ' + sec(a.fid) : ''),
+    set_secret_purpose: () => 'changed the purpose of ' + sec(r.secret_id),
+    secret_purpose: () => 'changed the purpose of ' + sec(a.sid),
     secret_username: () => 'changed the username of ' + sec(a.sid),
     secret_delete: () => 'deleted secrets',
     wait_for_change: () => `listened for changes in ${n(a.path)}`, whoami: () => 'checked in', current_datetime: () => 'asked for the date and time'};
@@ -4008,14 +4208,22 @@ function renderTable() {
   const sorted = [...rows].sort((a, b) => { const x = txt(val(a, sort)), y = txt(val(b, sort));
     return !x !== !y ? (x ? -1 : 1) : dir * x.localeCompare(y, undefined, {numeric: true, sensitivity: 'base'}); });  // blanks last
   const cell = v => Array.isArray(v) ? v.map(x => `<span class="chip">${esc(String(x))}</span>`).join('') : esc(txt(v));
-  const th = c => `<th data-col="${esc(c)}"${c === sort ? ` aria-sort="${dir > 0 ? 'ascending' : 'descending'}"` : ''}>${esc(c)}${c === sort ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+  const th = c => `<th data-col="${esc(c)}"${c === sort ? ` aria-sort="${dir > 0 ? 'ascending' : 'descending'}"` : ''}><button>${esc(c)}${c === sort ? (dir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`;
   $('#v-table').innerHTML = `<div class="page"><h1>${esc(folder)}/</h1><div class="sub">${rows.length} note${rows.length === 1 ? '' : 's'} in ${esc(side)}/${esc(folder)}/ with their properties. Click a column to sort.</div>
-    <table class="ptable"><thead><tr>${['name', ...cols].map(th).join('')}</tr></thead>
-    <tbody>${sorted.map(r => `<tr data-path="${esc(r.path)}"><td>${esc(val(r, 'name'))}</td>${cols.map(c => `<td>${cell(r.props[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    <div class="table-scroll" role="region" aria-label="Note properties" tabindex="0"><table class="ptable"><thead><tr>${['name', ...cols].map(th).join('')}</tr></thead>
+    <tbody>${sorted.map(r => `<tr data-path="${esc(r.path)}"><td><a href="#${side}/${enc(r.path)}">${esc(val(r, 'name'))}</a></td>${cols.map(c => `<td>${cell(r.props[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
 }
 $('#v-table').onclick = e => {
   const h = e.target.closest('th[data-col]');
-  if (h) { tableState.dir = tableState.sort === h.dataset.col ? -tableState.dir : 1; tableState.sort = h.dataset.col; return renderTable(); }
+  if (h) {
+    const scroll = h.closest('.table-scroll').scrollLeft;
+    tableState.dir = tableState.sort === h.dataset.col ? -tableState.dir : 1; tableState.sort = h.dataset.col;
+    renderTable();
+    $('#v-table .table-scroll').scrollLeft = scroll;
+    $('#v-table th[aria-sort] button').focus({preventScroll:true});
+    return;
+  }
+  if (e.target.closest('a')) return;
   const tr = e.target.closest('tr[data-path]'); if (tr) openNote(tableState.side, tr.dataset.path);
 };
 // ---------- folder view: clicking a folder's name in the tree (or mcp/private) shows what's in it ----------

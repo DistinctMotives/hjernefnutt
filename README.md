@@ -204,7 +204,8 @@ sync. What isn't in git lives in `FILES_DIR`:
 - `shared/` and `private/`: uploaded documents
 - `api-keys.json` (hashed keys), `owner-password.json`, `session-secret.json`, `prefs.json`
 - `bitwarden-connection.json` (only with Bitwarden connected): the machine account token in plaintext, so protect your
-  backups. `bitwarden-<organization>-<project>.json` holds the folders and who may use what, never secret values.
+  backups. `bitwarden-<organization>-<project>.json` holds folders, secret purposes and access rules.
+  Restore `bitwarden-references.json` alongside it to preserve short secret references in notes, including reserved IDs.
 - `push.json` (only with popups turned on): this server's key for push notifications and the address of each device.
 - `secret-patterns.txt` (optional): extra regexes, one per line (`#` comments), that MCP writes may not contain,
   on top of the built-in token and key patterns. Read at startup.
