@@ -2,6 +2,12 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.116 (2026-12-31)
+
+- Choose **Folder permissions** beside a folder or **Permissions** beside a secret. Each opens a dedicated page. Secrets show whether they inherit folder access or have exceptions.
+- **By agent** opens the same controls for one agent. Filter long lists by name and use **Select all** to change or remove access for the visible matches. Filtering clears hidden selections.
+- **Manage defaults** brings together access requests and permission to add secrets. Existing permissions stay the same.
+
 ## 0.0.115 (2026-12-31)
 
 - Folders and secrets open with access folded into one line that shows who has it. Open **Access** to see and change the list, with the **Requestable** switch.
