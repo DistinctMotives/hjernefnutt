@@ -2,6 +2,12 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.118 (2026-12-31)
+
+- Agents with read access can use `propose_secret_change` to suggest a new name, purpose, username or value. You can edit and approve the changes or reject them in the Inbox. Approval leaves the agent’s permissions unchanged.
+- Proposed values stay hidden until you choose to reveal them. Notifications show no secret details. Pending proposals stay in server memory and expire after one hour or a restart.
+- Approval rechecks the agent’s access and the original secret. If the secret changed, request a fresh proposal. Updating a stored value does not rotate the credential at its source.
+
 ## 0.0.117 (2026-12-31)
 
 - Add a **Purpose** to help agents choose the right secret before requesting access. Agents can search with `list_secrets(query="staging deploy")`. Agents with write access can edit the purpose without reading or replacing the credential.
