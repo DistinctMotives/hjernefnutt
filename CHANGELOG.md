@@ -2,6 +2,15 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.112 (2026-12-31)
+
+- Library updates for the web UI and the server, including the ones meant for 0.0.111.
+- Automatic dependency releases now write their own entry here. Without it their image build failed, as it did for 0.0.111 and 0.0.84.
+
+## 0.0.111 (2026-12-30)
+
+No image was published for this version; use 0.0.112.
+
 ## 0.0.110 (2026-12-30)
 
 - No more popups saying that no secret requests are waiting. They came when you had already answered on another device before the push arrived. Now nothing is shown, and old request popups on that device go away.
