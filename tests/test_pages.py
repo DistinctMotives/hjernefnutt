@@ -330,65 +330,150 @@ def test_inbox_follows_along(server):
         page.context.close()
 
 
-def test_checked_out_secrets(server):
-    """The Secrets page lists each key's access with the time left, soonest first, and revokes from there."""
+def secrets_page(page, server, keys, rows):
+    """Simulated secrets that answer like bitwarden.py's set_access. Returns the list of what the page has sent."""
+    saved = []
+
+    def access(route):
+        d = route.request.post_data_json
+        saved.append(d)
+        row = next(r for r in rows if r["id"] == d["sid"])
+        grants, mode = row.setdefault("grants", {}), d["mode"]
+        if mode == "block" or mode == "deny" and row.get("folder"):
+            grants[d["kid"]] = {"mode": "block"}
+        elif mode in ("deny", "inherit"):
+            grants.pop(d["kid"], None)
+        else:
+            grants[d["kid"]] = {"mode": mode, "until": int(time.time()) + d["minutes"] * 60 if d["minutes"] else None}
+        route.fulfill(json={"ok": True})
+
+    page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={"enabled": True, "keys": keys, "rows": rows}))
+    page.route("**/api/bitwarden/access", access)
+    login(page, server)
+    page.wait_for_function("typeof DIR !== 'undefined' && !!DIR")
+    page.evaluate("DIR.bitwarden = true")  # the server may run without the SDK, as in CI
+    page.evaluate("bwCatalog()")
+    return saved
+
+
+READ = {"mode": "read", "until": None}
+
+
+def test_remove_many_agents_from_one_secret_or_folder(server):
+    """Tick agents, then Remove access: from a folder with what they have inside it, or from one secret in it."""
     with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
         page = browser.new_page()
-        login(page, server)
-        if not page.evaluate("DIR.bitwarden"):
-            pytest.skip("needs the Bitwarden SDK")
-        now, saved = int(time.time()), []
-        fid, inside, alone = "folder:" + str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
-        grant = lambda minutes: {"mode": "read", "until": now + minutes * 60 if minutes else None}
-        rows = [{"id": "create", "name": "Create new secrets"}, {"id": fid, "name": "Media", "grants": {"k2": grant(3000)}},
-                {"id": inside, "name": "INSIDE", "folder": fid, "grants": {"k1": grant(150), "k2": grant(20)}},
-                {"id": alone, "name": "ALONE", "grants": {"k1": grant(0), "k2": grant(-5)}}]
-        keys = [{"id": "k1", "name": "scout"}, {"id": "k2", "name": "coder"}]
-        page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={"enabled": True, "keys": keys, "rows": rows}))
-
-        def access(route):
-            saved.append(route.request.post_data_json)
-            next(r for r in rows if r["id"] == saved[-1]["sid"])["grants"].pop(saved[-1]["kid"])
-            route.fulfill(json={"ok": True})
-
-        page.route("**/api/bitwarden/access", access)
-        page.goto(server + "/#/secrets")
-        page.reload()
-        lines = page.locator("#bw-now > .bw-list .bw-line")
-        sync_api.expect(lines).to_have_count(3)
-        for i, (who, what, left) in enumerate([("coder", "INSIDE", "20 min left"), ("scout", "INSIDE", "2 h 30 min left"), ("coder", "Media", "2 days left")]):
-            assert all(x in lines.nth(i).inner_text() for x in (who, what, left)), lines.nth(i).inner_text()
-        page.locator("#bw-now summary").click()  # permanent access is folded away
-        sync_api.expect(page.locator("#bw-now details .bw-line")).to_contain_text("ALONE")
-        lines.nth(0).get_by_text("Revoke").click()
-        sync_api.expect(lines).to_have_count(2)
-        lines.nth(0).get_by_text("Revoke").click()
-        sync_api.expect(lines).to_have_count(1)
-        # the folder lets coder in too, so it has to be blocked; scout has nothing but its own grant
-        assert [(x["kid"], x["mode"]) for x in saved] == [("k2", "deny"), ("k1", "inherit")]
+        fid, sid = "folder:" + str(uuid.uuid4()), str(uuid.uuid4())
+        rows = [{"id": "create", "name": "Create new secrets"}, {"id": fid, "name": "Media", "grants": {"k1": READ, "k2": READ, "k3": READ}},
+                {"id": sid, "name": "INSIDE", "folder": fid, "grants": {"k1": READ, "k3": READ, "k4": READ}}]
+        keys = [{"id": "k1", "name": "scout"}, {"id": "k2", "name": "coder"}, {"id": "k3", "name": "laptop"}, {"id": "k4", "name": "other"}]
+        saved = secrets_page(page, server, keys, rows)
+        page.evaluate("id => { location.hash = '#/secrets/' + id.slice(7) }", fid)
+        dialog, toast = page.locator("#bw-dlg"), page.locator(".toast").last
+        page.locator(f'[data-row="{sid}"] > summary').click()
+        secret, folder = page.locator(f'[data-acc="{sid}"]'), page.locator(f'[data-acc="{fid}"]')
+        # one secret: whoever the folder lets in is blocked from it, the other just loses its own access
+        sync_api.expect(secret.get_by_role("button")).to_have_count(0)  # everyone has it: nothing to give
+        secret.get_by_label("coder").check()
+        secret.get_by_label("other").check()
+        sync_api.expect(secret.locator(".bw-bar")).to_contain_text("2 selected")
+        secret.get_by_role("button", name="Remove access").click()
+        sync_api.expect(dialog.get_by_role("listitem")).to_have_text(["coderblocked here, keeps the rest of Media", "otherRead, permanent"])
+        sync_api.expect(dialog.locator('[name="inside"]')).to_have_count(0)
+        dialog.get_by_text("Remove access", exact=True).click()
+        sync_api.expect(toast).to_have_text("2 agents lost access to INSIDE.")
+        assert [(d["sid"], d["kid"], d["mode"]) for d in saved] == [(sid, "k2", "deny"), (sid, "k4", "inherit")]
+        # a blocked agent has nothing to remove, but can get the folder's access back
+        secret.get_by_label("coder").check()
+        sync_api.expect(secret.get_by_role("button", name="Remove access")).to_be_hidden()
+        secret.get_by_role("button", name="Change…").click()
+        sync_api.expect(dialog.locator('[name="access"]')).to_have_value("inherit")
+        sync_api.expect(dialog).to_contain_text("From the folder: coder Read, permanent.")
+        dialog.get_by_text("Save", exact=True).click()
+        sync_api.expect(dialog).to_have_count(0)
+        assert saved[-1] == {"sid": sid, "kid": "k2", "mode": "inherit"}
+        saved.clear()
+        # the folder: also what the ticked agents were given on the secrets in it, and nobody else's
+        folder.locator("[data-all]").check()
+        folder.get_by_label("laptop").uncheck()
+        folder.get_by_role("button", name="Remove access").click()
+        sync_api.expect(dialog.locator('[name="inside"]')).to_be_checked()
+        sync_api.expect(dialog).to_contain_text("scout: INSIDE")
+        dialog.get_by_text("Remove access", exact=True).click()
+        sync_api.expect(toast).to_have_text("2 agents lost access to Media.")
+        assert sorted((d["sid"], d["kid"], d["mode"]) for d in saved) == sorted([(fid, "k1", "deny"), (fid, "k2", "deny"), (sid, "k1", "inherit")])
+        sync_api.expect(folder.locator("[data-all]")).to_be_focused()  # the keyboard stays with the list
         page.context.close()
 
 
-def test_folder_access_for_several_agents(server):
-    """One dialog gives any number of agents access. A read-only key among them gets read, whatever the others get."""
+def test_remove_many_secrets_from_one_agent(server):
+    """By agent: everything one agent was given, what ends first on top, and any of it removed in one go."""
     with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
         page = browser.new_page()
-        login(page, server)
-        fid, saved = "folder:" + str(uuid.uuid4()), []
-        rows = [{"id": "create", "name": "Create new secrets"}, {"id": fid, "name": "Media", "grants": {"k0": {"mode": "read", "until": None}}}]
-        keys = [{"id": "k0", "name": "has it"}, {"id": "k1", "name": "scout"}, {"id": "k2", "name": "coder"}, {"id": "k3", "name": "reader", "readonly": True}]
-        page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={"enabled": True, "keys": keys, "rows": rows}))
-
-        def access(route):
-            saved.append(route.request.post_data_json)
-            route.fulfill(json={"ok": True})
-
-        page.route("**/api/bitwarden/access", access)
-        page.evaluate("DIR.bitwarden = true")
-        page.evaluate("bwCatalog()")
-        page.evaluate("id => bwAccess(id)", fid)
+        now = int(time.time())
+        fid, inside, alone = "folder:" + str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+        timed = lambda minutes: {"mode": "read", "until": now + minutes * 60}
+        rows = [{"id": "create", "name": "Create new secrets", "grants": {"k1": {"mode": "write", "until": None}}},
+                {"id": fid, "name": "Media", "grants": {"k1": timed(3000), "k2": READ}},
+                {"id": inside, "name": "INSIDE", "folder": fid, "grants": {"k1": timed(20)}},
+                {"id": alone, "name": "ALONE", "grants": {"k1": READ, "k2": timed(-5)}}]
+        saved = secrets_page(page, server, [{"id": "k1", "name": "scout"}, {"id": "k2", "name": "coder"}], rows)
+        page.evaluate("location.hash = '#/secrets'")
+        page.get_by_role("button", name="By agent").click()
+        assert page.url.endswith("#/secrets/agents")
+        sync_api.expect(page.get_by_role("button", name="By agent")).to_be_focused()
+        row = page.locator('[data-row="k1"]')
+        sync_api.expect(row.locator(".bw-who")).to_contain_text("1 folder, 2 secrets, may add secrets")
+        sync_api.expect(row.locator(".bw-who")).to_contain_text("20 min left")
+        row.locator("summary").click()
+        lines = row.locator(".bw-line")
+        sync_api.expect(lines).to_have_count(4)
+        for i, (what, left) in enumerate([("INSIDE in Media", "20 min left"), ("Media 1 secret", "2 days left"), ("ALONE", "Permanent"), ("New secrets", "Permanent")]):
+            assert what in lines.nth(i).inner_text() and left in lines.nth(i).inner_text(), lines.nth(i).inner_text()
+        # access that ends while its row is ticked: the list is drawn again instead of offering to change it
+        lines.nth(0).click()
+        page.evaluate("id => { bw.secrets.find(s => s.id === id).grants.k1.until = 1 }", inside)
+        row.get_by_role("button", name="Change…").click()
+        sync_api.expect(lines).to_have_count(3)
+        sync_api.expect(page.locator("#bw-dlg")).to_have_count(0)
+        page.evaluate("bwRefresh()")
+        sync_api.expect(lines).to_have_count(4)
+        # a new end time for several at once leaves what each may do alone
+        lines.nth(0).click()  # the whole row ticks
+        lines.nth(3).click()
+        row.get_by_role("button", name="Change…").click()
         dialog = page.locator("#bw-dlg")
-        give, every, boxes = dialog.get_by_text("Give access", exact=True), dialog.get_by_label("Select all"), dialog.locator('[name="kid"]')
+        sync_api.expect(dialog.locator("[data-go]")).to_be_disabled()  # nothing changed yet
+        dialog.locator('[name="minutes"]').select_option("1440")
+        dialog.locator("[data-go]").click()
+        sync_api.expect(dialog).to_have_count(0)
+        assert sorted((d["sid"], d["mode"], d["minutes"]) for d in saved) == sorted([(inside, "read", 1440), ("create", "write", 1440)])
+        saved.clear()
+        row.locator("[data-all]").check()
+        row.get_by_role("button", name="Remove access").click()
+        sync_api.expect(dialog).to_contain_text("Remove scout’s access to 1 folder, 2 secrets and adding secrets?")
+        sync_api.expect(dialog.get_by_role("listitem")).to_have_count(4)
+        dialog.get_by_text("Remove access", exact=True).click()
+        sync_api.expect(row).to_contain_text("It has no access.")
+        # the folder goes first, and its secret isn't left blocked by an exception nobody asked for
+        assert saved[0] == {"sid": fid, "kid": "k1", "mode": "deny"}
+        assert {(d["sid"], d["mode"]) for d in saved[1:]} == {(inside, "inherit"), (alone, "inherit"), ("create", "deny")}
+        assert {d["kid"] for d in saved} == {"k1"} and rows[1]["grants"] == {"k2": READ}
+        page.context.close()
+
+
+def test_give_access_to_several(server):
+    """One dialog gives any number of agents access, or one agent any number of secrets. A read-only key gets read, whatever the others get."""
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        fid, sid = "folder:" + str(uuid.uuid4()), str(uuid.uuid4())
+        rows = [{"id": "create", "name": "Create new secrets"}, {"id": fid, "name": "Media", "grants": {"k0": READ}}, {"id": sid, "name": "ALONE"}]
+        keys = [{"id": "k0", "name": "has it"}, {"id": "k1", "name": "scout"}, {"id": "k2", "name": "coder"}, {"id": "k3", "name": "reader", "readonly": True}]
+        saved = secrets_page(page, server, keys, rows)
+        page.evaluate("id => { location.hash = '#/secrets/' + id.slice(7) }", fid)
+        page.locator(f'[data-acc="{fid}"] [data-give]').click()
+        dialog = page.locator("#bw-dlg")
+        give, every, boxes = dialog.locator("[data-go]"), dialog.get_by_label("Select all"), dialog.locator('[name="pick"]')
         sync_api.expect(boxes).to_have_count(3)  # not the one that has access
         sync_api.expect(give).to_be_disabled()
         sync_api.expect(every).to_be_focused()
@@ -397,9 +482,6 @@ def test_folder_access_for_several_agents(server):
         every.check()
         boxes.nth(0).uncheck()
         sync_api.expect(every).not_to_be_checked()
-        every.check()
-        sync_api.expect(boxes.nth(0)).to_be_checked()
-        boxes.nth(0).uncheck()
         dialog.locator('[name="access"]').select_option("write")
         dialog.locator('[name="minutes"]').select_option("0")
         sync_api.expect(dialog.locator("legend")).to_have_text("Agents2 of 3 selected")
@@ -407,78 +489,27 @@ def test_folder_access_for_several_agents(server):
         sync_api.expect(page.locator(".toast")).to_have_text("2 agents can now use Media.")
         sync_api.expect(dialog).to_have_count(0)
         assert saved == [{"sid": fid, "kid": "k2", "mode": "write", "minutes": 0}, {"sid": fid, "kid": "k3", "mode": "read", "minutes": 0}]
-        # a folder many agents can use keeps room for its own name
-        keys += [{"id": f"m{i}", "name": f"agent-{i}"} for i in range(8)]
-        rows[1]["grants"] = {k["id"]: {"mode": "read", "until": None} for k in keys}
-        page.goto(server + "/#/secrets")
-        page.reload()
-        page.evaluate("DIR.bitwarden = true")
-        page.evaluate("bwCatalog()")
-        sync_api.expect(page.locator(f'[data-fold="{fid}"] .bw-who')).to_contain_text("and 9 more")
-        # on the folder's page the keyboard goes back to the button, not to the Requestable box next to it
-        del rows[1]["grants"]["k1"], rows[1]["grants"]["k2"]
-        page.evaluate("id => { location.hash = '#/secrets/' + id.slice(7) }", fid)
-        page.get_by_role("button", name="Give access…").first.click()
-        boxes.nth(0).check()
-        rows[1]["grants"]["k1"] = {"mode": "read", "until": None}
+        # the other way round, from the agent; "secrets" on the API keys page leads here
+        page.evaluate("openSecrets('agents', 'k1')")
+        page.locator('[data-acc="k1"] [data-give]').click()
+        sync_api.expect(dialog.locator("legend")).to_contain_text("Secrets and folders")
+        every.check()
         give.click()
-        sync_api.expect(page.get_by_role("button", name="Give access…").first).to_be_focused()
-        page.context.close()
-
-
-def test_revoke_access_for_several_agents(server):
-    """One dialog ends any number of agents' access: to a folder, with what they have inside it, or to one secret in it."""
-    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
-        page = browser.new_page()
-        login(page, server)
-        fid, sid, saved = "folder:" + str(uuid.uuid4()), str(uuid.uuid4()), []
-        read = {"mode": "read", "until": None}
-        rows = [{"id": "create", "name": "Create new secrets"}, {"id": fid, "name": "Media", "grants": {"k1": read, "k2": read, "k3": read}},
-                {"id": sid, "name": "INSIDE", "folder": fid, "grants": {"k1": read, "k3": read, "k4": read}}]
-        keys = [{"id": "k1", "name": "scout"}, {"id": "k2", "name": "coder"}, {"id": "k3", "name": "laptop"}, {"id": "k4", "name": "other"}]
-        page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={"enabled": True, "keys": keys, "rows": rows}))
-
-        def access(route):
-            d = route.request.post_data_json
-            saved.append((d["sid"], d["kid"], d["mode"]))
-            row = next(r for r in rows if r["id"] == d["sid"])
-            if d["mode"] == "deny" and row.get("folder"):
-                row["grants"][d["kid"]] = {"mode": "block"}  # as the server does
-            else:
-                row["grants"].pop(d["kid"], None)
-            route.fulfill(json={"ok": True})
-
-        page.route("**/api/bitwarden/access", access)
-        page.evaluate("DIR.bitwarden = true")
-        page.evaluate("bwCatalog()")
-        page.evaluate("id => { location.hash = '#/secrets/' + id.slice(7) }", fid)
-        dialog, open_ = page.locator("#bw-dlg"), page.get_by_role("button", name="Revoke access…")
-        revoke, boxes = dialog.get_by_text("Revoke access", exact=True), dialog.locator('[name="kid"]')
-        # one secret: whoever the folder lets in is blocked from it, the other just loses its own access
-        page.locator(f'[data-row="{sid}"] > summary').click()
-        open_.nth(1).click()
-        sync_api.expect(boxes).to_have_count(4)
-        sync_api.expect(revoke).to_be_disabled()  # nothing is ticked for you
-        sync_api.expect(dialog).to_contain_text("Access from Media stops for this secret only.")
-        sync_api.expect(dialog.locator('[name="inside"]')).to_have_count(0)
-        boxes.nth(1).check()
-        boxes.nth(3).check()
-        revoke.click()
-        sync_api.expect(page.locator(".toast")).to_have_text("2 agents can no longer use INSIDE.")
-        assert saved == [(sid, "k2", "deny"), (sid, "k4", "inherit")]
-        saved.clear()
-        # the folder: also what the chosen agents were given on the secrets in it, and nobody else's
-        open_.first.click()
-        sync_api.expect(boxes).to_have_count(3)
-        sync_api.expect(dialog.locator('[name="inside"]')).to_be_checked()
-        sync_api.expect(dialog).to_contain_text("scout: INSIDE")
-        dialog.get_by_label("Select all").check()
-        boxes.nth(2).uncheck()
-        revoke.click()
-        sync_api.expect(dialog).to_have_count(0)
-        assert saved == [(fid, "k1", "deny"), (fid, "k2", "deny"), (sid, "k1", "inherit")]
-        sync_api.expect(page.get_by_role("button", name="Give access…").first).to_be_focused()
-        sync_api.expect(open_).to_have_count(0)  # one agent left: Change will do
+        sync_api.expect(page.locator(".toast").last).to_have_text("scout can now use 1 folder and 1 secret.")
+        assert [(d["sid"], d["kid"], d["mode"], d["minutes"]) for d in saved[2:]] == [(fid, "k1", "read", 60), (sid, "k1", "read", 60)]
+        # a long list can be searched: Select all then takes what is shown, and Enter gives nobody anything
+        keys += [{"id": f"m{i}", "name": f"agent-{i}"} for i in range(12)]
+        page.evaluate("bwCatalog().then(() => bwRender())")
+        page.evaluate("id => bwEdit(bwFree(id), id, 'give')", sid)
+        dialog.get_by_label("Find in the list").fill("agent-1")
+        page.keyboard.press("Enter")
+        every.check()
+        sync_api.expect(dialog.locator("legend")).to_have_text("Agents3 of 15 selected")  # agent-1, 10 and 11
+        page.keyboard.press("Escape")
+        # a folder many agents can use keeps room for its own name
+        rows[1]["grants"] = {k["id"]: READ for k in keys}
+        page.evaluate("location.hash = '#/secrets'")
+        sync_api.expect(page.locator(f'[data-fold="{fid}"] .bw-who')).to_contain_text("and 13 more")
         page.context.close()
 
 
@@ -518,7 +549,7 @@ def test_secret_requests_in_inbox(server):
         sync_api.expect(asks).to_have_count(0)
         page.goto(server + "/#/secrets")
         page.locator(f'[data-row="{sid}"] > summary').click()
-        page.locator(f'[data-bw="{sid}"]').click()
+        page.locator(f'[data-acc="{sid}"] [data-give]').click()
         dialog.locator('[name="minutes"]').select_option("0")
         with page.expect_response("**/api/bitwarden/access"):
             dialog.get_by_text("Give access", exact=True).click()
@@ -725,11 +756,11 @@ def test_secrets_sidebar(server):
         page.locator('[data-visible="all"]').check()
         inherited = page.locator(f'[data-visible="{sid}"]')
         sync_api.expect(inherited).to_be_checked()
-        page.locator(f'#secret-tree [data-sid="{sid}"]').click(button="right")
-        page.get_by_role("menuitem", name="Requestable ✓").click()  # an exception, from the sidebar
-        sync_api.expect(inherited).not_to_be_checked()
-        sync_api.expect(page.locator(f'[data-row="{sid}"] > summary')).to_contain_text("not requestable")
+        page.locator("#bw .bw-fold > summary .chev").first.click()
         page.locator(f'[data-row="{sid}"] > summary').click()
+        inherited.uncheck()  # an exception
+        sync_api.expect(page.locator(f'[data-row="{sid}"] > summary')).to_contain_text("not requestable")
+        sync_api.expect(inherited).to_be_focused()
         page.locator(f'[data-remove="{sid}"]').click()
         sync_api.expect(page.locator("#ask-b")).to_contain_text("Agents that lose access: Agent.")
         page.locator("#ask-ok").click()

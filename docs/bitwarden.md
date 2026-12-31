@@ -77,24 +77,42 @@ Keep that file outside the repository, vaults and uploaded files.
 API keys, grants and pending requests must be backed up together. The file in `FILES_DIR` named
 `bitwarden-<organization>-<project>.json` contains folder names, IDs and access rules. US configurations use the prefix `bitwarden-us-`. It contains no secret values.
 
+## See and change access
+
+All access is shown in one kind of list, which you can read from two sides:
+
+- **By secret**: open a secret to see its agents, or select a folder's name to see who can use everything in it. **Agents that may add secrets** is
+  at the bottom of the Secrets page.
+- **By agent**: open an agent to see everything it was given: folders, single secrets and permission to add secrets. The **secrets** link next to
+  a key under **API keys** opens the same list.
+
+What ends first is on top, with the time left. The line above the list has the buttons:
+
+- **Give access…**, when nothing is ticked: pick any number of agents (or, for an agent, secrets and folders), what they may do and for how long.
+- **Change…**, when you tick one or more rows: change what they may do, the end time or both. **No change** keeps what each of them has.
+- **Remove access…**, for the ticked rows: shows who loses what before anything happens. **Select all** ticks the whole list.
+  Removing agents from a folder also ends what they were given on single secrets in it, unless you clear that box.
+
+Removing access to one secret that an agent gets through its folder blocks the agent from that secret only. It keeps the rest of the folder and is
+listed as **Blocked**. To undo it, tick the agent, choose **Change…** and then **Same as the folder**.
+
 ## Organize access by folder
 
 Folders under **secrets** work like the ones in the vaults: select one to open its page, use the arrow to unfold it, and right-click (or ⋯) to
 rename, color or delete it.
 
 1. Right-click **secrets** and choose **New folder…**. Open the folder and choose **Give access…** to let one or more named keys read, or read and write, everything in it. Read-only and review keys get read access either way.
-   **Revoke access…** next to it ends it for several agents at once, along with what they were given on single secrets in the folder unless you clear that box.
 2. Drag a secret onto a folder, or choose **Move to…** from its menu. To move several, select them on the Secrets page and choose **Move selected**.
    You see which agents gain access before anything moves.
 3. A secret belongs to one folder at a time. Agents inherit access immediately. Access given on the secret itself takes priority. When it expires, the folder's access applies again.
-4. To make an exception, open a secret, choose **Change** next to the agent and then **Block**. **Use folder access** removes the exception. Exceptions follow secrets when moved.
+4. To make an exception, open the secret and tick the agent. **Change…** gives it other access to this secret, **Remove access…** blocks it, and **Change…** with **Same as the folder** removes the exception. Exceptions follow secrets when moved.
 5. Dragging a secret onto **secrets**, or deleting its folder, removes inherited access. Hjernefnutt stores this grouping locally and leaves the Bitwarden project unchanged.
 
 Agents can put new secrets in folders and make new folders, if you allow it (step 5 below). Only you can move secrets, or rename and delete folders.
 To let an agent add secrets without asking first, open **Agents that may add secrets** at the bottom of the Secrets page and choose **Give access…**.
 
 **Requestable** lets every agent with its own key see a secret's name and ID and ask you for it. The value stays closed until you approve.
-Turn it on from the right-click menu of a secret, a folder or **secrets** itself, or with the checkbox on its page. On a folder or on
+Turn it on with the checkbox under the list of agents on a secret or a folder, or under **For all secrets** on the Secrets page. On a folder or on
 everything it also covers secrets added later. The closest setting wins, so you can turn it on for everything and off for one folder or secret.
 
 ## Recover folders from Bitwarden names
@@ -177,9 +195,7 @@ Deleting doesn't revoke the credential: an agent that already read it can still 
    for 45 seconds at a time (`wait`, at most 50; 0 doesn't wait), and agents are told to repeat it for up to 10 minutes. If you
    dismiss the request, a waiting agent is told no and not to ask again. Requests only record the key ID, secret ID and requested level.
 3. The request waits in your **Inbox** and counts in the bell. Choose **Give access…** and pick how long: 15 minutes to 30 days (1 hour by default),
-   or Permanent. Dismissing a request preserves any existing grant. **Checked out**, at the top of the Secrets page, shows what each key can
-   use right now and how long it has left, with **Revoke** on every line. To change a grant, open the secret and choose **Change**.
-   To end it for several agents, open the secret or folder and choose **Revoke access…**.
+   or Permanent. Dismissing a request preserves any existing grant. To change or remove access later, see [See and change access](#see-and-change-access).
 4. Call `list_secrets` again to check the grant. Try `read_secret` with the dummy ID. Revoke it and verify
    that the same call fails. A grant follows the two IDs through renames. A recreated key starts with no grants.
 5. To add credentials, call `request_create_secret(folder="Media")`, or leave out `folder`. It waits for approval in the same way.
