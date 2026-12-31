@@ -469,7 +469,7 @@
   /* secrets: folder rows and secret rows share one shape; agents are badges, as everywhere else */
    #v-secrets .glabel { margin:26px 0 6px; }
   .bw-tools { display:flex; gap:10px; margin:18px 0 8px; } #v-secrets .glabel + .bw-tools { margin-top:0; } .bw-tools .txt { flex:1; min-width:0; } .bw-tools .seg { flex:none; } .bw-tools .btn { white-space:nowrap; } .btn:disabled { opacity:.5; cursor:default; }
-  .bw-group { margin-top:14px; } .bw-item { display:flex; align-items:flex-start; gap:4px; padding-left:8px; }
+  .bw-group { margin-top:14px; } .bw-fold + .bw-fold { margin-top:0; } .bw-fold[open] { margin-bottom:14px; } .bw-item { display:flex; align-items:flex-start; gap:4px; padding-left:8px; }
   .bw-item > input { flex:none; width:16px; height:16px; margin:13px 6px 0 0; accent-color:var(--acc); }
   .bw-row { flex:1; min-width:0; }
   .bw-row > summary { display:flex; align-items:center; gap:4px 9px; min-height:42px; padding:6px 8px; border-radius:8px; cursor:pointer; list-style:none; }
@@ -479,6 +479,7 @@
   .bw-row .nm { overflow-wrap:anywhere; } .bw-row .nm > span:first-child { margin-right:5px; } .bw-fold > summary .nm { font-weight:600; } .bw-fold > summary a { color:inherit; text-decoration:none; } .bw-fold > summary a:hover { text-decoration:underline; }
   .bw-row summary .mut { font-size:13px; font-weight:400; white-space:nowrap; }
   .bw-who { margin-left:auto; max-width:60%; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 6px; }
+  .bw-has { gap:4px 22px; }
   .bw-body { margin:2px 0 12px 13px; padding:2px 8px 4px 16px; border-left:1px solid var(--line); }
   .bw-bar { position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:8px; min-height:48px; padding:5px 8px; background:var(--bg); border-bottom:1px solid var(--line); }
   .bw-bar > :first-child { margin-right:auto; } .bw-bar label, .bw-line { display:grid; grid-template-columns:16px auto; gap:0 12px; align-items:center; min-height:40px; cursor:pointer; } .bw-bar label { color:var(--mut); }
@@ -488,6 +489,10 @@
   .bw-thing { display:flex; align-items:flex-start; gap:8px; min-width:0; overflow-wrap:anywhere; } .bw-thing svg.i { width:16px; height:16px; margin-top:2px; color:var(--mut); }
   .bw-row[open]:not(.bw-fold) > summary .bw-who { display:none; } .bw-acts { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 6px; }
   .bw-opt { display:flex; gap:10px; margin:12px 0 8px; cursor:pointer; } .bw-opt input { flex:none; width:16px; height:16px; margin:2px 0 0; accent-color:var(--acc); }
+  .bw-set { flex-direction:row-reverse; align-items:center; justify-content:space-between; gap:18px; padding:4px 0; }  /* a setting, unlike the ticks above it: a switch at the other edge */
+  .bw-set input { appearance:none; width:34px !important; height:20px !important; margin:0; border:1px solid var(--mut); border-radius:10px; cursor:pointer; transition:background .12s; }
+  .bw-set input::before { content:''; display:block; width:0; margin:2px; border:7px solid var(--mut); border-radius:50%; transition:transform .12s; }
+  .bw-set input:checked { background:var(--acc); border-color:var(--acc); } .bw-set input:checked::before { border-color:var(--bg); transform:translateX(14px); }
   .bw-opt small, .bw-id { display:block; color:var(--mut); font-size:13px; } .bw-id { font-family:var(--mono); overflow-wrap:anywhere; }
   .bw-foot { display:flex; flex-wrap:wrap; align-items:center; gap:0 14px; margin:34px 0 0; padding-top:14px; border-top:1px solid var(--line); color:var(--mut); } .bw-foot .lnk { color:var(--acc); padding-left:0; padding-right:0; }
   .bw-form label { display:block; margin:0 0 14px; font-weight:500; } .bw-form .txt { display:block; width:100%; margin-top:6px; font-weight:400; } .bw-form p { margin:0 0 16px; }
@@ -2093,8 +2098,8 @@ const bwInherits = folder => folder ? bwVisible(folder) : !!bw.creation.all;
 const bwVisible = r => r === bw.creation ? !!r.all : r.visible ?? bwInherits(bwParent(r));
 const bwOpt = r => {
   const all = r === bw.creation, folder = bw.folders.includes(r), on = bwVisible(r), up = !all && bwInherits(bwParent(r)), from = bwParent(r) ? `the folder ${esc(bwParent(r).name)}` : 'all secrets';
-  return `<label class="bw-opt"><input type="checkbox" data-visible="${all ? 'all' : esc(r.id)}" ${on ? 'checked' : ''}><span>${all ? 'All secrets requestable' : 'Requestable'}<small>${up && !on ? `An exception: it’s on for ${from}.`
-    : up && r.visible == null ? `On for ${from}. Clear it to make an exception.`
+  return `<label class="bw-opt bw-set"><input type="checkbox" role="switch" data-visible="${all ? 'all' : esc(r.id)}" ${on ? 'checked' : ''}><span>${all ? 'All secrets requestable' : 'Requestable'}<small>${up && !on ? `An exception: it’s on for ${from}.`
+    : up && r.visible == null ? `On for ${from}. Turn it off to make an exception.`
     : `Every agent with its own key can see ${all ? 'every name, now and later,' : folder ? 'the names in this folder, now and later,' : 'the name'} and ask you for access.${all ? ' You can make exceptions for folders and secrets.' : ''}`}</small></span></label>`;
 };
 const bwCells = (r, k) => {  // [what the agent may do, the folder that gives it, how long]
@@ -2317,7 +2322,7 @@ async function bwRefresh(focus = '', known = '') {
 }
 function bwHead(f) {
   const n = f && bw.secrets.filter(s => s.folder === f.id).length;
-  $('#bw-head').innerHTML = f ? `<div class="sub fpath"><a href="#/secrets">secrets</a> / ${esc(f.name)}</div><div class="fhead"><h1>${esc(f.name)}</h1><button class="btn p" data-new-secret>New secret…</button><button class="btn" data-rename>Rename</button><button class="btn danger" data-delete>Delete folder</button></div>
+  $('#bw-head').innerHTML = f ? `<div class="sub fpath"><a href="#/secrets">secrets</a> / ${esc(f.name)}</div><div class="fhead"><h1>${esc(f.name)}</h1><button class="btn p" data-new-secret>New secret…</button><button class="btn" data-rename>Rename…</button><button class="btn danger" data-delete>Delete…</button></div>
       <div class="sub">${n} secret${n === 1 ? '' : 's'}. Agents with access to the folder can use every secret in it, now and later.</div>`
     : `<div class="phead"><div><h1>Secrets</h1><div class="sub">Kept in Bitwarden Secrets Manager. You decide which agents may use them.</div></div>
       ${bw?.enabled ? '<div class="pacts"><button class="btn p" data-new-secret>New secret…</button><button class="btn" data-new>New folder…</button></div>' : ''}</div>`;
@@ -2336,7 +2341,7 @@ function bwRender(focus = '') {
     return;
   }
   const agents = bwAt === 'agents';
-  const body = r => `${bwList(r.id)}${r === creation ? '' : bwOpt(r)}${secrets.includes(r) ? `<span class="bw-id">${esc(r.id)}</span><div class="bw-acts"><button class="btn" data-user="${esc(r.id)}">Username…</button><button class="btn danger" data-remove="${esc(r.id)}">Delete secret…</button></div>` : ''}`;
+  const body = r => `${bwList(r.id)}${r === creation ? '' : bwOpt(r)}${secrets.includes(r) ? `<span class="bw-id">ID ${esc(r.id)}</span><div class="bw-acts"><button class="btn" data-user="${esc(r.id)}">Username…</button><button class="btn danger" data-remove="${esc(r.id)}">Delete secret…</button></div>` : ''}`;
   const state = r => r === creation ? '' : r.visible === false && bwInherits(bwParent(r)) ? '<span class="mut">not requestable</span>' : r.visible ? '<span class="mut">requestable</span>' : '';
   const who = r => { const all = keys.filter(k => bwAllowed(r, k)), show = all.length > 4 ? all.slice(0, 3) : all, more = all.slice(show.length);
     return `<span class="bw-who">${show.map(k => badge(k.name)).join('') || '<span class="mut">No agents</span>'}${more.length ? `<span class="mut" title="${esc(more.map(k => k.name).join(', '))}">and ${more.length} more</span>` : ''}</span>`; };
@@ -2350,7 +2355,7 @@ function bwRender(focus = '') {
       <summary>${I.chev}${f ? `${folderIcon(bwDirId(f.id))}<a class="nm" href="#/secrets/${esc(f.id.slice(7))}">${esc(f.name)}</a>` : '<span class="nm">No folder</span>'}<span class="mut">${secrets.filter(s => (bwParent(s)?.id || '') === (f?.id || '')).length}</span>${f ? state(f) + who(f) : ''}</summary>
       ${items(f?.id || '')}</details>`;
   const has = k => { const on = bwListed(k.id).filter(({r}) => bwAllowed(r, k)), n = xs => on.filter(({r}) => xs.includes(r)).length, f = n(folders), s = n(secrets), end = on[0] && bwDirect(on[0].r, k).until;
-    return `<span class="bw-who"><span class="mut">${[f && bwCount(f, 'folder'), s && bwCount(s, 'secret'), n([creation]) && 'may add secrets'].filter(Boolean).join(', ') || 'No access'}</span>${end ? `<span class="mut" title="${esc(bwUntil(end))}">${on.length > 1 ? 'next: ' : ''}<span data-until="${end}">${bwLeft(end)}</span></span>` : ''}</span>`; };
+    return `<span class="bw-who bw-has"><span class="mut">${[f && bwCount(f, 'folder'), s && bwCount(s, 'secret'), n([creation]) && 'may add secrets'].filter(Boolean).join(', ') || 'No access'}</span>${end ? `<span class="mut" title="${esc(bwUntil(end))}">${on.length > 1 ? 'soonest: ' : ''}<span data-until="${end}">${bwLeft(end)}</span></span>` : ''}</span>`; };
   const agent = k => `<div class="bw-item" data-name="${esc(k.name)}"><details class="bw-row" data-row="${esc(k.id)}" ${bwOpen.has(k.id) ? 'open' : ''}><summary>${I.chev}${badge(k.name)}${has(k)}</summary><div class="bw-body">${bwList(k.id)}</div></details></div>`;
   const loose = items(''), shown = agents ? keys : at ? secrets.filter(s => s.folder === at.id) : secrets, what = agents ? 'agent' : 'secret';
   const requests = !at && pending.length ? `<p><a href="#/inbox" style="color:var(--acc)">${pending.length} request${pending.length === 1 ? '' : 's'} waiting in your Inbox</a></p>` : '';
@@ -2424,7 +2429,7 @@ function bwEdit(pairs, id, how = 'change') {
   const folderHas = x => bwDirect(bwParent(x.r), x.k), undo = change && pairs.every(x => bw.secrets.includes(x.r) && bwDirect(x.r, x.k)) && pairs.some(x => folderHas(x) || mode(x) === 'block');
   const ups = new Set(pairs.map(x => bwParent(x.r))), wish = adds && req && r.requests[k.id].folder || '', isNew = wish && !bwFolderNamed(wish), own = bwDirect(r, k);
   const opts = xs => xs.filter(Boolean).map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
-  const dlg = bwDlg(`<div class="askt" id="bw-t">${adds ? `Let ${one ? esc(k.name) : 'agents'} add secrets` : byKey && !one ? `Access for ${esc(k.name)}` : `Access to ${esc(bwThing(r))}`}</div>
+  const dlg = bwDlg(`<div class="askt" id="bw-t">${adds ? `Let ${one ? esc(k.name) : 'agents'} add secrets` : byKey && !one ? `${change ? 'Change' : 'Give'} ${esc(k.name)}${change ? '’s' : ''} access` : `${change ? 'Change' : 'Give'} access to ${esc(bwThing(r))}`}</div>
     <p class="mut">${req ? `${esc(k.name)} wants to ${esc(bwWants(r, k))}.${own ? ` It has this now: ${esc(bwLevel(r, k))}. What you choose replaces it.` : ''}` : one ? `${esc(k.name)} now: ${esc(bwLevel(r, k))}.` : change ? `Applies to ${esc(pairs.slice(0, 6).map(x => byKey ? bwThing(x.r) : x.k.name).join(', '))}${pairs.length > 6 ? ` and ${pairs.length - 6} more` : ''}.` : bw.folders.includes(r) && !byKey ? 'Covers every secret in the folder, now and later.' : ''}
       ${change ? '' : adds ? (!wish ? `${one ? 'It' : 'They'} can’t read a secret back unless you also give ${one ? 'it' : 'them'} access.` : isNew ? 'Its access to the folder lasts until you change it.' : 'Agents with access to the folder can use the new secret. Nobody’s access to the folder changes.') : `${byKey || one ? 'The agent gets the value itself, and its' : 'Agents get the value itself, and their'} chat history may keep a copy after access ends.`}</p>
     ${give ? bwPick(pairs, id) : ''}
@@ -2485,7 +2490,7 @@ function bwDrop(pairs, id) {  // says who loses what, then ends it
   const inside = pairs.filter(x => folders.includes(x.r)).flatMap(({r, k}) => secrets.filter(s => s.folder === r.id && ['read', 'write'].includes(bwDirect(s, k)?.mode) && !picked(s, k)).map(s => ({r: s, k})));
   const names = [...new Set(inside.map(x => x.k))].map(k => { const n = inside.filter(x => x.k === k).map(x => x.r.name); return `${byKey ? '' : k.name + ': '}${n.slice(0, 3).join(', ')}${n.length > 3 ? ` and ${n.length - 3} more` : ''}`; });
   const dlg = bwDlg(`<div class="askt" id="bw-t">${adds ? `Stop ${esc(who)} from adding secrets?` : `Remove ${esc(who)}${who.endsWith('s') ? '’' : '’s'} access to ${esc(what)}?`}</div>
-    <p class="mut">${adds ? 'Secrets already added stay.' : `${byKey || pairs.length === 1 ? 'It' : 'They'} may still know values already read.`}</p>
+    <p class="mut">${adds ? 'Secrets already added stay.' : `${byKey || pairs.length === 1 ? 'It' : 'They'} may have kept values already read.`}</p>
     <div class="bw-pick"><div class="bw-lose" tabindex="0" role="list" aria-label="What is removed">${pairs.map(x => `<div role="listitem">${bwNamed(x, id)}<small>${esc(stays(x) ? `blocked here, keeps the rest of ${bwParent(x.r).name}` : bwCells(x.r, x.k)[0] + ', ' + (bwGrant(x.r, x.k).until ? bwLeft(bwGrant(x.r, x.k).until) : 'permanent'))}</small></div>`).join('')}</div></div>
     ${inside.length ? `<label class="bw-opt"><input type="checkbox" name="inside" checked><span>Also remove access given to single secrets in ${folders.includes(pairs[0].r) && !byKey ? 'the folder' : 'those folders'}<small>${names.map(esc).join('<br>')}</small></span></label>` : ''}
     <div class="row"><button type="button" class="btn" data-close>Cancel</button><button class="btn dangerbtn" data-go autofocus>Remove access</button></div>`);

@@ -112,7 +112,7 @@ Agents can put new secrets in folders and make new folders, if you allow it (ste
 To let an agent add secrets without asking first, open **Agents that may add secrets** at the bottom of the Secrets page and choose **Give access…**.
 
 **Requestable** lets every agent with its own key see a secret's name and ID and ask you for it. The value stays closed until you approve.
-Turn it on with the checkbox under the list of agents on a secret or a folder, or under **For all secrets** on the Secrets page. On a folder or on
+Turn it on with the switch under the list of agents on a secret or a folder, or under **For all secrets** on the Secrets page. On a folder or on
 everything it also covers secrets added later. The closest setting wins, so you can turn it on for everything and off for one folder or secret.
 
 ## Recover folders from Bitwarden names
@@ -188,7 +188,7 @@ Deleting doesn't revoke the credential: an agent that already read it can still 
 
 ## Try the approval flow
 
-1. Under **secrets** open the dummy entry and check **Requestable**. Every named key can now see its name and ID.
+1. Under **secrets** open the dummy entry and turn on **Requestable**. Every named key can now see its name and ID.
    Hidden entries are visible only to grantees. Unchecking Requestable preserves active grants.
 2. Call `list_secrets` from an agent and then `request_secret(secret_id, mode="read")`. For both read and
    update access request `mode="write"`. The call waits for your answer, and the agent goes on by itself within a second or two of it. It holds
