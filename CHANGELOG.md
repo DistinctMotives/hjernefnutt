@@ -2,6 +2,16 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.119 (2026-12-31)
+
+- History saves the current version in Git before restoring and stops if another edit arrived. Failed saves clean up drafts, and Git skips interrupted drafts. Navigation waits for autosave and saves any further typing.
+- Undoing a reminder preserves newer dates and status changes.
+- Filtered permission pickers grant access only to visible selections in both views. **No change** keeps the exact expiry and rejects stale grants. Folder permissions and moves clear requests they satisfy. The Inbox refreshes when requests or proposals change even if the count stays the same.
+- Newly archived chats retain their search scope. Reopening a chat preserves PDF links. Replacing a PDF refreshes its extracted text even when the size and timestamp stay the same.
+- Shutdown interrupts outstanding note and agent waits so the final Git sync can run. The Compose and Kubernetes examples allow 90 seconds for shutdown.
+
+Older transcripts without scope metadata cannot recover the original scope. Check the search scope when reopening them. As with any restart, pending secret change proposals expire and must be resubmitted.
+
 ## 0.0.118 (2026-12-31)
 
 - Agents with read access can use `propose_secret_change` to suggest a new name, purpose, username or value. You can edit and approve the changes or reject them in the Inbox. Approval leaves the agent’s permissions unchanged.
