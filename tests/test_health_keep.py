@@ -62,7 +62,8 @@ def test_keep_both_is_symmetric_and_specific_to_the_pair(app, client, report, mo
     keep = {"side": "mcp", "path": b, "kind": "duplicate", "target": a, "choice": "keep"}
     assert client.post("/api/health/apply", json=keep).is_success
     h = report()
-    assert [(x["path"], x["other"]) for x in h["mcp"]["duplicates"]] == [(a, c), (b, c)]
+    # Equal overlap scores can leave the pairs in filesystem order.
+    assert sorted((x["path"], x["other"]) for x in h["mcp"]["duplicates"]) == [(a, c), (b, c)]
     assert len(h["private"]["duplicates"]) == 3 and not h["combine"]["pairs"]
     assert shared_health(app)["duplicates"]["total"] == 2
     assert app.shared.read(b) == text
