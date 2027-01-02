@@ -2,6 +2,14 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.121 (2027-01-02)
+
+- Choose **Edit** next to a secret to rename it, update its purpose or username, move it to another folder, or replace its value. The editor keeps the stored value hidden. IDs and `secret:…` references stay the same.
+- Before moving a secret, see which agents gain or lose access, how long access lasts and who can request it. Permissions set directly on the secret follow it.
+- If the secret or permissions change while you edit, reload before saving. If a move is interrupted during a Bitwarden update, agent access pauses until you choose **Review edit** and confirm the folder and credential.
+
+Update any tools that look up a renamed secret by its old Bitwarden name. Replacing the stored value does not rotate the credential at its source.
+
 ## 0.0.120 (2026-12-31)
 
 - Agents can call `help()` to see the topics and tools available to their key. Try `help(topic="search")`, `help(topic="permissions")` or `help(topic="what's new")` for the latest three releases. Both images include the guides, so help works offline.
