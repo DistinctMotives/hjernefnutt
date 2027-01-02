@@ -350,7 +350,8 @@ def secrets_page(page, server, keys, rows):
     page.route("**/api/bitwarden/catalog", lambda r: r.fulfill(json={"enabled": True, "keys": keys, "rows": rows}))
     page.route("**/api/bitwarden/access", access)
     login(page, server)
-    page.wait_for_function("typeof DIR !== 'undefined' && !!DIR")
+    # Wait for the initial route. Replaying #/secrets during startup folds the selected secret's group.
+    page.locator('body[data-screen="home"]').wait_for()
     page.evaluate("DIR.bitwarden = true")  # the server may run without the SDK, as in CI
     page.evaluate("bwCatalog()")
     return saved
