@@ -776,7 +776,87 @@ def test_bitwarden_owner_only(app, client, tmp_path, monkeypatch):
     catalog = client.post("/api/bitwarden/catalog")
     assert provider.value not in catalog.text and provider.sid in catalog.text
     assert access.call(user["id"], "read", provider.sid)["value"] == provider.value
+    edit = f"/api/bitwarden/secret/{provider.sid}/edit"
+    revision = client.post(edit, json={}).json()["revision"]
+    assert agent.post(edit, json={}).status_code == 401
+    assert agent.post(edit, json={"revision": revision, "changes": {"name": "Denied"}}).status_code == 401
     app.keys.revoke(user["id"])
+
+
+@pytest.fixture
+def secret_editor(app, tmp_path, monkeypatch):
+    from test_bitwarden import Fake
+    from hjernefnutt.bitwarden import Access
+    provider = Fake()
+    provider.user = "stored-login"
+    access = Access(provider, tmp_path / "acl.json", app.keys)
+    access.set_purpose(provider.sid, "Stored purpose")
+    monkeypatch.setattr(app, "secrets_access", access)
+    monkeypatch.setattr(app, "AUDIT", tmp_path / "audit.jsonl")
+    return provider, f"/api/bitwarden/secret/{provider.sid}/edit"
+
+
+def test_secret_edit_in_place(app, client, secret_editor):
+    provider, route = secret_editor
+    original = provider.value
+    read = client.post(route, json={})
+    assert read.status_code == 200 and read.headers["cache-control"] == "no-store"
+    assert original not in read.text
+    fields = read.json()
+    revision = fields.pop("revision")
+    assert revision and fields == {"name": provider.name, "username": provider.user, "purpose": "Stored purpose", "folder": ""}
+
+    saved = client.post(route, json={"revision": revision, "changes": {"name": "Renamed service"}})
+    assert saved.status_code == 200 and saved.json() == {"ok": True}
+    assert saved.headers["cache-control"] == "no-store"
+    assert provider.name == "Renamed service" and provider.value == original and provider.user == "stored-login"
+    fresh = client.post(route, json={}).json()
+    assert fresh["name"] == provider.name and fresh["purpose"] == "Stored purpose" and fresh["revision"] != revision
+
+    changes = {"username": "updated-login", "purpose": "Updated purpose", "value": "replacement-example"}
+    saved = client.post(route, json={"revision": fresh["revision"], "changes": changes})
+    assert saved.is_success and saved.json() == {"ok": True}
+    assert provider.value == changes["value"] and provider.user == changes["username"]
+    assert client.post(route, json={}).json()["purpose"] == changes["purpose"]
+    log = app.AUDIT.read_text()
+    assert provider.sid in log
+    for private in (original, "stored-login", "Stored purpose", provider.name, *changes.values()):
+        assert private not in log
+
+
+def test_secret_edit_rejects_stale_revision(app, client, secret_editor):
+    provider, route = secret_editor
+    revision = client.post(route, json={}).json()["revision"]
+    provider.value = "rotated-elsewhere"  # a value-only change is invisible in the editor
+    changes = {"value": "stale-submission", "purpose": "Stale purpose"}
+    r = client.post(route, json={"revision": revision, "changes": changes})
+    assert r.status_code == 409 and provider.value == "rotated-elsewhere"
+    assert client.post(route, json={}).json()["purpose"] == "Stored purpose"
+    log = app.AUDIT.read_text() if app.AUDIT.exists() else ""
+    for private in (provider.value, provider.user, *changes.values()):
+        assert private not in r.text and private not in log
+
+
+def test_secret_edit_redacts_errors(app, client, secret_editor, monkeypatch):
+    provider, route = secret_editor
+    revision = client.post(route, json={}).json()["revision"]
+    original, submitted = provider.value, "submitted-example"
+    for body in ([submitted], {"changes": {"value": submitted}}, {"revision": revision, "changes": [submitted]},
+                 {"revision": revision, "changes": {"value": [submitted]}},
+                 {"revision": revision, "changes": {"name": " ", "value": submitted}},
+                 {"revision": revision, "changes": {"purpose": submitted, "value": submitted}}):
+        r = client.post(route, json=body)
+        assert r.status_code in (400, 422) and submitted not in r.text and original not in r.text
+    assert provider.value == original
+
+    def fail(sid, expected=None, changes=None):
+        raise ValueError(f"{original} {submitted} {provider.user}")
+    monkeypatch.setattr(provider, "review", fail)
+    r = client.post(route, json={"revision": revision, "changes": {"value": submitted}})
+    assert r.is_error
+    log = app.AUDIT.read_text() if app.AUDIT.exists() else ""
+    for private in (original, submitted, provider.user):
+        assert private not in r.text and private not in log
 
 
 def test_bitwarden_setup(app, client, tmp_path, monkeypatch):

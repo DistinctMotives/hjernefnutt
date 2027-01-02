@@ -82,7 +82,7 @@ and keeps deleted references reserved. Losing it can change what an old referenc
 
 ## Help agents choose the right secret
 
-Add an optional **Purpose** when creating a secret, or expand a secret and choose **Add purpose…** or **Edit purpose…**.
+Add an optional **Purpose** when creating a secret, or choose **Edit** next to an existing secret. Clear the field to remove it.
 Use one line of up to 256 characters, such as “Deploy the staging site from CI”. Clear the field to remove it.
 Search the Secrets page by name, purpose or reference. Agents can call `list_secrets(query="staging deploy")`
 to match all words in any order across names, purposes, references, IDs and visible folder names. Search ignores
@@ -148,7 +148,7 @@ Folders under **secrets** work like the ones in the vaults: select one to open i
 rename, color or delete it.
 
 1. Right-click **secrets** and choose **New folder…**. Select **Folder permissions** next to the folder, then **Give access…** to let one or more named keys read, or read and write, everything in it. Read-only and review keys get read access either way.
-2. Open a secret and choose **Move to…**, use its sidebar menu, or drag it onto a folder. To move several, select them on the Secrets page and choose **Move selected**.
+2. Choose **Edit** and select a **Folder**, use **Move to…** in the sidebar menu, or drag the secret onto a folder. To move several, select them on the Secrets page and choose **Move selected**.
    You see which agents gain access before anything moves.
 3. A secret belongs to one folder at a time. Agents inherit access immediately. Access given on the secret itself takes priority. When it expires, the folder's access applies again.
 4. To make an exception, choose **Permissions** next to the secret and tick the agent. **Change…** gives it other access to this secret, **Remove access…** blocks it, and **Change…** with **Same as the folder** removes the exception. Exceptions follow secrets when moved.
@@ -214,13 +214,30 @@ Choose **New secret…** on the Secrets page, on a folder's page or from the rig
 a value (several lines are fine, for keys and certificates), a username if one goes with it, and pick a folder if you want one.
 Before you create it, you see which agents get access through the folder. A secret outside any folder starts with no agents.
 
-The value goes to Bitwarden and isn't kept or logged by hjernefnutt. The web UI never shows it again: to look at a value or change it, open
-the secret in Bitwarden. You can also add secrets there; they show up when you refresh the Secrets page.
+The value goes to Bitwarden. You can also add secrets there and refresh the Secrets page to see them.
+
+## Edit a secret
+
+Choose **Edit** next to a secret or **Edit secret…** in its sidebar menu. Change the name, purpose, username or folder, then choose
+**Save changes**. The Bitwarden ID and `secret:…` reference stay the same. Update any other tools that look up the old name.
+
+When you change folders, check the preview for changes to agent access, expiry times and who can request the secret.
+Permissions set directly on the secret follow it. Choose **No folder** to remove inherited permissions.
+
+The editor never displays the stored value. To replace it, select **Replace value** and paste the new value. This updates
+the copy in Bitwarden. Rotate the credential separately at the service that issued it.
+
+If the secret or permissions changed while the editor was open, **Reload secret** discards your unsaved edits and loads the
+latest details. Avoid editing the same secret in Bitwarden during a save.
+
+If a move is interrupted during a Bitwarden update, Hjernefnutt pauses agent access to that secret. Choose **Review edit**,
+check the stored value in Bitwarden and verify the destination and access preview. Reapply any missing edits, confirm the
+folder and credential, then choose **Save and resume access**.
 
 ### Usernames
 
 `read_secret` gives an agent the username together with the value, under the same access. `list_secrets` never shows it. To see, add, change or
-remove one later, open the secret and choose **Username…**, or use its right-click menu.
+remove one later, choose **Edit** and use the **Username** field.
 
 Secrets Manager has no field for it, so hjernefnutt keeps it as a line in the secret's notes in Bitwarden: `username: svc-backup`.
 If you already have a line there that starts with `username:`, in upper or lower case, agents that can read the secret get what follows on that

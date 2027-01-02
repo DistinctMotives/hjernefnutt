@@ -850,38 +850,41 @@ def test_secrets_sidebar(server):
         sync_api.expect(new).not_to_have_attribute("open", "")
         new.locator("> summary").click()
 
-        def username(route):
-            users.append(route.request.post_data_json)
-            route.fulfill(json={"username": users[-1].get("username", "svc-demo")})
+        changes = []
 
-        users = []
-        page.route("**/api/bitwarden/username", username)
-        page.locator('[data-user="new"]').click()
-        sync_api.expect(page.locator("#ask-in")).to_have_value("svc-demo")
-        page.locator("#ask-in").fill("svc-mail")
-        page.locator("#ask-ok").click()
-        sync_api.expect(page.locator("#toasts")).to_contain_text("Username saved")
-        assert users == [{"sid": "new"}, {"sid": "new", "username": "svc-mail"}]
-
-        def purpose(route):
-            rows[-1]["purpose"] = route.request.post_data_json["purpose"]
+        def edit(route):
+            data = route.request.post_data_json
+            if "changes" not in data:
+                return route.fulfill(json=dict(name=rows[-1]["name"], purpose=rows[-1].get("purpose", ""),
+                                               folder=fid, username="svc-demo", revision="snapshot"))
+            changes.append(data)
+            rows[-1].update(data["changes"])
             route.fulfill(json={"ok": True})
 
-        page.route("**/api/bitwarden/purpose", purpose)
-        new.locator("[data-purpose]").click()
-        sync_api.expect(page.locator("#ask-in")).to_have_value("Send weekly digests")
-        page.locator("#ask-in").fill("SMTP <alerts>")
-        page.locator("#ask-ok").click()
+        page.route("**/api/bitwarden/secret/new/edit", edit)
+        new.locator("[data-edit-secret]").click()
+        sync_api.expect(dialog.locator("[name=username]")).to_have_value("svc-demo")
+        sync_api.expect(dialog.locator("[name=purpose]")).to_have_value("Send weekly digests")
+        save = dialog.get_by_role("button", name="Save changes")
+        sync_api.expect(save).to_be_disabled()
+        dialog.locator("[name=username]").fill("svc-mail")
+        dialog.locator("[name=purpose]").fill("SMTP <alerts>")
+        dialog.locator("[name=name]").fill("Mail relay")
+        save.click()
         sync_api.expect(new.locator(".bw-purpose")).to_have_text("SMTP <alerts>")
+        sync_api.expect(new.locator("summary")).to_contain_text("Mail relay")
+        assert changes == [{"revision": "snapshot", "changes": {
+            "name": "Mail relay", "username": "svc-mail", "purpose": "SMTP <alerts>"}}]
         page.locator("#bw-search").fill("smtp")
         sync_api.expect(new).to_be_visible()
         page.locator("#bw-search").fill("digests")
         sync_api.expect(new).to_be_hidden()
         page.locator("#bw-search").fill("")
-        new.locator("[data-purpose]").click()
-        page.locator("#ask-in").fill("")
-        page.locator("#ask-ok").click()
-        sync_api.expect(new.locator("[data-purpose]")).to_have_text("Add purpose…")
+        new.locator("[data-edit-secret]").click()
+        dialog.locator("[name=purpose]").fill("")
+        save.click()
+        sync_api.expect(new.locator(".bw-purpose")).to_have_count(0)
+        assert changes[-1]["changes"] == {"purpose": ""}
         page.context.close()
 
 
@@ -1071,3 +1074,102 @@ def test_by_agent_grant_picker_submits_only_visible_secrets(server):
         dlg.locator('[data-go]').click()
         sync_api.expect(dlg).to_have_count(0)
         assert [x["sid"] for x in saved] == [rows[-1]["id"]]
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_edit_secret_card(server, width):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(viewport={"width": width, "height": 760})
+        fid, sid = "folder:" + str(uuid.uuid4()), str(uuid.uuid4())
+        dest = "folder:" + str(uuid.uuid4())
+        item = dict(id=sid, name="Deploy", folder=fid, reference="secret:1234abcd", grants={"blocked": {"mode": "block"}})
+        rows = [dict(id="create", name="Create", revision="acl"), item, dict(id=fid, name="Old", grants={"a": READ, "timed": dict(mode="read", until=int(time.time()) + 1800)}),
+                dict(id=dest, name="New", visible=True, grants={"b": READ, "blocked": READ, "timed": READ})]
+        keys = [dict(id=k, name=n) for k, n in (("a", "Former"), ("b", "Next"), ("blocked", "Excluded"), ("timed", "Timed"))]
+        secrets_page(page, server, keys, rows)
+        saved = []
+
+        def edit(route):
+            data = route.request.post_data_json
+            if "changes" not in data:
+                assert data == {"catalog_revision": "acl"}
+                return route.fulfill(json=dict(name=item["name"], purpose="", username="old", folder=fid, revision="one"))
+            saved.append(data)
+            if len(saved) == 1:
+                item["name"] = "Changed elsewhere"
+                return route.fulfill(status=409, json={"detail": "Review changes"})
+            item["folder"] = dest
+            route.fulfill(json={"ok": True})
+
+        page.route(f"**/api/bitwarden/secret/{sid}/edit", edit)
+        page.evaluate("fid => openSecrets(fid)", fid)
+        page.locator('[data-edit-secret]').click()
+        dlg = page.locator("#bw-dlg")
+        sync_api.expect(dlg.locator("[name=name]")).to_have_value("Deploy")
+        sync_api.expect(dlg).to_contain_text(item["reference"])
+        sync_api.expect(dlg.locator("[name=value]")).to_be_hidden()
+        dlg.locator("[name=replace]").check()
+        value = dlg.locator("[name=value]")
+        sync_api.expect(value).to_have_value("")
+        sync_api.expect(value).to_have_class("txt masked")
+        value.fill("discarded")
+        dlg.locator("[name=replace]").uncheck()
+        sync_api.expect(value).to_have_value("")
+        dlg.locator("[name=name]").fill("changed")
+        dlg.locator(".btn.p").click()
+        sync_api.expect(dlg.get_by_role("alert")).to_contain_text("Review changes")
+        assert saved[0]["changes"] == {"name": "changed"}
+        dlg.get_by_text("Reload secret").click()
+        sync_api.expect(dlg.locator("[name=name]")).to_have_value("Changed elsewhere")
+        dlg.locator("[name=folder]").select_option(dest)
+        impact = dlg.locator(".bw-impact")
+        sync_api.expect(impact).to_contain_text("Former · Read · permanent → No access")
+        sync_api.expect(impact).to_contain_text("Next · No access → Read")
+        sync_api.expect(impact).not_to_contain_text("Excluded")
+        sync_api.expect(impact).to_contain_text("Timed · Read · until")
+        sync_api.expect(impact).to_contain_text("request access")
+        dlg.locator("[name=username]").fill("")
+        dlg.locator("[name=replace]").check()
+        value.fill("first\nsecond\n")
+        assert dlg.evaluate("el => el.scrollWidth <= el.clientWidth")
+        dlg.locator(".btn.p").click()
+        sync_api.expect(dlg).to_have_count(0)
+        assert saved[-1] == {"revision": "one", "changes": {"folder": dest, "username": "", "value": "first\nsecond\n"}}
+        sync_api.expect(page.locator("#v-secrets h1")).to_have_text("New")
+        sync_api.expect(page.locator('[data-edit-secret]')).to_be_visible()
+
+
+def test_edit_secret_recovery_requires_confirmation(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        sid, dest = str(uuid.uuid4()), "folder:" + str(uuid.uuid4())
+        item = dict(id=sid, name="Deploy", edit_pending=True)
+        rows = [dict(id="create", name="Create"), item, dict(id=dest, name="New", grants={"k": READ})]
+        secrets_page(page, server, [dict(id="k", name="Scout")], rows)
+        saved = []
+
+        def edit(route):
+            data = route.request.post_data_json
+            if "changes" not in data:
+                return route.fulfill(json=dict(name="Deploy", purpose="", username="", folder="", revision="r", pending_folder=dest))
+            saved.append(data)
+            item.pop("edit_pending")
+            item["folder"] = dest
+            route.fulfill(json={"ok": True})
+
+        page.route(f"**/api/bitwarden/secret/{sid}/edit", edit)
+        page.evaluate("sid => openSecrets('', sid)", sid)
+        page.locator("[data-edit-secret]").click()
+        dlg = page.locator("#bw-dlg")
+        sync_api.expect(dlg.locator("[name=folder]")).to_have_value(dest)
+        sync_api.expect(dlg.locator(".bw-impact")).to_contain_text("Scout · Paused → Read")
+        save = dlg.get_by_role("button", name="Save and resume access")
+        sync_api.expect(save).to_be_disabled()
+        dlg.locator("[name=resume]").check()
+        dlg.locator("[name=folder]").select_option("")
+        sync_api.expect(save).to_be_disabled()
+        dlg.locator("[name=folder]").select_option(dest)
+        dlg.locator("[name=resume]").check()
+        save.click()
+        sync_api.expect(dlg).to_have_count(0)
+        assert saved == [{"revision": "r", "changes": {"folder": dest}}]

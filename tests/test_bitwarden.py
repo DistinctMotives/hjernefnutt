@@ -282,7 +282,7 @@ def test_provider_with_sdk_wire_format(tmp_path, monkeypatch, region, domain):
                         assert op["update"]["note"] == note and op["update"]["projectIds"] == [project]
                         if op["update"]["key"] == "Group/Test":
                             assert op["update"]["value"] == "example"
-                            return json.dumps(dict(success=True, data={**secret, "key": "Group/Test"}))
+                        return json.dumps(dict(success=True, data={**secret, **op["update"]}))
                     result = secret
             return json.dumps(dict(success=True, data=result))
 
@@ -855,3 +855,105 @@ def test_catalog_clears_old_requests_and_revision_tracks_replaced_proposals(setu
     a.propose_change(k, sid, {"purpose": "Test"}, "")
     second = a.pending_status()
     assert first["count"] == second["count"] == 1 and first["revision"] != second["revision"]
+
+
+def test_owner_edit_keeps_reference_exceptions_and_resolves_requests(setup):
+    a, k, sid = setup
+    a.set_access("all", "", "show", 0)
+    fid = a.folder("new", name="Ops/EU", revision=a.revision(a._state()))
+    a.set_access(fid, k, "read", 0)
+    blocked = a.keys.create("blocked")["id"]
+    a.set_access(fid, blocked, "read", 0)
+    a.set_access(sid, blocked, "block", 0)
+    a.call(k, "request", sid, mode="read")
+    a.naming("enable", a.revision(a._state()))
+    ref = a.catalog()[-1]["reference"]
+    old = a.edit(sid)
+    a.edit(sid, old["revision"], dict(folder=fid, name="Deploy/API", value="new-example", username="svc", purpose="Staging"))
+    assert a.provider.name == "Ops%2FEU/Deploy/API"
+    assert a.edit(sid)["name"] == "Deploy/API" and not a.pending()
+    assert a.resolve_secret(k, ref) == sid
+    assert a.call(k, "read", sid)["value"] == "new-example"
+    with pytest.raises(PermissionError):
+        a.call(blocked, "read", sid)
+    a.edit(sid, a.edit(sid)["revision"], dict(folder="", username="", purpose=""))
+    assert a.provider.name == "/Deploy/API" and a.provider.user == ""
+    assert "purpose" not in a._state()[sid] and a.catalog()[-1]["reference"] == ref
+    assert "new-example" not in a.path.read_text()
+
+
+def test_owner_edit_rechecks_folder_and_key_permissions(setup):
+    a, k, sid = setup
+    fid = a.folder("new", name="Prod", revision=a.revision({}))
+    a.set_access(fid, k, "write", 0)
+    a.keys.set_access(k, readonly=True)
+    keys = a.key_revision(a.keys.list())
+    old = a.edit(sid)
+    a.keys.set_access(k, readonly=False)
+    with pytest.raises(bitwarden.EditConflict):
+        a.edit(sid, key_revision=keys)
+    with pytest.raises(bitwarden.EditConflict):
+        a.edit(sid, old["revision"], dict(folder=fid, value="unapplied"))
+    current = a.edit(sid)
+    a.set_access(fid, k, "deny", 0)
+    with pytest.raises(bitwarden.EditConflict):
+        a.edit(sid, current["revision"], dict(folder=fid, name="unapplied"))
+    assert a.provider.value == "fake-value-123" and a.provider.name == "Testing"
+
+
+@pytest.mark.parametrize("failure", ["lost-reply", "disk-full"])
+def test_interrupted_owner_edit_pauses_until_folder_confirmed(setup, failure, monkeypatch):
+    a, k, sid = setup
+    other = a.keys.create("destination")["id"]
+    src = a.folder("new", name="Old", revision=a.revision({}))
+    dest = a.folder("new", name="Dest", revision=a.revision(a._state()))
+    a.set_access(src, k, "read", 0)
+    a.set_access(dest, other, "read", 0)
+    a.set_access("all", "", "show", 0)
+    a.folder("move", fid=src, ids=[sid], revision=a.revision(a._state()))
+    bitwarden._write_private(a.path, {**a._state(), "naming": {"enabled": True}})
+    a.provider.name = "Old/Testing"
+    old = a.edit(sid)
+    review, write = a.provider.review, bitwarden._write_private
+
+    def lost_reply(sid, expected=None, changes=None):
+        result = review(sid, expected, changes)
+        if changes:
+            raise TimeoutError
+        return result
+
+    def full(path, data):
+        if data[sid].get("folder") == dest:
+            raise OSError("full")
+        write(path, data)
+
+    with monkeypatch.context() as patch:
+        if failure == "lost-reply":
+            patch.setattr(a.provider, "review", lost_reply)
+        else:
+            patch.setattr(bitwarden, "_write_private", full)
+        with pytest.raises(bitwarden.EditConflict, match="paused"):
+            a.edit(sid, old["revision"], dict(name="Deploy", value="new-example", folder=dest))
+    assert a.provider.name == "Dest/Deploy" and a.provider.value == "new-example"
+    assert "new-example" not in a.path.read_text()
+    a = bitwarden.Access(a.provider, a.path, a.keys)  # restart
+    for kid in (k, other):
+        assert not a.catalog(kid)
+        with pytest.raises(PermissionError):
+            a.call(kid, "read", sid)
+        with pytest.raises(PermissionError):
+            a.call(kid, "request", sid, mode="read")
+    assert a.catalog()[-1]["edit_pending"] is True
+    with pytest.raises(ValueError, match="interrupted"):
+        a.folder("move", fid=dest, ids=[sid], revision=a.revision(a._state()))
+    with pytest.raises(ValueError, match="interrupted"):
+        a.naming("disable", a.revision(a._state()))
+    a.set_access(sid, "", "hide", 0)
+    current = a.edit(sid)
+    assert current["name"] == "Deploy" and current["pending_folder"] == dest
+    with pytest.raises(bitwarden.Refused):
+        a.edit(sid, current["revision"], {})
+    a.edit(sid, current["revision"], {"folder": dest})
+    assert not a.catalog(k)
+    assert a.call(other, "read", sid)["value"] == "new-example"
+    assert "edit_pending" not in a._state()[sid] and a.provider.name == "Dest/Deploy"

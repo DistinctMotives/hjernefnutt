@@ -1,7 +1,9 @@
 """Owner-managed grants. Secret values stay in Bitwarden. Folder names and access rules are local."""
 import hashlib
+import hmac
 import json
 import re
+import secrets
 import threading
 import time
 from copy import deepcopy
@@ -13,6 +15,10 @@ from .auth import _write_private
 
 class Unavailable(ValueError):
     pass
+
+
+class EditConflict(ValueError):
+    """The editor needs a fresh snapshot before saving."""
 
 
 class Refused(ValueError):
@@ -103,8 +109,12 @@ class Bitwarden:
         if expected and revision != expected:
             return None
         if changes:
-            api.update(org, secret.id, changes.get("name", secret.key), changes.get("value", secret.value),
-                       _with_username(secret.note, changes.get("username")), [project])
+            name, value = changes.get("name", secret.key), changes.get("value", secret.value)
+            note = _with_username(secret.note, changes.get("username"))
+            saved = api.update(org, secret.id, name, value, note, [project]).data
+            if (saved.id != secret.id or saved.project_id != project or saved.key != name
+                    or saved.value != value or (saved.note or "") != (note or "")):
+                raise Unavailable()
         return revision, secret.key, _username(secret.note)
 
     def rename(self, changes):
@@ -172,6 +182,7 @@ class Access:
     def __init__(self, provider, path, keys):
         self.provider, self.path, self.keys = provider, path, keys
         self.lock = threading.Lock()
+        self._editor_key = secrets.token_bytes(32)  # never send a hash of the stored credential to the browser
         self.proposals = {}  # Never serialize proposed credentials into the ACL, notes or audit log.
         self.refused = {}  # (key, secret) -> when the owner said no to a request, until the key has heard it
 
@@ -245,6 +256,9 @@ class Access:
                 return raw[pending[cls.revision(raw)]:]
             except KeyError:
                 raise Unavailable("A key changed in Bitwarden during sync. Restore its previous name before retrying.") from None
+        paused = state.get(sid, {}).get("edit_pending")
+        if paused and (prefix := paused["prefixes"].get(cls.revision(raw))) is not None:
+            return raw[prefix:]
         if not naming.get("enabled"):
             return raw
         folder = state.get(state.get(sid, {}).get("folder"), {}).get("name", "")
@@ -306,6 +320,8 @@ class Access:
                 return sum("folder" in r for r in state.values())
             if action not in ("enable", "disable"):
                 raise ValueError("Unknown naming option")
+            if any(before.get(sid, {}).get("edit_pending") for sid in names):
+                raise ValueError("Review interrupted secret edits before syncing Bitwarden names.")
             state["naming"] = {"enabled": action == "enable"}
             return self._sync_names(before, state, names, names, preview)
 
@@ -339,6 +355,8 @@ class Access:
                     raise ValueError("Refresh the secrets list")
                 for sid in affected:
                     state.setdefault(sid, {})["folder"] = fid
+            if any(before.get(sid, {}).get("edit_pending") for sid in affected):
+                raise ValueError("Review the interrupted secret edit before changing its folder.")
             self._resolve_requests(state, affected)
             sync = affected and before.get("naming", {}).get("enabled")
             if sync or action == "move":
@@ -435,6 +453,8 @@ class Access:
 
     @classmethod
     def _effective(cls, state, row, key):
+        if row.get("edit_pending"):
+            return {}
         direct = cls._grant(row, key)
         if direct:
             return {} if direct["mode"] == "block" else direct
@@ -481,6 +501,93 @@ class Access:
         if "value" in fields:
             self._check(fields["value"])
         return fields
+
+    @classmethod
+    def key_revision(cls, keys):
+        # Agent names and access flags affect the preview. last_used changes on every call.
+        return cls.revision([(k["id"], k["name"], k["readonly"], k["review"]) for k in keys])
+
+    def edit(self, sid, revision=None, changes=None, catalog_revision=None, key_revision=None):
+        """Owner card. Check both the provider record and the permissions shown during a move."""
+        with self.lock:
+            state = self._state()
+            if state.get("naming", {}).get("pending"):
+                raise Refused("Finish syncing Bitwarden names before editing.")
+            acl = self.revision(state)
+            stale = "The secret or permissions changed. Reload and check before saving."
+            rev, raw, username = remote(self.provider.review, sid)
+            keys = self.key_revision(self.keys.list())
+            if (catalog_revision is not None and catalog_revision != acl) or (key_revision is not None and key_revision != keys):
+                raise EditConflict(stale)
+            token = hmac.new(self._editor_key, f"{sid}:{rev}:{acl}:{keys}".encode(), "sha256").hexdigest()
+            row = state.get(sid, {})
+            name = self._display(state, sid, raw)
+            current = dict(name=name, username=username, folder=row.get("folder", ""), purpose=row.get("purpose", ""))
+            if changes is None:
+                if row.get("edit_pending"):
+                    current["pending_folder"] = row["edit_pending"]["folder"]
+                return {**current, "revision": token}
+            if revision != token:
+                raise EditConflict(stale)
+
+            fields = changes.copy()
+            folder = fields.pop("folder", current["folder"])
+            if folder and (not folder.startswith("folder:") or folder not in state):
+                raise Refused("That folder is gone. Reload the secret.")
+            fields = self._fields(fields) if fields else {}
+            moving = folder != current["folder"]
+            after = deepcopy(state)
+            updated = after.setdefault(sid, {})
+            recovering = updated.pop("edit_pending", None)
+            if recovering and "folder" not in changes:
+                raise Refused("Confirm the folder before resuming access.")
+            if moving:
+                updated["folder"] = folder
+            if "purpose" in fields:
+                purpose = fields.pop("purpose")
+                if purpose:
+                    updated["purpose"] = purpose
+                else:
+                    updated.pop("purpose", None)
+            if moving or recovering:
+                self._resolve_requests(after, [sid])
+            leaf = fields.pop("name", name)
+            if moving or recovering or leaf != name:
+                target = self._stored(state, state.get(folder, {}).get("name", ""), leaf)
+                if target != raw:
+                    fields["name"] = target
+
+            # A remote update and local move cannot be one transaction. Pause reads before
+            # sending a new credential so a lost response cannot expose it to the old folder.
+            staged = (moving or bool(recovering)) and bool(fields)
+            if staged:
+                target = fields.get("name", raw)
+                paused = deepcopy(state)
+                prefixes = {self.revision(raw): len(raw) - len(name), self.revision(target): len(target) - len(leaf)}
+                paused.setdefault(sid, {})["edit_pending"] = {"folder": folder, "prefixes": prefixes}
+                _write_private(self.path, paused)
+            if fields:
+                try:
+                    saved = remote(self.provider.review, sid, rev, fields)
+                except Unavailable:
+                    if staged or recovering:
+                        raise EditConflict("Bitwarden did not confirm the update. Access is paused. Reload and verify the folder and value before resuming.") from None
+                    raise EditConflict("Bitwarden did not confirm the update. Check the secret before retrying.") from None
+                if not saved:
+                    if staged:
+                        _write_private(self.path, state)
+                    raise EditConflict(stale)
+            if moving or recovering or "purpose" in changes:
+                try:
+                    _write_private(self.path, after)
+                except OSError:
+                    if staged or recovering:
+                        raise EditConflict("Local save failed. Agent access is paused. Check storage, then reload and verify the secret.") from None
+                    if fields:
+                        raise EditConflict("Bitwarden updated, but the purpose could not be saved. Check storage and reload.") from None
+                    raise
+                self._prune_proposals(after)
+            return {"ok": True}
 
     def propose_change(self, kid, sid, fields, reason):
         fields = self._fields(fields)
@@ -598,6 +705,9 @@ class Access:
                 create["revision"] = self.revision(state)
                 self._prune_proposals(state, names)
                 rows = {sid: {"id": sid, "name": name, "reference": refs[sid], **state.get(sid, {})} for sid, name in names.items()}
+                for row in rows.values():
+                    if row.get("edit_pending"):
+                        row["edit_pending"] = True
                 for pid, p in self.proposals.items():
                     rows[p["sid"]].setdefault("changes", []).append({"id": pid, "kid": p["kid"], "fields": list(p["fields"])})
                 return [create, *folders, *rows.values()]
@@ -606,7 +716,7 @@ class Access:
             for sid, name in names.items():
                 row = state.get(sid, {})
                 grant = self._effective(state, row, key)
-                if grant or self._visible(state, row):
+                if not row.get("edit_pending") and (grant or self._visible(state, row)):
                     folder = state.get(row.get("folder"), {}).get("name") if grant else None
                     result.append({"id": sid, "name": name, "reference": refs[sid], "mode": "request", **self._timed(grant), **({"folder": folder} if folder else {}),
                                    **({"purpose": row["purpose"]} if row.get("purpose") else {}),
@@ -714,6 +824,8 @@ class Access:
             key = self._key(kid)
             state = self._state()
             row = state.setdefault(sid, {})
+            if row.get("edit_pending"):
+                raise PermissionError("Access denied")
             grant = self._effective(state, row, key)
             if action == "request_create":
                 if key["readonly"] or key["review"]:

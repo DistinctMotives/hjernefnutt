@@ -364,7 +364,8 @@ def secret_catalog():
         rows = access.catalog()
     except bitwarden.Unavailable as exc:
         return {"enabled": False, "error": str(exc), **status}
-    return {"enabled": True, "rows": rows, "keys": keys.list(), **status}
+    agents = keys.list()
+    return {"enabled": True, "rows": rows, "keys": agents, "key_revision": access.key_revision(agents), **status}
 
 
 @app.get("/api/bitwarden/pending")
@@ -485,6 +486,42 @@ async def secret_create(request: Request):
     mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
                                   "tool": "secret_create", "args": {"sid": sid, "fid": fid}, "ms": 0})
     return {"id": sid}
+
+
+@app.post("/api/bitwarden/secret/{sid}/edit")
+async def secret_edit(sid: UUID, request: Request):
+    if not (access := secrets_access):
+        raise HTTPException(404)
+    # Never pass replacement values through request validation errors or audit arguments.
+    try:
+        body = await request.json()
+        if not isinstance(body, dict) or body.keys() - {"revision", "changes", "catalog_revision", "key_revision"}:
+            raise ValueError
+        if "changes" in body or "revision" in body:
+            changes = body["changes"]
+            if not isinstance(body["revision"], str) or not isinstance(changes, dict) or changes.keys() - {
+                    "name", "purpose", "username", "value", "folder"} or not all(isinstance(x, str) for x in changes.values()):
+                raise ValueError
+        if not all(isinstance(body.get(k, ""), str) for k in ("catalog_revision", "key_revision")):
+            raise ValueError
+    except (ValueError, KeyError):
+        raise HTTPException(400, "Invalid secret edit") from None
+    if "changes" in body:
+        mcp_server.check_purpose(changes.get("purpose", ""), secret_patterns, changes.get("value"))
+        try:
+            mcp_server.check_purpose(changes.get("name", ""), secret_patterns, changes.get("value"))
+        except bitwarden.Refused:
+            raise HTTPException(400, "The name looks like a credential. Choose a descriptive name.") from None
+    try:
+        result = await asyncio.to_thread(access.edit, str(sid), **body)
+    except bitwarden.EditConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    except OSError:
+        raise HTTPException(500, "Could not save secret settings. Check storage and reload.") from None
+    if "changes" in body:
+        mcp_server.audit_write(AUDIT, {"time": datetime.now(timezone.utc).isoformat(), "key": OWNER,
+                                      "tool": "secret_edit", "args": {"sid": str(sid), "fields": sorted(changes)}, "ms": 0})
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/bitwarden/change/{pid}/{action}")
