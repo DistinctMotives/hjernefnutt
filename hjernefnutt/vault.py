@@ -1672,14 +1672,26 @@ class Vault:
                 dates.setdefault(f.strip(), date)
         return dates
 
-    def health(self, known: set[str], stale_days: int = 180, verify_days: int = VERIFY_DAYS) -> dict:
+    def health_texts(self) -> dict[str, str]:
+        """Read each note once per report. A concurrent rename can invalidate the directory listing."""
+        def snapshot():
+            return {self.rel(p): p.read_text(errors="replace") for p in self.notes()}
+
+        try:
+            return snapshot()
+        except FileNotFoundError:
+            return snapshot()
+
+    def health(self, known: set[str], stale_days: int = 180, verify_days: int = VERIFY_DAYS, *,
+               texts: dict[str, str] | None = None) -> dict:
         """Broken [[links]] (digests and archive left out: they name old paths), shared notes no other note links to (links from
         journal days, digests, archive, channels and templates don't count: a digest lists every new note), projects
         without status, notes untouched for stale_days, notes over LARGE_NOTE with their largest section,
         notes whose verified: date is older than verify_days.
         known = every link key (name and path) that resolves in any vault."""
         skip = folders(ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, WEEKLY) + (("chats/",) if self.side == "private" else ())  # chat transcripts are a log
-        texts = {self.rel(p): p.read_text(errors="replace") for p in self.notes()}
+        if texts is None:
+            texts = self.health_texts()
         broken, linked = [], set()
         for rel, text in texts.items():
             for match in _health_links(text):
@@ -1734,7 +1746,7 @@ class Vault:
 
         return {"broken": broken, "no_status": sorted(no_status), "orphans": sorted(orphans),
                 "stale": stale, "thin": thin, "archivable": archivable, "large": large,
-                "hidden": self.hidden(), "verify": self.unverified(texts, skip, verify_days),
+                "hidden": self.hidden(texts), "verify": self.unverified(texts, skip, verify_days),
                 "duplicates": duplicates}
 
     def visible_health(self, report: dict, aside: set[str] | frozenset[str]) -> dict:
@@ -1768,14 +1780,15 @@ class Vault:
                 out.append((d.isoformat(), {"path": r, "verified": d.isoformat()}))
         return [x for _, x in sorted(out, key=lambda k: (k[0], k[1]["path"]))]
 
-    def hidden(self) -> list[dict]:
+    def hidden(self, texts: dict[str, str] | None = None) -> list[dict]:
         """Notes with invisible characters (HIDDEN) that can hide text from the owner but not from an AI; archive left out.
         A BOM at the very start doesn't count."""
         # ponytail: reads every note on each call (the header polls it once a minute); cache by mtime if vaults get huge
         out = []
-        for p in self.notes():
-            r = self.rel(p)
-            if not r.startswith(ARCHIVE) and (n := len(HIDDEN.findall(p.read_text(errors="replace").removeprefix("\ufeff")))):
+        rows = texts.items() if texts is not None else ((self.rel(p), p.read_text(errors="replace"))
+                                                       for p in self.notes() if not self.rel(p).startswith(ARCHIVE))
+        for r, text in rows:
+            if not r.startswith(ARCHIVE) and (n := len(HIDDEN.findall(text.removeprefix("\ufeff")))):
                 out.append({"path": r, "count": n})
         return sorted(out, key=lambda x: x["path"])
 

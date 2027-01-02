@@ -1,5 +1,7 @@
 """The model scan distinguishes a successful negative answer from an unavailable or unusable answer."""
 import json
+from collections import Counter
+from pathlib import Path
 
 import httpx
 import pytest
@@ -160,3 +162,62 @@ def test_scan_rejects_overlap_and_publishes_only_after_saving(app, client, monke
     assert "error" in scan()[-1]
     assert app._load_scan() == app.combined == before
     assert not app.scan_lock.locked()
+
+
+def test_collection_retries_rename_and_preserves_report_on_read_error(app, monkeypatch, scan):
+    old = app.shared.safe_path("kit/old.md")
+    new = old.with_name("new.md")
+    app.shared.write("kit/old.md", "Plan", "t")
+    read = Path.read_text
+
+    def rename(p, *args, **kwargs):
+        if p == old:
+            old.rename(new)
+        return read(p, *args, **kwargs)
+
+    async def worth(*_):
+        return {"keep": False, "reason": "Retired"}
+
+    monkeypatch.setattr(app.chat, "worth", worth)
+    monkeypatch.setattr(Path, "read_text", rename)
+    assert scan()[-1]["checked"] == 1
+    before = app._load_scan()
+    assert [x["path"] for x in before["archive"]] == ["kit/new.md"]
+
+    def unavailable(p, *args, **kwargs):
+        if p == new:
+            raise PermissionError("private error details")
+        return read(p, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", unavailable)
+    (failure,) = scan()
+    assert "previous report is unchanged" in failure["error"] and "private" not in failure["error"]
+    assert app._load_scan() == app.combined == before
+    assert not app.scan_lock.locked()
+    monkeypatch.setattr(Path, "read_text", read)
+    assert scan()[-1]["done"]
+
+
+def test_report_reuses_note_text_across_checks_and_refreshes_on_next_request(app, client, monkeypatch, scan):
+    a, b = "kit/a.md", "kit/b.md"
+    for v in app.vaults.values():
+        v.write(a, "The address is " + v.side, "t")
+        v.write(b, "The address is beta", "t")
+    pair = dict(side="mcp", path=a, other=b)
+    app.combined.update(pairs=[pair], archive=[dict(side="mcp", path=a, reason="retired")],
+                        conflicts=[dict(pair, says="The address is mcp", other_says="The address is beta")])
+    counts = Counter()
+    read = Path.read_text
+
+    def counted(p, *args, **kwargs):
+        if p.suffix == ".md":
+            counts[p] += 1
+        return read(p, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted)
+    report = client.get("/api/health").json()["combine"]
+    assert all(report[k] for k in ("pairs", "archive", "conflicts"))
+    assert counts == {v.safe_path(p): 1 for v in app.vaults.values() for p in (a, b)}
+    app.shared.write(a, "---\nreviewed: 2027-01-01\n---\nThe address is beta", "t")
+    changed = client.get("/api/health").json()["combine"]
+    assert not changed["archive"] and not changed["conflicts"] and changed["pairs"]

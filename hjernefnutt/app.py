@@ -1536,13 +1536,10 @@ def inbox_apply(body: ApplyIn):
     return {"path": new}
 
 
-def _known_links() -> set[str]:
-    known = set()
-    for v in vaults.values():
-        for p in v.notes():
-            rel = v.rel(p)
-            known |= {link_key(rel), rel.lower().removesuffix(".md")}
-    return known
+def _known_links(texts: dict[str, dict[str, str]] | None = None) -> set[str]:
+    paths = ((p for notes in texts.values() for p in notes) if texts is not None else
+             (v.rel(p) for v in vaults.values() for p in v.notes()))
+    return {key for p in paths for key in (link_key(p), p.lower().removesuffix(".md"))}
 
 
 COMBINED = files / "health-scan.json"  # the last "could be combined" scan, kept across restarts (it quotes note lines: 0600)
@@ -1615,9 +1612,12 @@ def _conflict(side: str, a: str, ta: str, b: str, tb: str, c) -> dict | None:
     return {"side": side, "path": a, "says": qa, "other": b, "other_says": qb}
 
 
-def _conflicts(side: str | None = None) -> list[dict]:
+def _conflicts(side: str | None = None, *, texts: dict[str, dict[str, str]] | None = None) -> list[dict]:
     """The last scan's conflicts that still hold: both notes there and both quotes still in them (fixing one clears it)."""
     def holds(x):
+        if texts is not None:
+            notes = texts[x["side"]]
+            return _quoted(x["says"], notes.get(x["path"], "")) and _quoted(x["other_says"], notes.get(x["other"], ""))
         try:
             v = vault(x["side"])
             return _quoted(x["says"], v.read(x["path"])) and _quoted(x["other_says"], v.read(x["other"]))
@@ -1629,21 +1629,21 @@ def _conflicts(side: str | None = None) -> list[dict]:
 
 @app.get("/api/health")
 def health():
-    known = _known_links()
+    texts = {side: v.health_texts() for side, v in vaults.items()}
+    known = _known_links(texts)
     aside = _aside()
-    raw = {side: v.health(known) for side, v in vaults.items()}
+    raw = {side: v.health(known, texts=texts[side]) for side, v in vaults.items()}
     out = {side: v.visible_health(raw[side], aside) for side, v in vaults.items()}
-    out["mcp"]["read_not_updated"] = mcp_server.read_not_updated(shared, AUDIT, aside=aside)
-    alive = lambda side, path: vault(side).safe_path(path).exists()  # noqa: E731
-    live = [x for x in combined["pairs"] if _pair_key(x) not in aside and alive(x["side"], x["path"]) and alive(x["side"], x["other"])]
-    unreviewed = lambda side, path: "reviewed" not in vault_frontmatter(vault(side).read(path))[0]  # noqa: E731  "keep" silences it
+    out["mcp"]["read_not_updated"] = mcp_server.read_not_updated(shared, AUDIT, aside=aside, texts=texts["mcp"])
+    live = [x for x in combined["pairs"] if _pair_key(x) not in aside
+            and x["path"] in texts[x["side"]] and x["other"] in texts[x["side"]]]
     # Earlier scans could recommend archiving a private note just because nothing linked to it.
     stale_private = {x["path"] for x in raw["private"]["stale"]}
     worth = [x for x in combined["archive"] if (x["side"] != "private" or x["path"] in stale_private)
              and _note_key(x["side"], x["path"], "archivable") not in aside
-             and alive(x["side"], x["path"]) and unreviewed(x["side"], x["path"])]
+             and x["path"] in texts[x["side"]] and "reviewed" not in vault_frontmatter(texts[x["side"]][x["path"]])[0]]
     summary = {k: combined[k] for k in ("scanned", "checked", "failed", "total", "incomplete", "skipped_pairs") if k in combined}
-    return out | {"combine": {**summary, "pairs": live, "conflicts": _conflicts(), "archive": worth}}
+    return out | {"combine": {**summary, "pairs": live, "conflicts": _conflicts(texts=texts), "archive": worth}}
 
 
 scan_lock = threading.Lock()
@@ -1667,25 +1667,34 @@ async def combine_scan():
     if not CHAT_BASE_URL:
         raise HTTPException(503, "CHAT_BASE_URL not configured")
 
-    async def run():
+    def collect():
         todo, skipped_pairs = [], []
-        known = await asyncio.to_thread(_known_links)
+        known = _known_links()
         lone = []  # orphans and notes untouched for months, minus those already flagged by a rule or marked reviewed
         aside = _aside()
         for side, v in vaults.items():
             try:
-                pairs = await asyncio.to_thread(v.combine_candidates)
+                pairs = v.combine_candidates()
             except (MeilisearchError, OSError, ValueError):
                 skipped_pairs.append(side)
             else:
                 if not pairs and (not v.semantic or v.embed_error):
                     skipped_pairs.append(side)
                 todo.extend((side, a, b) for a, b in pairs)
-            h = await asyncio.to_thread(v.health, known)
+            texts = v.health_texts()
+            h = v.health(known, texts=texts)
             done = {x["path"] for x in h["archivable"]}
             for p in dict.fromkeys(h["orphans"] + [x["path"] for x in h["stale"]]):
-                if p not in done and _note_key(side, p, "archivable") not in aside and "reviewed" not in vault_frontmatter(v.read(p))[0]:
+                if p not in done and _note_key(side, p, "archivable") not in aside and "reviewed" not in vault_frontmatter(texts[p])[0]:
                     lone.append((side, p))
+        return todo, skipped_pairs, lone
+
+    async def run():
+        try:
+            todo, skipped_pairs, lone = await asyncio.to_thread(collect)
+        except (OSError, ValueError):
+            yield json.dumps({"error": "Could not read the notes for this scan. The previous report is unchanged."}) + "\n"
+            return
         total = len(todo) + len(lone)
         found, conflicts, archive = [], [], []
         failed_pairs, failed_notes = set(), set()

@@ -303,7 +303,7 @@ READ_MIN = 5  # reads in the window that make a long-unchanged note worth checki
 
 
 def read_not_updated(v: Vault, audit: Path | None, read_min: int = READ_MIN, days: int = 30, *,
-                     aside: set[str] | frozenset[str] = frozenset()) -> list[dict]:
+                     aside: set[str] | frozenset[str] = frozenset(), texts: dict[str, str] | None = None) -> list[dict]:
     """Notes agents read at least read_min times in the last `days` days whose last commit is at least `days` old:
     what agents rely on may have drifted from reality. Most read first. Left out like stale: archive, channels,
     journal, templates, weekly, and notes with reviewed: newer than the cutoff. Only notes that exist in this vault
@@ -321,11 +321,13 @@ def read_not_updated(v: Vault, audit: Path | None, read_min: int = READ_MIN, day
         return []  # skip the git log
     cutoff = datetime.now().astimezone() - timedelta(days=days)
     since, skip = cutoff.date().isoformat(), folders(ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, WEEKLY)
-    notes, dates = {v.rel(p): p for p in v.notes()}, v.last_commit_dates()
+    dates = v.last_commit_dates()
+    if texts is None:
+        texts = {v.rel(p): p.read_text(errors="replace") for p in v.notes() if v.rel(p) in reads}
     out = [{"path": r, "reads": n, "last_change": dates[r]} for r, n in reads.items()
-           if r in notes and r in dates and not r.startswith(skip) and datetime.fromisoformat(dates[r]) < cutoff
+           if r in texts and r in dates and not r.startswith(skip) and datetime.fromisoformat(dates[r]) < cutoff
            and health_note_key(v.side, r, "readstale") not in aside
-           and str(_frontmatter(notes[r].read_text(errors="replace"))[0].get("reviewed") or "")[:10] < since]
+           and str(_frontmatter(texts[r])[0].get("reviewed") or "")[:10] < since]
     return sorted(out, key=lambda x: (-x["reads"], x["path"]))
 
 
@@ -1095,13 +1097,13 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         check which is right, fix the wrong note, or tell the owner if you can't tell.
         Leave a note alone if its frontmatter has `reviewed:` (the owner kept it on purpose)."""
         known = set()  # only this vault's notes count as link targets: nothing here may reveal the private vault
-        for p in shared.notes():
-            rel = shared.rel(p)
+        texts = shared.health_texts()
+        for rel in texts:
             known |= {link_key(rel), rel.lower().removesuffix(".md")}
         cap = max(1, min(limit, 200))
         aside = health_aside()
-        lists = shared.visible_health(shared.health(known), aside)
-        lists["read_not_updated"] = read_not_updated(shared, audit, aside=aside)
+        lists = shared.visible_health(shared.health(known, texts=texts), aside)
+        lists["read_not_updated"] = read_not_updated(shared, audit, aside=aside, texts=texts)
         c = [{k: x[k] for k in ("path", "says", "other", "other_says")} for x in conflicts() if x.get("side") == "mcp"]
         return {k: {"total": len(v), "items": v[:cap]} for k, v in (lists | {"conflicts": c}).items()}
 
