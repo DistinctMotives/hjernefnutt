@@ -1175,3 +1175,80 @@ def test_edit_secret_recovery_requires_confirmation(server):
         save.click()
         sync_api.expect(dlg).to_have_count(0)
         assert saved == [{"revision": "r", "changes": {"folder": dest}}]
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_health_review_and_retry(server, width):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(viewport={"width": width, "height": 800}, service_workers="block")
+        page.set_default_timeout(6000)
+        page.route("**/api/status", lambda r: r.fulfill(json={"chat": True}))
+        pair = dict(path="kit/power.md", other="kit/battery.md", overlap=0.68)
+        conflict = dict(side="mcp", path="kit/rack.md", other="kit/shelf.md", says="Top shelf", other_says="Bottom shelf")
+        model = dict(scanned=int(time.time()), conflicts=[conflict], archive=[], pairs=[], incomplete=True,
+                     checked=2, total=3, failed=1, skipped_pairs=["private"])
+        report = dict(mcp=dict(duplicates=[pair], no_status=["projects/garden.md"]), private={}, combine=model)
+        page.route("**/api/health", lambda r: r.fulfill(json=report))
+        page.route("**/api/health/suggest", lambda r: r.fulfill(json={
+            "choice": None, "reason": "Different records", "options": ["merge:kit/battery.md", "absorb:kit/battery.md", "keep"]}))
+        page.route("**/api/health/conflict-fix", lambda r: r.fulfill(json={
+            "right": "", "reason": "Uncertain", "fix_a": "On shelf A", "fix_b": "", "line_a": "Top shelf", "line_b": "Bottom shelf"}))
+        sent = []
+
+        def apply(route):
+            sent.append(route.request.post_data_json)
+            report["mcp"]["duplicates"] = []
+            route.fulfill(json={"done": "kept both"})
+
+        page.route("**/api/health/apply", apply)
+        login(page, server)
+        page.locator('body[data-screen="home"]').wait_for()
+        page.evaluate("show('health')")
+        health = page.locator("#v-health")
+        sync_api.expect(health.locator(".hgrp > h2")).to_have_text(
+            ["Needs attention", "Maintenance", "Optional suggestions", "Search index"])
+        sync_api.expect(health.locator("#cscan-msg")).to_contain_text("1 of 3 checks failed")
+        assert health.evaluate("el => el.scrollWidth <= el.clientWidth")
+        health.locator("[data-act=cfix]").click()
+        sync_api.expect(health.locator("[data-act=capply]")).to_be_disabled()
+        health.locator("[data-act=cclose]").click()
+        duplicate = health.locator('[data-kind="duplicate"]')
+        duplicate.locator("[data-act=suggest]").click()
+        box = health.locator(".sug")
+        sync_api.expect(box.locator("select")).to_have_value("")
+        sync_api.expect(box.locator("[data-act=accept]")).to_be_disabled()
+        box.locator("select").select_option("keep")
+        sync_api.expect(box.locator("[data-act=accept]")).to_be_enabled()
+        box.locator("[data-act=dismiss]").click()
+        assert not sent
+        duplicate.locator("[data-act=keep]").click()
+        sync_api.expect(duplicate).to_have_count(0)
+        assert sent == [dict(side="mcp", kind="duplicate", path=pair["path"], target=pair["other"], choice="keep")]
+        sync_api.expect(health.locator(".hjump").last.locator(".cnt")).to_have_text("0")
+
+        def retry(route):
+            model.update(incomplete=False, failed=0, skipped_pairs=[], checked=3)
+            route.fulfill(body='{"done":true,"checked":3,"total":3}\n', content_type="application/x-ndjson")
+
+        page.route("**/api/health/combine-scan", retry)
+        health.get_by_role("button", name="Retry scan").click()
+        sync_api.expect(health.get_by_role("button", name="Scan again")).to_be_visible()
+
+
+def test_health_keep_without_model(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page()
+        login(page, server)
+        page.locator('body[data-screen="home"]').wait_for()
+        for side in ("private", "mcp"):
+            page.evaluate("""side => api('/api/note/' + side + '/ideas/loose.md', json('PUT', {
+                content: 'See [[missing-idea]].'}))""", side)
+        page.evaluate("show('health')")
+        row = page.locator('#v-health .hrow[data-path="ideas/loose.md"]')
+        thin = row.and_(page.locator('[data-kind="thin"]'))
+        sync_api.expect(thin).to_have_count(1)
+        sync_api.expect(thin).to_have_attribute("data-side", "mcp")
+        thin.locator("[data-act=keep]").click()
+        sync_api.expect(thin).to_have_count(0)
+        sync_api.expect(row.and_(page.locator('[data-kind="orphan"]'))).to_have_count(1)
+        sync_api.expect(row.and_(page.locator('[data-kind="broken"]'))).to_have_count(2)

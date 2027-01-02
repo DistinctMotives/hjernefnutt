@@ -284,24 +284,27 @@
   .icard .t { font-weight:600; cursor:pointer; } .icard .t .dir, .hrow .dir { color:var(--mut); font-weight:400; }
   .icard .pv { color:var(--mut); font-size:13px; margin:4px 0 8px; padding:2px 0; white-space:pre-wrap; max-height:4.6em; overflow:hidden; }
   .icard .acts { display:flex; flex-wrap:wrap; gap:6px; } .icard .acts .btn { padding:4px 10px; font-size:13px; display:inline-flex; align-items:center; gap:6px; }
-  .hrow .hbtns { margin-left:auto; display:flex; gap:6px; } .hrow .hbtns:empty { display:none; }  /* the buttons wrap as one group */
-  .hrow .hs { padding:1px 8px; font-size:12px; color:var(--mut); border-color:transparent; } .hrow:hover .hs, .hrow .hs:focus-visible { color:var(--fg); border-color:var(--line2); }
+  .hrow .hbtns { margin-left:auto; display:flex; flex-wrap:wrap; gap:6px; } .hrow .hbtns:empty { display:none; }  /* the buttons wrap as one group */
+  .hrow .hs { padding:4px 9px; font-size:13px; color:var(--fg); border-color:var(--line); } .hrow:hover .hs, .hrow .hs:focus-visible { color:var(--fg); border-color:var(--line2); }
   @media (hover:none) { .hrow .hs { opacity:1; } }
-  .hsec > .sug { margin:4px 0 10px 8px; } .sug .acts { display:flex; gap:6px; } .sug .acts .btn { padding:4px 10px; font-size:13px; }
+  .hsec .sug { margin:4px 0 10px 8px; } .sug .acts { display:flex; gap:6px; } .sug .acts .btn { padding:4px 10px; font-size:13px; }
   .sug select { font:13px inherit; padding:4px 8px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); max-width:100%; }
-  .icard .sug, .hsec > .sug { margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--hover); display:grid; grid-template-columns:minmax(0, 1fr); gap:8px; font-size:13px; }  /* minmax: a long option can't widen it past the screen */
+  .icard .sug, .hsec .sug { margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--hover); display:grid; grid-template-columns:minmax(0, 1fr); gap:8px; font-size:13px; }  /* minmax: a long option can't widen it past the screen */
   .icard .sug input { margin-left:6px; width:min(420px, 70%); font:13px var(--mono); padding:4px 8px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
   .icard .sug .chip { margin-left:4px; }
   .hgrp { margin-top:34px; padding-top:20px; border-top:1px solid var(--line); }
   .glabel { font-size:14px; font-weight:600; color:var(--mut); margin:0 0 8px; } .hgrp > .glabel { font:650 20px/1.2 var(--sans); letter-spacing:-.01em; color:var(--fg); margin:0 0 16px; display:flex; align-items:center; gap:8px; } .hgrp > .hint { color:var(--mut); font-size:13px; margin:-8px 0 8px; }
-  .hsum { margin:18px 0 8px; } .htot { font:650 17px/1.3 var(--sans); }
-  .hsum nav { display:flex; flex-wrap:wrap; gap:4px 6px; margin:8px 0 0 -8px; }
-  .hjump { display:inline-flex; align-items:center; gap:6px; background:none; border:0; color:var(--fg); font:14px var(--sans); padding:4px 8px; border-radius:8px; cursor:pointer; }
+  .hsum { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr)); gap:8px; margin:18px 0 12px; }
+  .hjump { display:flex; align-items:center; justify-content:space-between; text-align:left; gap:6px; background:var(--bg); border:1px solid var(--line2); color:var(--fg); font:550 14px var(--sans); padding:11px 14px; border-radius:9px; cursor:pointer; }
+  #v-health .cnt.optional { color:var(--acc); background:var(--sel); }
+  #v-health .hold, #v-health .partial { color:var(--warn); }
+  #v-health .hold { font-size:13px; }
+  .hscan strong { color:var(--fg); }
   .hjump:hover { background:var(--hover); } .hgrp { scroll-margin-top:16px; }
   .hclear { color:var(--mut); font-size:14px; display:flex; flex-wrap:wrap; gap:4px 16px; } #v-health span.ok { color:var(--ok); }
   #v-health .page > .sub { max-width:70ch; }  /* same width as the other pages: the left edge stays put */
   .hsec { margin:0 0 26px; }
-  .hsec h2 { font:600 16px var(--sans); margin:0; display:flex; align-items:center; gap:8px; }
+  .hsec h2, .hsec h3 { font:600 16px var(--sans); margin:0; display:flex; align-items:center; gap:8px; }
   .atitle { font:650 20px var(--sans); margin:0 6px 0 0; } .page > .atitle { margin:0 0 10px; }
   /* agents working: the icon glows in the home brain's spark red, fading in and out (colour only, no movement) */
   #agentsbtn.on { animation:glow 2.4s ease-in-out infinite; } #agentsbtn[aria-pressed=true] { background:none; }  /* the Live/Stats tabs show where you are */
@@ -360,7 +363,7 @@
   .csug select, .csug textarea { font:13px var(--sans); padding:5px 8px; border:1px solid var(--line2); border-radius:8px; background:var(--bg); color:var(--fg); max-width:100%; }
   .csug select { justify-self:start; } .csug .cline { display:grid; gap:4px; } .csug .cline textarea { width:100%; font-family:var(--mono); resize:vertical; } .csug .cold { overflow-wrap:anywhere; } .csug .acts { display:flex; gap:6px; }
   .hq { margin:0 8px 4px; padding:1px 10px; border-left:3px solid var(--warn); font-size:13px; overflow-wrap:anywhere; } .hsec [data-more] { margin:6px 8px 4px; }
-  .hrow { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; padding:6px 8px; border-radius:8px; cursor:pointer; } .hrow .hn { overflow-wrap:anywhere; } .hrow:hover { background:var(--sel); } .hrow .x { color:var(--mut); font-size:13px; }
+  .hrow { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; padding:6px 8px; border-radius:8px; cursor:pointer; } .hrow .hn { overflow-wrap:anywhere; text-align:left; color:var(--fg); padding:0; } .hrow:hover { background:var(--sel); } .hrow .x { overflow-wrap:anywhere; color:var(--mut); font-size:13px; }
   .table-scroll { overflow:auto; border:1px solid var(--line); border-radius:10px; }
   .ptable th { background:var(--panel); }
   .ptable th button { padding:4px 0; font:inherit; color:inherit; cursor:pointer; background:none; border:0; }
@@ -4224,62 +4227,86 @@ async function loadActivity() {
   el.querySelectorAll('[data-more]').forEach(b => b.onclick = () => { b.previousElementSibling.hidden = false; b.remove(); });
 }
 async function loadHealth() {
-  $('#v-health').innerHTML = '<div class="page"><h1>Brain health</h1><p class="note-msg">Checking…</p></div>';
+  const root = $('#v-health');
+  if (!root.querySelector('.hsum')) root.innerHTML = '<div class="page"><h1>Brain health</h1><p class="note-msg">Checking…</p></div>';
   if (chatOn === null) await status().catch(() => {});
-  const r = await api('/api/health'), all = k => SIDES.flatMap(s => (r[s]?.[k] || []).map(x => [s, x]));
-  const row = (side, path, extra = '', kind = '', target = '') => { const [dir, name] = split(path);
-    return `<div class="hrow" data-side="${side}" data-path="${esc(path)}" data-kind="${kind}" data-target="${esc(target)}"><span class="hn">${side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name)}</span>${extra ? `<span class="x">${extra}</span>` : ''}`
-      + `<span class="hbtns">${kind === 'orphan' || kind === 'archivable' ? '<button class="btn hs" data-act="archive" title="Move it to archive/: out of the way, still searchable">Archive</button>' : ''}`
-      + `${kind === 'large' && target ? '<button class="btn hs" data-act="rollover" title="Move old log entries to a note of their own">Move old entries…</button>' : ''}`
-      + `${kind === 'archivable' || kind === 'large' ? '<button class="btn hs" data-act="keep" title="Mark it reviewed: it won\'t be listed here again">Keep</button>' : kind === 'verify' ? '<button class="btn hs" data-act="verified">Verified today</button>' : chatOn && kind ? '<button class="btn hs" data-act="suggest">Suggest</button>' : ''}</span></div>`; };
-  // a check with work shows its explanation and rows; checks with nothing to report are named on one line at the end of
-  // their group, so they don't break up the lists. The top of the page jumps to each group with its count.
-  const sec = (title, hint, rows, tone = 'warn') => ({title, n: rows.length, tone, html: `<div class="hsec"><h2>${title} <span class="cnt ${tone}">${rows.length}</span></h2><div class="hint">${hint}</div>${rows.length > 6  // long lists start folded
-      ? rows.slice(0, 5).join('') + `<div class="hmore" hidden>${rows.slice(5).join('')}</div><button class="lnk" data-more>Show ${rows.length - 5} more</button>`
-      : rows.join('')}</div>`});
+  const r = await api('/api/health'), scan = r.combine;
+  const all = k => SIDES.flatMap(s => (r[s]?.[k] || []).map(x => [s, x]));
+  const action = (act, label, title = label) => `<button class="btn hs" data-act="${act}" title="${esc(title)}">${label}</button>`;
+  const row = (side, path, extra = '', kind = '', target = '') => {
+    const [dir, name] = split(path), buttons = [];
+    if (kind === 'orphan' || kind === 'archivable') buttons.push(action('archive', 'Archive', 'Move to the archive and keep it searchable'));
+    if (kind === 'large' && target) buttons.push(action('rollover', 'Move old entries…'));
+    if (kind === 'verify') buttons.push(action('verified', 'Verified today'));
+    if (kind === 'combine') buttons.push(action('review-merge', 'Review merge…'));
+    if (chatOn && ['orphan', 'broken', 'status', 'stale', 'readstale', 'thin', 'duplicate'].includes(kind)) buttons.push(action('suggest', 'Suggest'));
+    if (['duplicate', 'combine'].includes(kind)) buttons.push(action('keep', 'Keep both', 'Stop suggesting this pair. Other comparisons stay active.'));
+    if (['orphan', 'thin', 'large', 'archivable'].includes(kind)) buttons.push(action('keep', 'Keep', 'Hide only this check for this note'));
+    if (kind === 'stale' || kind === 'readstale') buttons.push(action('keep', kind === 'stale' ? 'Keep for 180 days' : 'Keep for 30 days'));
+    return `<div class="hrow" data-side="${side}" data-path="${esc(path)}" data-kind="${kind}" data-target="${esc(target)}">
+      <button class="lnk hn">${side === 'private' ? I.lock + ' ' : ''}<span class="dir">${esc(dir)}</span>${esc(name)}</button>${extra ? `<span class="x">${extra}</span>` : ''}
+      <span class="hbtns">${buttons.join('')}</span></div>`;
+  };
+  const previous = x => x.previous ? '<span class="hold">Previous scan</span> ' : '';
+  const sec = (title, hint, rows) => ({title, hint, rows});
   const groups = [];
-  const group = (label, ...items) => { const secs = items.filter(x => typeof x === 'object'), n = secs.reduce((a, x) => a + x.n, 0);
-    const clear = secs.filter(x => !x.n).map(x => x.title), tone = secs.some(x => x.n && x.tone === 'bad') ? 'bad' : 'warn';
-    groups.push({label, n, tone, empty: !secs.length});
-    return `<section class="hgrp" id="hg-${groups.length}"><h2 class="glabel">${label}</h2>`
-      + items.map(x => typeof x === 'object' ? (x.n ? x.html : '') : x).join('')
-      + (clear.length ? `<div class="hclear">${n ? 'Also checked, nothing to fix:' : 'Nothing to fix:'} ${clear.map(t => `<span><span class="ok">✓</span> ${t}</span>`).join('')}</div>` : '') + '</section>'; };
-  const body = group('Safety', sec('Hidden characters', 'Invisible characters (zero-width, text-direction or Unicode tag characters) that hide text from you but not from an AI. Open the note: Preview shows each one as a red U+… mark and the editor as a red dot (hover it for its code). Delete any you did not put there.', all('hidden').map(([s, x]) => row(s, x.path, `${x.count} hidden`)), 'bad'))
-    + group('Links', sec('Broken links', "[[Links]] to notes that don't exist in either vault (archive left out).", all('broken').map(([s, x]) => row(s, x.path, '→ [[' + esc(x.target) + ']]', 'broken', x.target)))
-    , sec('Orphans', 'Shared notes with no incoming links. Private notes can stand alone. Links from journal entries and weekly digests don\'t count. Link a note from its topic overview or archive it if you no longer need it.', all('orphans').map(([s, p]) => row(s, p, '', 'orphan'))))
-    + group('Upkeep', sec('Projects without status', esc(DIR.projects) + ' notes with no <code>status:</code> in their frontmatter.', all('no_status').map(([s, p]) => row(s, p, '', 'status')))
-    , sec('Untouched for 6+ months', 'Last changed more than 180 days ago. Still true? Refresh or archive.', all('stale').map(([s, x]) => row(s, x.path, 'changed ' + ago(x.date), 'stale')))
-    , sec('Read often, not updated', 'Agents read these 5+ times in the last 30 days, but they haven\'t changed in 30+ days. Agents rely on them: check them against reality and update them, or keep them if they\'re still true.', all('read_not_updated').map(([s, x]) => row(s, x.path, `${x.reads} reads · changed ${ago(x.last_change)}`, 'readstale')))
-    , sec('Not verified recently', 'Notes with a <code>verified:</code> date older than VERIFY_DAYS (default 60 days). Check them against the live system, fix what changed, then mark them verified. Notes without <code>verified:</code> are never listed.',
-      all('verify').map(([s, x]) => row(s, x.path, /^\d{4}-\d\d-\d\d$/.test(x.verified) ? 'verified ' + x.verified : `verified: "${esc(x.verified)}" is not a date`, 'verify')))
-    , sec('Could be archived', 'Notes that look finished: <code>status: done</code> or similar, a <code>due:</code> date over 90 days ago, or the chat model\'s pick after a scan. Archive moves them to ' + esc(DIR.archive) + ', where search still finds them; Keep stops listing them.',
-      [...all('archivable').map(([s, x]) => row(s, x.path, esc(x.why), 'archivable', x.why)),
-       ...(r.combine.archive || []).map(x => row(x.side, x.path, 'chat model: ' + esc(x.reason), 'archivable', 'chat model: ' + x.reason))])
-    , sec('Large notes', 'Over 100,000 characters: slow to open, and agents can only read them in parts. If the largest section is a log, move its old entries to a note next to it; Keep stops listing the note.',
-      all('large').map(([s, x]) => row(s, x.path, size(x.size) + (x.section ? ` · ${esc(x.section.replace(/^#+ /, ''))} ${size(x.section_size)}` : ''), 'large', x.section)))
-    , sec('Thin notes', 'Fewer than 40 words (MOCs, inbox and journal left out): stubs and placeholders. Fill them in, merge them into a related note, or archive them.', all('thin').map(([s, x]) => row(s, x.path, `${x.words} word${x.words === 1 ? '' : 's'}`, 'thin'))))
-    // overlap in wording (duplicates), then in meaning: the chat model's scan feeds the two checks under it, which show once there is a scan
-    + group('Overlap', sec('Possible duplicates', 'Notes where most of the text also appears in another note. Merging keeps all the text in one note and archives the other.', all('duplicates').map(([s, x]) => row(s, x.path, `≈ ${esc(x.other)} · ${Math.round(x.overlap * 100)}% shared`, 'duplicate', x.other)))
-    , `<div class="hscan"><div class="hint">Your chat model compares similar notes in the same folder: could they be one note, and do they disagree on a fact? It also reads each orphan and long-untouched note: is it still worth keeping?
-      <span id="cscan-msg">${!chatOn ? 'Needs the chat model (CHAT_BASE_URL).' : r.combine.scanned ? 'Last scan ' + ago(new Date(r.combine.scanned * 1000).toISOString()) + '.' : 'Not scanned yet; it takes about a second per pair or note.'}</span></div>
-      ${chatOn ? `<button class="btn${r.combine.scanned ? '' : ' p'}" data-act="combine-scan">${r.combine.scanned ? 'Scan again' : 'Scan now'}</button>` : ''}</div>`
-    , ...(r.combine.scanned ? [sec('Could be combined', 'Similar notes in the same folder that the chat model thinks would read better as one note.',
-      r.combine.pairs.map(x => row(x.side, x.path, `+ ${esc(x.other)}`, 'combine', x.other)))
-    // both notes, each with the line the model quoted from it (the server checked each quote is really there)
-    , sec('Notes that disagree', 'Related notes that state conflicting facts. Fix it lets the chat model suggest which is right and rewrite the other line; you check it before anything changes.',
-      r.combine.conflicts.map((x, i) => `<div class="hdis">${[[x.path, x.says], [x.other, x.other_says]].map(([p, q]) => row(x.side, p) + `<div class="hq">${esc(q)}</div>`).join('')}`
-        + (chatOn ? `<div class="hdacts"><button class="btn p" data-act="cfix" data-i="${i}">Fix it</button></div>` : '') + '</div>'))] : []))
-    + `<section class="hgrp"><h2 class="glabel">Search index</h2><div class="hint">Keyword and meaning search over both vaults; changes are indexed as they're saved.</div><div id="idx-info"></div></section>`;
-  const issues = groups.reduce((a, g) => a + g.n, 0);
-  healthConflicts = r.combine.conflicts;
-  $('#v-health').innerHTML = `<div class="page"><h1>Brain health</h1><div class="sub">Things that make the brain harder for you and the AIs to use. Click a note to open it${chatOn ? ', or press Suggest to let the chat model propose a fix you can apply' : ''}.</div>
-    <div class="hsum"><div class="htot">${issues ? `${issues} thing${issues === 1 ? '' : 's'} to look at` : 'Nothing to fix'}</div>
-      <nav aria-label="Jump to">${groups.map((g, i) => `<button class="hjump" data-jump="hg-${i + 1}">${g.label}${g.n ? ` <span class="cnt ${g.tone}">${g.n}</span>` : g.empty ? ' <span class="mut">not scanned</span>' : ' <span class="ok">✓</span>'}</button>`).join('')}</nav></div>${body}</div>`;
-  pollIndex();  // fills the Search card
-  // the scan already decided: show its verdict ready to apply (merge the smaller note into the other one)
-  const csec = [...$('#v-health').querySelectorAll('.hsec')].find(x => x.querySelector('h2')?.textContent.startsWith('Could be combined'));
-  r.combine.pairs.forEach((x, i) => csec?.querySelectorAll('.hrow')[i]?.after(fixBox('combine',
-    {options: [`merge:${x.other}`, `absorb:${x.other}`, 'keep'], choice: `merge:${x.other}`, reason: x.reason})));
+  function group(label, tone, ...checks) {
+    const n = checks.reduce((total, x) => total + x.rows.length, 0), id = 'hg-' + (groups.length + 1);
+    groups.push({id, label, n, tone});
+    const sections = checks.filter(x => x.rows.length).map(({title, hint, rows}) =>
+      `<div class="hsec"><h3>${title} <span class="cnt ${tone}">${rows.length}</span></h3><div class="hint">${hint}</div>${rows.length > 6
+        ? rows.slice(0, 5).join('') + `<div class="hmore" hidden>${rows.slice(5).join('')}</div><button class="lnk" data-more>Show ${rows.length - 5} more</button>`
+        : rows.join('')}</div>`);
+    const clear = checks.filter(x => !x.rows.length).map(x => `<span><span class="ok">✓</span> ${x.title}</span>`);
+    return `<section class="hgrp" id="${id}"><h2 class="glabel">${label}</h2>${sections.join('')}
+      ${clear.length ? `<div class="hclear">${clear.join('')}</div>` : ''}</section>`;
+  }
+  // An incomplete scan can show earlier findings, but cannot give a check the all-clear.
+  const scanned = (title, hint, rows) => (rows.length || (scan.scanned && !scan.incomplete)) ? [sec(title, hint, rows)] : [];
+  const body = group('Needs attention', 'bad',
+    sec('Hidden characters', 'Invisible characters can hide text from you that an AI can read. Check the red marks in the editor before removing anything.',
+      all('hidden').map(([s, x]) => row(s, x.path, `${x.count} hidden`))),
+    sec('Broken links', 'These links point to notes missing from both vaults.',
+      all('broken').map(([s, x]) => row(s, x.path, '→ [[' + esc(x.target) + ']]', 'broken', x.target))),
+    ...scanned('Notes that disagree', 'Compare the quoted lines. You can review the proposed edit before saving.',
+      scan.conflicts.map((x, i) => `<div class="hdis">${previous(x)}${[[x.path, x.says], [x.other, x.other_says]].map(([p, q]) => row(x.side, p) + `<div class="hq">${esc(q)}</div>`).join('')}
+        ${chatOn ? `<div class="hdacts"><button class="btn" data-act="cfix" data-i="${i}">Fix it</button></div>` : ''}</div>`)))
+    + group('Maintenance', 'warn',
+      sec('Projects without status', 'Add a project status to the note’s frontmatter. Rolled-over logs are excluded.',
+        all('no_status').map(([s, p]) => row(s, p, '', 'status'))),
+      sec('Not verified recently', 'Check the facts against the live system before marking a note verified.',
+        all('verify').map(([s, x]) => row(s, x.path, /^\d{4}-\d\d-\d\d$/.test(x.verified) ? 'verified ' + x.verified : `Invalid date “${esc(x.verified)}”`, 'verify'))),
+      sec('Read often, not updated', 'Agents read these at least five times in the last 30 days. Check whether the content is still current.',
+        all('read_not_updated').map(([s, x]) => row(s, x.path, `${x.reads} reads · changed ${ago(x.last_change)}`, 'readstale'))),
+      sec('Large notes', 'Over 100,000 characters. Move older dated entries into a linked log, or keep the note as it is.',
+        all('large').map(([s, x]) => row(s, x.path, size(x.size) + (x.section ? ` · ${esc(x.section.replace(/^#+ /, ''))} ${size(x.section_size)}` : ''), 'large', x.section))))
+    + group('Optional suggestions', 'optional',
+      sec('Possible duplicates', 'Check whether the notes describe the same thing. Keep both dismisses just this pair.',
+        all('duplicates').map(([s, x]) => row(s, x.path, `≈ ${esc(x.other)} · ${Math.round(x.overlap * 100)}% shared`, 'duplicate', x.other))),
+      ...scanned('Could be combined', 'Review the merge direction before applying. The original note moves to the archive.',
+        scan.pairs.map(x => row(x.side, x.path, previous(x) + '+ ' + esc(x.other) + (x.reason ? ' · ' + esc(x.reason) : ''), 'combine', x.other))),
+      sec('Could be archived', 'Finished projects, old due dates and suggestions from the last model scan. Archived notes stay searchable.',
+        [...all('archivable').map(([s, x]) => row(s, x.path, esc(x.why), 'archivable', x.why)),
+         ...scan.archive.map(x => row(x.side, x.path, previous(x) + 'Model · ' + esc(x.reason), 'archivable', 'chat model: ' + x.reason))]),
+      sec('Untouched for 6+ months', 'Check whether these notes are still useful.',
+        all('stale').map(([s, x]) => row(s, x.path, 'changed ' + ago(x.date), 'stale'))),
+      sec('Orphans', 'Shared notes with no incoming links. Links from journal entries and weekly digests don’t count.',
+        all('orphans').map(([s, p]) => row(s, p, '', 'orphan'))),
+      sec('Thin notes', 'Shared notes with fewer than 40 words. Keep useful short notes or expand unfinished ones.',
+        all('thin').map(([s, x]) => row(s, x.path, `${x.words} word${x.words === 1 ? '' : 's'}`, 'thin'))));
+  const skipped = (scan.skipped_pairs || []).map(s => s === 'private' ? 'private' : 'shared').join(' and ');
+  const coverage = scan.incomplete ? ['Partial scan.', scan.failed ? `${scan.failed} of ${scan.total} checks failed.` : '',
+    skipped ? `Pair comparisons unavailable for ${skipped} notes.` : '', 'Earlier findings are kept where possible.'].filter(Boolean).join(' ') : '';
+  const when = scan.scanned ? 'Last scan ' + ago(new Date(scan.scanned * 1000).toISOString()) + '.' : 'No model scan yet.';
+  healthConflicts = scan.conflicts;
+  root.innerHTML = `<div class="page"><h1>Brain health</h1>
+    <div class="sub">Both vaults are checked. Private notes can be short and stand alone. Keep applies only to the selected check.</div>
+    <nav class="hsum" aria-label="Jump to">${groups.map(g => `<button class="hjump" data-jump="${g.id}">${g.label}<span class="cnt ${g.n ? g.tone : 'ok'}">${g.n}</span></button>`).join('')}</nav>
+    <div class="hscan"><div class="hint"><strong>Model scan</strong> · ${when}
+      <span id="cscan-msg" role="status" class="${coverage ? 'partial' : ''}">${esc(coverage || (chatOn ? 'Check related notes for disagreements and possible merges, and review orphaned or old notes for archiving.' : 'Connect a chat model to compare related notes and suggest archives.'))}</span></div>
+      ${chatOn ? `<button class="btn" data-act="combine-scan">${scan.incomplete ? 'Retry scan' : scan.scanned ? 'Scan again' : 'Scan now'}</button>` : ''}</div>
+    ${body}<section class="hgrp"><h2 class="glabel">Search index</h2><div id="idx-info"></div></section></div>`;
+  pollIndex();
 }
 let healthConflicts = [];
 const nname = p => p.split('/').pop().replace(/\.md$/, '');
@@ -4292,16 +4319,17 @@ async function conflictAct(b) {
     b.disabled = true; b.textContent = 'Thinking…';
     try {
       const r = await api('/api/health/conflict-fix', json('POST', x)), a = nname(x.path), o = nname(x.other);
-      const pick = r.right === 'A' ? 'b' : r.right === 'B' ? 'a' : r.fix_a ? 'a' : 'b';
+      const pick = r.right === 'A' ? 'b' : r.right === 'B' ? 'a' : '';
       const d = document.createElement('div'); d.className = 'csug'; box.dataset.i = b.dataset.i;
       d.dataset.fa = r.fix_a; d.dataset.fb = r.fix_b; d.dataset.la = r.line_a; d.dataset.lb = r.line_b;
       d.innerHTML = `<div>${r.right ? `<b>${esc(r.right === 'A' ? a : o)}</b> is probably right. ` : '<b>Not sure which is right.</b> '}${esc(r.reason)}</div>
-        <select aria-label="What to do"><option value="a">${esc(o)} is right: change ${esc(a)}</option><option value="b">${esc(a)} is right: change ${esc(o)}</option><option value="dismiss">Both can be true: set them aside</option></select>
+        <select aria-label="What to do">${pick ? '' : '<option value="">Choose an action…</option>'}<option value="a">${esc(o)} is right: change ${esc(a)}</option><option value="b">${esc(a)} is right: change ${esc(o)}</option><option value="dismiss">Both can be true: set them aside</option></select>
         <div class="cline"><div class="mut cold"></div><textarea rows="2" aria-label="The new line"></textarea></div>
         <div class="acts"><button class="btn p" data-act="capply">Apply</button><button class="btn" data-act="cclose">Close</button></div>`;
       box.querySelector('.hdacts').before(d); b.closest('.hdacts').hidden = true;
       const sel = d.querySelector('select'), show = () => { const c = sel.value, ln = d.querySelector('.cline');
-        ln.hidden = c === 'dismiss'; if (c === 'dismiss') return;
+        d.querySelector('[data-act=capply]').disabled = !c;
+        ln.hidden = !c || c === 'dismiss'; if (ln.hidden) return;
         d.querySelector('.cold').textContent = 'Now: ' + d.dataset[c === 'a' ? 'la' : 'lb'];
         ta.value = d.dataset[c === 'a' ? 'fa' : 'fb'] || d.dataset[c === 'a' ? 'la' : 'lb']; fit(); };
       const ta = d.querySelector('textarea'), fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };  // grows with the line
@@ -4312,6 +4340,7 @@ async function conflictAct(b) {
   const d = b.closest('.csug');
   if (b.dataset.act === 'cclose') { d.remove(); box.querySelector('.hdacts').hidden = false; return; }
   const choice = d.querySelector('select').value, line = d.querySelector('textarea').value.replace(/\s*\n\s*/g, ' ');  // one line, even if Enter slipped in
+  if (!choice) return;
   b.disabled = true;
   try { const r = await api('/api/health/conflict-apply', json('POST', {...x, choice, line})); toast(r.done); if (r.path) loadTree(); loadHealth(); }
   catch (err) { toast(err.message, 'bad'); b.disabled = false; }
@@ -4319,38 +4348,49 @@ async function conflictAct(b) {
 // Suggest on a health row: the local model picks from options the server lists (MOCs, existing notes, statuses, keep/archive)
 function fixBox(kind, r) {
   const box = document.createElement('div'); box.className = 'sug';
-  box.innerHTML = r.options.length ? `<div>${r.choice ? '' : '<b>No clear fit.</b> '}${esc(r.reason)}</div>
-    <label><select>${r.options.map(o => `<option value="${esc(o)}"${o === r.choice ? ' selected' : ''}>${esc(FIXLABEL[kind](o))}</option>`).join('')}</select></label>
-    <div class="acts"><button class="btn p" data-act="accept">Apply</button><button class="btn" data-act="dismiss">Dismiss</button></div>`
+  // A missing recommendation must never select the first option, which may merge or archive a note.
+  const choice = r.options.includes(r.choice) ? r.choice : '';
+  box.innerHTML = r.options.length ? `<div>${choice || kind === 'combine' ? '' : '<b>No clear fit.</b> '}${esc(r.reason)}</div>
+    <select aria-label="What to do">${choice ? '' : '<option value="">Choose an action…</option>'}${r.options.map(o => `<option value="${esc(o)}"${o === choice ? ' selected' : ''}>${esc(FIXLABEL[kind](o))}</option>`).join('')}</select>
+    <div class="acts"><button class="btn p" data-act="accept" ${choice ? '' : 'disabled'}>Apply</button><button class="btn" data-act="dismiss">Dismiss</button></div>`
     : `<div>${esc(r.reason)}</div><div class="acts"><button class="btn" data-act="dismiss">Dismiss</button></div>`;
+  const sel = box.querySelector('select');
+  if (sel) sel.onchange = () => { box.querySelector('[data-act=accept]').disabled = !sel.value; };
   return box;
 }
 async function combineScan(b) {
-  b.disabled = true; const msg = $('#cscan-msg');
+  b.disabled = true;
+  const msg = $('#cscan-msg');
+  msg.classList.remove('partial'); msg.textContent = 'Finding notes to check…';
   try {
     const res = await fetch('/api/health/combine-scan', {method: 'POST', headers: {'X-Hjernefnutt': '1'}});
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.status);
-    const rd = res.body.getReader(), dec = new TextDecoder(); let buf = '', found = 0, disagree = 0, old = 0;
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'Could not start the scan.');
+    const rd = res.body.getReader(), dec = new TextDecoder();
+    let buf = '', finished = false;
     for (;;) {
-      const {value, done} = await rd.read(); if (done) break;
+      const {value, done} = await rd.read();
+      if (done) break;
       buf += dec.decode(value, {stream: true});
       for (let i; (i = buf.indexOf('\n')) >= 0; buf = buf.slice(i + 1)) {
         const ev = JSON.parse(buf.slice(0, i));
-        if (ev.pair) found++;
-        if (ev.conflict) disagree++;
-        if (ev.archive) old++;
-        if (ev.total !== undefined) msg.textContent = `Checked ${ev.checked} of ${ev.total} · ${found} to combine · ${disagree} disagree · ${old} to archive`;
+        if (ev.error) throw new Error(ev.error);
+        if (ev.done) finished = true;
+        if (ev.total !== undefined) msg.textContent = `Checked ${ev.checked} of ${ev.total}${ev.failed ? ` · ${ev.failed} failed` : ''}`;
       }
     }
-    loadHealth();
-  } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
+    if (!finished) throw new Error('The scan stopped before it finished. Previous results are still shown.');
+    await loadHealth();
+  } catch (err) {
+    msg.classList.add('partial'); msg.textContent = err.message;
+    b.disabled = false; b.textContent = 'Retry scan';
+  }
 }
 const FIXLABEL = {orphan: o => o === 'archive' ? `Move to ${DIR.archive}` : `Link it from ${o}`, broken: o => `Point the link at [[${o}]]`, status: o => `status: ${o}`,
-  stale: o => o === 'keep' ? 'Keep (mark as reviewed)' : `Move to ${DIR.archive}`,
-  readstale: o => o === 'keep' ? 'Keep (mark as reviewed)' : `Move to ${DIR.archive}`,
-  thin: o => o === 'keep' ? 'Keep (mark as reviewed)' : o === 'archive' ? `Move to ${DIR.archive}` : `Merge into ${o.slice(6)}`,
-  duplicate: o => o === 'keep' ? 'Keep both (mark as reviewed)' : o.startsWith('merge:') ? `Merge this into ${o.slice(6)}` : `Merge ${o.slice(7)} into this`,
-  combine: o => o === 'keep' ? 'Keep both (don\'t suggest again)' : FIXLABEL.duplicate(o)};
+  stale: o => o === 'keep' ? 'Keep for this check' : `Move to ${DIR.archive}`,
+  readstale: o => o === 'keep' ? 'Keep for this check' : `Move to ${DIR.archive}`,
+  thin: o => o === 'keep' ? 'Keep for this check' : o === 'archive' ? `Move to ${DIR.archive}` : `Merge into ${o.slice(6)}`,
+  duplicate: o => o === 'keep' ? 'Keep both' : o.startsWith('merge:') ? `Merge this into ${o.slice(6)}` : `Merge ${o.slice(7)} into this`,
+  combine: o => o === 'keep' ? 'Keep both' : FIXLABEL.duplicate(o)};
 $('#v-health').onclick = async e => {
   const jump = e.target.closest('[data-jump]');
   if (jump) return document.getElementById(jump.dataset.jump)?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
@@ -4362,11 +4402,14 @@ $('#v-health').onclick = async e => {
   if (sug && b) {
     const h = sug.previousElementSibling, {side, path, kind, target} = h.dataset;
     if (b.dataset.act === 'dismiss') return sug.remove();
+    const choice = sug.querySelector('select').value;
+    if (!choice) return;
     b.disabled = true;
     try {
-      const r = await api('/api/health/apply', json('POST', {side, path, kind, target, choice: sug.querySelector('select').value}));
-      toast(`${path.split('/').pop().replace(/\.md$/, '')}: ${r.done}`); sug.remove(); h.remove(); await loadTree();
-      if (/^(merge|absorb):/.test(sug.querySelector('select').value)) loadHealth();  // a merge can settle other rows too
+      const r = await api('/api/health/apply', json('POST', {side, path, kind, target, choice}));
+      toast(`${path.split('/').pop().replace(/\.md$/, '')}: ${r.done}`);
+      if (choice !== 'keep') await loadTree();
+      await loadHealth();
     } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
     return;
   }
@@ -4374,13 +4417,23 @@ $('#v-health').onclick = async e => {
   if (b?.dataset.act === 'combine-scan') return combineScan(b);
   const h = e.target.closest('.hrow'); if (!h) return;
   if (!b) return openNote(h.dataset.side, h.dataset.path);
-  if (b.dataset.act === 'keep') { b.disabled = true;
-    try { await api('/api/health/apply', json('POST', {side: h.dataset.side, path: h.dataset.path, kind: 'archivable', choice: 'keep'}));
-      toast(`Kept ${split(h.dataset.path)[1]}`); h.remove(); }
-    catch (err) { toast(err.message, 'bad'); b.disabled = false; }
+  if (b.dataset.act === 'review-merge') {
+    if (h.nextElementSibling?.classList.contains('sug')) return;
+    const {target} = h.dataset;
+    h.after(fixBox('combine', {options: [`merge:${target}`, `absorb:${target}`, 'keep'],
+      reason: 'Choose which note to keep. The other will be archived after merging.'}));
     return;
   }
-  if (b.dataset.act === 'archive') { b.disabled = true; if (await archiveNote(h.dataset.side, h.dataset.path)) { toast(`Archived ${split(h.dataset.path)[1]}`); h.remove(); } else b.disabled = false; return; }
+  if (b.dataset.act === 'keep') {
+    const {side, path, kind, target} = h.dataset;
+    b.disabled = true;
+    try {
+      const r = await api('/api/health/apply', json('POST', {side, path, kind, target, choice: 'keep'}));
+      toast(r.done); await loadHealth();
+    } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
+    return;
+  }
+  if (b.dataset.act === 'archive') { b.disabled = true; if (await archiveNote(h.dataset.side, h.dataset.path)) { toast(`Archived ${split(h.dataset.path)[1]}`); loadHealth(); } else b.disabled = false; return; }
   if (b.dataset.act === 'rollover') {
     const {side, path, target} = h.dataset, d = new Date(); d.setDate(d.getDate() - 30);
     const choice = await ask({title: `Move old entries out of ${split(path)[1]}?`, body: `Entries under "${target.replace(/^#+ /, '')}" dated before this day move to a note next to it, linked from here. Text without a date stays.`, ok: 'Move', value: d.toLocaleDateString('sv')});
@@ -4393,7 +4446,7 @@ $('#v-health').onclick = async e => {
   if (b.dataset.act === 'verified') {
     b.disabled = true;
     try { const r = await api('/api/health/apply', json('POST', {side: h.dataset.side, path: h.dataset.path, kind: 'verify'}));
-      toast(`${h.dataset.path.split('/').pop().replace(/\.md$/, '')}: ${r.done}`); h.remove(); }
+      toast(`${h.dataset.path.split('/').pop().replace(/\.md$/, '')}: ${r.done}`); loadHealth(); }
     catch (err) { toast(err.message, 'bad'); b.disabled = false; }
     return;
   }

@@ -22,7 +22,7 @@ from pathlib import Path
 import httpx
 import yaml
 from meilisearch import Client
-from meilisearch.errors import MeilisearchApiError
+from meilisearch.errors import MeilisearchApiError, MeilisearchError
 
 from . import grep
 from .grep import HEADING, _markdown_lines, outline
@@ -188,6 +188,51 @@ LINK_PARTS = re.compile(r"(!?\[\[)([^\[\]|#\n]+)((?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\
 def link_key(target: str) -> str:
     """Obsidian resolves [[links]] by note name, case-insensitively."""
     return Path(target.strip()).name.lower().removesuffix(".md")  # not .stem: "glm-5.3-notes" has no extension
+
+
+# Inline code can span lines and contain shorter runs of backticks. Only a matching run closes it.
+_CODE_SPAN = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
+
+
+def _prose_blocks(text: str):
+    """Offsets of paragraphs outside code blocks."""
+    # A quoted example can contain its own fences. Keep the original lines for offsets.
+    lines = text.splitlines(keepends=True) + [""]
+    unquoted = (re.sub(r"^(?: {0,3}> ?)+", "", line) for line in lines)
+    start = end = 0
+    for raw, (line, outside) in zip(lines, _markdown_lines(unquoted)):
+        # _markdown_lines marks the opening fence itself as outside. A blank line ends a paragraph.
+        indented_code = start == end and line.startswith(("    ", "\t"))
+        if not outside or indented_code or not line.strip() or line.lstrip().startswith(("```", "~~~")):
+            if start < end:
+                yield start, end
+            start = end + len(raw)
+        end += len(raw)
+
+
+def _health_links(text: str):
+    """Yield wikilinks in prose, with offsets in the original note for precise repairs."""
+    if "[[" not in text:
+        return
+    for start, end in _prose_blocks(text):
+        spans = _CODE_SPAN.finditer(text, start, end)
+        code = next(spans, None)
+        for link in LINK_PARTS.finditer(text, start, end):
+            while code and code.end() <= link.start():
+                code = next(spans, None)
+            if not code or link.start() < code.start():
+                yield link
+
+
+def repair_link(text: str, target: str, replacement: str) -> str:
+    """Replace the selected target, preserving other paths, embeds, headings and aliases."""
+    key = target.strip().lower().removesuffix(".md")
+    parts, start = [], 0
+    for m in _health_links(text):
+        if m[2].strip().lower().removesuffix(".md") == key:
+            parts.extend((text[start:m.start(2)], replacement))
+            start = m.end(2)
+    return "".join(parts) + text[start:]
 
 
 REPLAY = 50  # change marks credit the newest 50 edits one by one; older ones jointly
@@ -540,6 +585,15 @@ CONFLICT = re.compile(r"^<{7}[^\n]*\n(.*?)^\|{7}[^\n]*\n(.*?)^={7}\n(.*?)^>{7}[^
 
 # A process killed between write and rename can leave a draft inside the vault.
 DRAFT_EXCLUDE = ":(exclude,glob)**/.*.md.[0-9]*.tmp"
+
+
+def health_note_key(side: str, path: str, kind: str) -> str:
+    return f"{kind}\n{side}\n{path}"
+
+
+def health_pair_key(side: str, path: str, other: str) -> str:
+    # Match the existing "Keep both" records, independent of which note was first.
+    return "pair\n" + side + "\n" + "\n".join(sorted((path, other)))
 
 
 class Vault:
@@ -1569,7 +1623,7 @@ class Vault:
                 c[str(x)] += 1
         return [{"tag": k, "count": v} for k, v in c.most_common()]
 
-    def related(self, rel: str, limit: int = 8) -> list[dict]:
+    def related(self, rel: str, limit: int = 8, *, strict: bool = False) -> list[dict]:
         """Semantically similar notes (Meilisearch /similar on the note's first chunk)."""
         if not self.semantic:
             return []
@@ -1578,7 +1632,9 @@ class Vault:
             res = self.index.get_similar_documents({
                 "id": hashlib.sha1(f"{rel}#0".encode()).hexdigest()[:20], "embedder": "default",
                 "limit": limit * 4, "attributesToRetrieve": ["path", "title", "heading"]})
-        except MeilisearchApiError:
+        except MeilisearchError:
+            if strict:  # a scan must distinguish failed discovery from a successful search with no neighbours
+                raise
             return []
         out, seen = [], {rel}
         for h in res.hits if hasattr(res, "hits") else res["hits"]:
@@ -1604,7 +1660,8 @@ class Vault:
                 dates.setdefault(f.strip(), date)
         return dates
 
-    def health(self, known: set[str], stale_days: int = 180, verify_days: int = VERIFY_DAYS) -> dict:
+    def health(self, known: set[str], stale_days: int = 180, verify_days: int = VERIFY_DAYS, *,
+               aside: set[str] | frozenset[str] = frozenset()) -> dict:
         """Broken [[links]] (digests and archive left out: they name old paths), shared notes no other note links to (links from
         journal days, digests, archive, channels and templates don't count: a digest lists every new note), projects
         without status, notes untouched for stale_days, notes over LARGE_NOTE with their largest section,
@@ -1614,9 +1671,8 @@ class Vault:
         texts = {self.rel(p): p.read_text(errors="replace") for p in self.notes()}
         broken, linked = [], set()
         for rel, text in texts.items():
-            body = re.sub(r"```.*?```|`[^`\n]*`", "", text, flags=re.S)
-            for t in WIKILINK.findall(body):
-                t = t.strip()
+            for match in _health_links(text):
+                t = match[2].strip()
                 if not t or re.search(r"\.(png|jpe?g|gif|webp|pdf)$", t, re.I):
                     continue
                 k = link_key(t)
@@ -1628,22 +1684,25 @@ class Vault:
         orphans = [] if self.side == "private" else [
             r for r in texts if not r.startswith(skip + (INBOX,)) and "/" in r
             and link_key(r) not in linked and not r.endswith("-moc.md")]
-        no_status = [r for r, t in texts.items() if r.startswith(PROJECTS) and "status" not in _frontmatter(t)[0]]
+        # Monthly log archives live beside their parent project but have no lifecycle of their own.
+        no_status = [r for r, t in texts.items() if r.startswith(PROJECTS)
+                     and not {"status", "log_of"}.intersection(_frontmatter(t)[0])]
         cutoff = datetime.now().astimezone().timestamp() - stale_days * 86400
         dates = self.last_commit_dates()
         since = datetime.fromtimestamp(cutoff).date().isoformat()
         stale = sorted(({"path": r, "date": d} for r, d in dates.items()
                         if r in texts and not r.startswith(skip) and datetime.fromisoformat(d).timestamp() < cutoff
-                        # "keep" sets reviewed: today; it counts at once, not only after the next commit
+                        # Honour existing reviewed dates, including uncommitted edits.
                         and str(_frontmatter(texts[r])[0].get("reviewed") or "")[:10] < since),
                        key=lambda x: x["date"])
-        # notes that add little: near-empty ones, and ones mostly repeating another ("keep" sets reviewed: to silence them)
+        # Older versions stored Keep on the note. Preserve that choice for existing notes.
         live = {r: t for r, t in texts.items() if "/" in r and not r.startswith(skip + (INBOX,)) and not r.endswith("-moc.md")
                 and "reviewed" not in _frontmatter(t)[0]}
         words = {r: re.findall(r"\w+", "\n".join(l for l in _frontmatter(t)[1].splitlines() if not l.startswith("#"))) for r, t in live.items()}
-        thin = [{"path": r, "words": len(w)} for r, w in sorted(words.items()) if len(w) < THIN_WORDS]
+        thin = [] if self.side == "private" else [
+            {"path": r, "words": len(w)} for r, w in sorted(words.items()) if len(w) < THIN_WORDS]
         archivable, long_ago = [], (date.today() - timedelta(days=DUE_PAST_DAYS)).isoformat()
-        for r, t in sorted(live.items()):  # finished or long past: likely done with ("keep" sets reviewed: to silence them)
+        for r, t in sorted(live.items()):  # finished or long past
             fm = _frontmatter(t)[0]
             status, due = str(fm.get("status") or "").strip().lower(), str(fm.get("due") or "")[:10]
             if status in DONE_STATUSES:
@@ -1660,10 +1719,17 @@ class Vault:
             n, h = max(sizes, key=lambda x: x[0], default=(0, None))
             large.append({"path": r, "size": len(t), "section": f"{'#' * h['level']} {h['heading']}" if h else "", "section_size": n})
         large.sort(key=lambda x: -x["size"])
-        return {"broken": broken, "orphans": sorted(orphans), "no_status": sorted(no_status), "stale": stale, "thin": thin,
-                "archivable": archivable, "large": large,
+        duplicates = self.duplicates({r: w for r, w in words.items() if len(w) >= THIN_WORDS}, live)
+
+        def visible(kind, rows):
+            return [x for x in rows if health_note_key(self.side, x["path"], kind) not in aside]
+
+        return {"broken": broken, "no_status": sorted(no_status),
+                "orphans": sorted(r for r in orphans if health_note_key(self.side, r, "orphan") not in aside),
+                "stale": visible("stale", stale), "thin": visible("thin", thin),
+                "archivable": visible("archivable", archivable), "large": visible("large", large),
                 "hidden": self.hidden(), "verify": self.unverified(texts, skip, verify_days),
-                "duplicates": self.duplicates({r: w for r, w in words.items() if len(w) >= THIN_WORDS})}
+                "duplicates": [x for x in duplicates if health_pair_key(self.side, x["path"], x["other"]) not in aside]}
 
     @staticmethod
     def unverified(texts: dict[str, str], skip: tuple[str, ...], days: int) -> list[dict]:
@@ -1699,30 +1765,59 @@ class Vault:
         """Pairs of semantic neighbours in the same folder: what the "could be combined" scan asks the model about.
         MOCs and top-level notes are left out (not notes marked reviewed:: that's about staleness, not contradictions)."""
         skip = folders(ARCHIVE, CHANNELS, JOURNAL, TEMPLATES, INBOX, WEEKLY)
+        if self.side == "private":
+            skip += ("chats/",)
         live = {self.rel(p) for p in self.notes()}
         live = {r for r in live if "/" in r and not r.startswith(skip) and not r.endswith("-moc.md")}
-        return sorted({tuple(sorted((r, o["path"]))) for r in live for o in self.related(r, 4)
+        return sorted({tuple(sorted((r, o["path"]))) for r in live for o in self.related(r, 4, strict=True)
                        if o["path"] in live and o["path"].rsplit("/", 1)[0] == r.rsplit("/", 1)[0]})
 
-    def duplicates(self, words: dict[str, list[str]], min_overlap: float = 0.5) -> list[dict]:
+    @staticmethod
+    def _duplicate_layout(text: str) -> tuple[set[str], bool]:
+        """Section names and whether fenced output makes up most of the note."""
+        body = _frontmatter(text)[1]
+        sections, fenced = set(), 0
+        for line, outside in _markdown_lines(body.splitlines()):
+            if not outside:
+                fenced += len(line)
+            elif (m := HEADING.match(line)) and len(m[1]) > 1:
+                sections.add(m[2].casefold())
+        return sections, fenced > len(body) / 2
+
+    def duplicates(self, words: dict[str, list[str]], texts: dict[str, str] | None = None, min_overlap: float = 0.5) -> list[dict]:
         """Pairs where most of the smaller note's text is in the other. Candidates come from semantic neighbours (cheap);
         the overlap of 5-word runs decides (same topic isn't duplication: a MOC and its notes score high semantically)."""
         if not self.semantic:
             return []
         sh = {r: {" ".join(w[i:i + 5]).lower() for i in range(len(w) - 4)} for r, w in words.items()}
-        out, seen = [], set()
+        out, seen, layouts = [], set(), {}
         for r in words:
             h = self.hashes.get(r)
             if (hit := self._near.get(r)) is None or hit[0] != h:  # one /similar call per changed note, not per note
-                hit = self._near[r] = (h, [x["path"] for x in self.related(r, 5)])
+                try:
+                    hit = self._near[r] = (h, [x["path"] for x in self.related(r, 5, strict=True)])
+                except MeilisearchError:
+                    continue  # a temporary failure must not cache "no neighbours" until the next edit
             for o in hit[1]:
                 pair = tuple(sorted((r, o)))
                 if o not in sh or pair in seen or not sh[r] or not sh[o]:
                     continue
                 seen.add(pair)
                 ov = len(sh[r] & sh[o]) / min(len(sh[r]), len(sh[o]))
-                if ov >= min_overlap:
-                    out.append({"path": pair[0], "other": pair[1], "overlap": round(ov, 2)})
+                if ov < min_overlap:
+                    continue
+                # Inventory records often share a template or large blocks of command output.
+                # Require a near-copy in those cases. Only inspect layouts for borderline pairs.
+                if texts is not None and ov < 0.8:
+                    for p in pair:
+                        if p not in layouts:
+                            layouts[p] = self._duplicate_layout(texts[p])
+                    a, code_a = layouts[r]
+                    b, code_b = layouts[o]
+                    common = len(a & b)
+                    if (code_a and code_b) or (common >= 3 and common >= 0.75 * max(len(a), len(b))):
+                        continue
+                out.append({"path": pair[0], "other": pair[1], "overlap": round(ov, 2)})
         return sorted(out, key=lambda d: -d["overlap"])
 
     @staticmethod

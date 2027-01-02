@@ -414,9 +414,10 @@ def test_scan_flags_lone_notes_not_worth_keeping(app, client, monkeypatch):
     assert {"kit/howto.md", "kit/mine.md"} <= set(asked) and [x["archive"]["path"] for x in lines if "archive" in x] == ["kit/howto.md"]
     assert [(x["side"], x["path"]) for x in client.get("/api/health").json()["combine"]["archive"]] == [("mcp", "kit/howto.md")]
     assert app._load_scan()["archive"] == app.combined["archive"]  # kept across restarts
-    # Keep marks it reviewed: gone from the list now, and not asked about on the next scan
+    # Keep dismisses only this archive recommendation, including on the next scan
     r = client.post("/api/health/apply", json={"side": "mcp", "path": "kit/howto.md", "kind": "archivable", "choice": "keep"})
-    assert r.json()["done"] == "marked as reviewed" and client.get("/api/health").json()["combine"]["archive"] == []
+    assert r.is_success and client.get("/api/health").json()["combine"]["archive"] == []
+    assert "reviewed" not in app.shared.read("kit/howto.md")
     asked.clear(); client.post("/api/health/combine-scan")
     assert "kit/howto.md" not in asked and "kit/mine.md" in asked
     r = client.post("/api/health/apply", json={"side": "mcp", "path": "kit/mine.md", "kind": "archivable", "choice": "archive"})
@@ -501,7 +502,7 @@ def test_set_aside_survives_a_new_scan(app, client, monkeypatch):
     app.shared.write("kit/b.md", "# B\n\nThe UPS lasts 40 minutes.\n", "t")
     app.shared.write("kit/c.md", "# C\n\nUPS notes.\n", "t")
     # reviewed: is about staleness: a reviewed note is still compared with its neighbours
-    monkeypatch.setattr(app.shared, "related", lambda r, n: [{"path": "kit/b.md"}] if r == "kit/a.md" else [])
+    monkeypatch.setattr(app.shared, "related", lambda r, n, **kw: [{"path": "kit/b.md"}] if r == "kit/a.md" else [])
     assert app.shared.combine_candidates() == [("kit/a.md", "kit/b.md")]
     monkeypatch.setattr(app.shared, "combine_candidates", lambda: [("kit/a.md", "kit/b.md"), ("kit/b.md", "kit/c.md")])
     monkeypatch.setattr(app.private, "combine_candidates", lambda: [])

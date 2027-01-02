@@ -201,6 +201,8 @@ gh attestation verify oci://ghcr.io/distinctmotives/hjernefnutt:latest --repo Di
 sync. What isn't in git lives in `FILES_DIR`:
 
 - `chats/`: saved chats
+- `health-aside.json` stores Brain health dismissals. `health-scan.json` stores the last model scan.
+  Protect both files in backups because they can include private note names and quoted lines.
 - `shared/` and `private/`: uploaded documents
 - `api-keys.json` (hashed keys), `owner-password.json`, `session-secret.json`, `prefs.json`
 - `bitwarden-connection.json` (only with Bitwarden connected): the machine account token in plaintext, so protect your

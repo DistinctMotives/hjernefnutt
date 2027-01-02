@@ -18,10 +18,11 @@ from typing import Literal
 from uuid import UUID
 
 import httpx
-from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from meilisearch import Client
+from meilisearch.errors import MeilisearchError
 from pydantic import BaseModel, Field
 
 from . import bitwarden, chat, clip, digest, mcp_server, push, reminders
@@ -29,8 +30,8 @@ from . import meili as bundled_meili
 from .chats import Chats
 from .release import VERSION, changelog as release_notes
 from .auth import ApiKeys, Sessions, _write_private
-from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, JOURNAL_TEMPLATE, LAYOUT, folders, PROJECTS, TEMPLATES, IMAGE_TYPES, LINK_PARTS, WIKILINK, ConflictError, PathError, Vault, embedder, fill_template, link_key, notifier, search_all
-from .vault import _frontmatter as vault_frontmatter
+from .vault import ARCHIVE, ATTACHMENTS, CHANNELS, EXCLUDE, INBOX, JOURNAL, JOURNAL_TEMPLATE, LAYOUT, folders, PROJECTS, TEMPLATES, IMAGE_TYPES, WIKILINK, ConflictError, PathError, Vault, embedder, fill_template, link_key, notifier, repair_link, search_all
+from .vault import _frontmatter as vault_frontmatter, health_note_key as _note_key, health_pair_key
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs every address in full: devices' push addresses, the ntfy topic
@@ -102,7 +103,7 @@ if bw_sdk and bw_path.exists():
 secret_patterns = mcp_server.load_patterns(files / "secret-patterns.txt")
 mcp = mcp_server.build(shared, rerank, secrets_access=(lambda: secrets_access) if bw_sdk else None, require_key=True, audit=AUDIT, guide_review=lambda: guide_review(),
                        conflicts=lambda: _conflicts("mcp"),  # the last scan's conflicts between shared notes only
-                       task_reminder=lambda: task_reminder(),
+                       task_reminder=lambda: task_reminder(), health_aside=lambda: _aside("mcp"),
                        patterns=secret_patterns,
                        # review-mode keys queue proposals in private outbox/: a write-only door, MCP never gets the vault
                        propose=lambda path, content, reason, by, kind, base:
@@ -1548,10 +1549,12 @@ COMBINED = files / "health-scan.json"  # the last "could be combined" scan, kept
 
 
 def _load_scan() -> dict:
+    empty = {"scanned": None, "pairs": [], "conflicts": [], "archive": [],
+             "checked": 0, "failed": 0, "total": 0, "incomplete": False, "skipped_pairs": []}
     try:
-        return {"scanned": None, "pairs": [], "conflicts": [], "archive": []} | json.loads(COMBINED.read_text())
+        return empty | json.loads(COMBINED.read_text())
     except (OSError, ValueError, TypeError):
-        return {"scanned": None, "pairs": [], "conflicts": [], "archive": []}
+        return empty
 
 
 combined: dict = _load_scan()  # rows whose notes or quoted lines are gone are dropped when shown (alive, holds)
@@ -1559,20 +1562,32 @@ ASIDE = files / "health-aside.json"  # pairs and conflicts the owner set aside: 
 aside_lock = threading.Lock()
 
 
-def _aside() -> set[str]:
+def _stored_aside() -> set[str]:
     try:
-        return set(json.loads(ASIDE.read_text()))
+        entries = json.loads(ASIDE.read_text())
     except (OSError, ValueError):
         return set()
+    if not isinstance(entries, list):
+        return set()
+    # Old entries are permanent. Age-based checks get a dated reminder instead.
+    today = date.today().isoformat()
+    return {k for k in entries if isinstance(k, str) and (not k.startswith("until\n") or k.split("\n", 2)[1] > today)}
 
 
-def _set_aside(key: str):
+def _aside(side=None) -> set[str]:
+    keys = {k.split("\n", 2)[-1] if k.startswith("until\n") else k for k in _stored_aside()}
+    return keys if side is None else {k for k in keys if k.split("\n", 2)[1:2] == [side]}
+
+
+def _set_aside(key: str, days=0):
+    if days:
+        key = f"until\n{date.today() + timedelta(days=days)}\n{key}"
     with aside_lock:
-        _write_private(ASIDE, sorted(_aside() | {key}))
+        _write_private(ASIDE, sorted(_stored_aside() | {key}))
 
 
-def _pair_key(x: dict) -> str:  # "could be combined": the two notes, either way round
-    return "pair\n" + x["side"] + "\n" + "\n".join(sorted((x["path"], x["other"])))
+def _pair_key(x: dict) -> str:
+    return health_pair_key(x["side"], x["path"], x["other"])
 
 
 def _conflict_key(x: dict) -> str:  # "disagree": the two notes and their two lines, so a changed line can be flagged again
@@ -1615,20 +1630,35 @@ def _conflicts(side: str | None = None) -> list[dict]:
 @app.get("/api/health")
 def health():
     known = _known_links()
-    out = {side: v.health(known) for side, v in vaults.items()}
-    out["mcp"]["read_not_updated"] = mcp_server.read_not_updated(shared, AUDIT)  # agents only read the mcp vault
     aside = _aside()
+    out = {side: v.health(known, aside=aside) for side, v in vaults.items()}
+    out["mcp"]["read_not_updated"] = mcp_server.read_not_updated(shared, AUDIT, aside=aside)
     alive = lambda side, path: vault(side).safe_path(path).exists()  # noqa: E731
     live = [x for x in combined["pairs"] if _pair_key(x) not in aside and alive(x["side"], x["path"]) and alive(x["side"], x["other"])]
     unreviewed = lambda side, path: "reviewed" not in vault_frontmatter(vault(side).read(path))[0]  # noqa: E731  "keep" silences it
     # Earlier scans could recommend archiving a private note just because nothing linked to it.
     stale_private = {x["path"] for x in out["private"]["stale"]}
     worth = [x for x in combined["archive"] if (x["side"] != "private" or x["path"] in stale_private)
+             and _note_key(x["side"], x["path"], "archivable") not in aside
              and alive(x["side"], x["path"]) and unreviewed(x["side"], x["path"])]
-    return out | {"combine": {"scanned": combined["scanned"], "pairs": live, "conflicts": _conflicts(), "archive": worth}}
+    summary = {k: combined[k] for k in ("scanned", "checked", "failed", "total", "incomplete", "skipped_pairs") if k in combined}
+    return out | {"combine": {**summary, "pairs": live, "conflicts": _conflicts(), "archive": worth}}
 
 
-@app.post("/api/health/combine-scan")
+scan_lock = threading.Lock()
+
+
+async def _single_scan():
+    # Hold through the response stream, including cleanup on browser disconnect.
+    if not scan_lock.acquire(blocking=False):
+        raise HTTPException(409, "A scan is already running. Refresh Brain health when it finishes.")
+    try:
+        yield
+    finally:
+        scan_lock.release()
+
+
+@app.post("/api/health/combine-scan", dependencies=[Depends(_single_scan)])
 async def combine_scan():
     """Ask the chat model about every pair of similar notes in the same folder (could they be one note, do they disagree
     on a fact?), then about each orphan or long-untouched note (still worth keeping?). Streams NDJSON: progress, pairs,
@@ -1637,26 +1667,50 @@ async def combine_scan():
         raise HTTPException(503, "CHAT_BASE_URL not configured")
 
     async def run():
-        todo = [(side, a, b) for side, v in vaults.items() for a, b in await asyncio.to_thread(v.combine_candidates)]
+        todo, skipped_pairs = [], []
         known = await asyncio.to_thread(_known_links)
         lone = []  # orphans and notes untouched for months, minus those already flagged by a rule or marked reviewed
+        aside = _aside()
         for side, v in vaults.items():
-            h = await asyncio.to_thread(v.health, known)
+            try:
+                pairs = await asyncio.to_thread(v.combine_candidates)
+            except (MeilisearchError, OSError, ValueError):
+                skipped_pairs.append(side)
+            else:
+                if not pairs and (not v.semantic or v.embed_error):
+                    skipped_pairs.append(side)
+                todo.extend((side, a, b) for a, b in pairs)
+            h = await asyncio.to_thread(v.health, known, aside=aside)
             done = {x["path"] for x in h["archivable"]}
             for p in dict.fromkeys(h["orphans"] + [x["path"] for x in h["stale"]]):
-                if p not in done and "reviewed" not in vault_frontmatter(v.read(p))[0]:
+                if p not in done and _note_key(side, p, "archivable") not in aside and "reviewed" not in vault_frontmatter(v.read(p))[0]:
                     lone.append((side, p))
         total = len(todo) + len(lone)
         found, conflicts, archive = [], [], []
+        failed_pairs, failed_notes = set(), set()
+
+        def progress(attempted):
+            failed = len(failed_pairs) + len(failed_notes)
+            return {"total": total, "checked": attempted - failed, "failed": failed,
+                    "incomplete": bool(failed or skipped_pairs), "skipped_pairs": skipped_pairs}
+
         for i, (side, a, b) in enumerate(todo):
-            yield json.dumps({"checked": i, "total": total}) + "\n"
+            yield json.dumps(progress(i)) + "\n"
             v = vault(side)
             try:
                 ta, tb = v.read(a), v.read(b)
                 d = await chat.combine(a, ta, b, tb, CHAT_BASE_URL, CHAT_MODEL)
-            except (httpx.HTTPError, ValueError, FileNotFoundError):
+                if not isinstance(d, dict) or not isinstance(d.get("merge"), bool):
+                    raise ValueError("Missing merge decision")
+                if d["merge"] and str(d.get("into")).upper() not in ("A", "B"):
+                    raise ValueError("Missing merge direction")
+                c = _conflict(side, a, ta, b, tb, d.get("conflict"))
+                if d.get("conflict") is not None and c is None:
+                    raise ValueError("Could not verify the quoted conflict")
+            except (httpx.HTTPError, ValueError, OSError):
+                failed_pairs.add(_pair_key({"side": side, "path": a, "other": b}))
                 continue
-            if c := _conflict(side, a, ta, b, tb, d.get("conflict")):
+            if c:
                 conflicts.append(c)
                 yield json.dumps({"conflict": c}) + "\n"
             if d.get("merge") is True:
@@ -1665,18 +1719,32 @@ async def combine_scan():
                 found.append(x)
                 yield json.dumps({"pair": x}) + "\n"
         for i, (side, p) in enumerate(lone, len(todo)):
-            yield json.dumps({"checked": i, "total": total}) + "\n"
+            yield json.dumps(progress(i)) + "\n"
             try:
                 d = await chat.worth(p, vault(side).read(p), CHAT_BASE_URL, CHAT_MODEL)
-            except (httpx.HTTPError, ValueError, FileNotFoundError):
+                if not isinstance(d, dict) or not isinstance(d.get("keep"), bool):
+                    raise ValueError("Missing keep decision")
+            except (httpx.HTTPError, ValueError, OSError):
+                failed_notes.add((side, p))
                 continue
             if d.get("keep") is False:
                 x = {"side": side, "path": p, "reason": str(d.get("reason") or "")[:300]}
                 archive.append(x)
                 yield json.dumps({"archive": x}) + "\n"
-        combined.update(scanned=int(time.time()), pairs=found, conflicts=conflicts, archive=archive)
-        _write_private(COMBINED, combined)
-        yield json.dumps({"checked": total, "total": total, "done": True}) + "\n"
+        # A failed check says nothing about its previous result. Rechecked items use the new verdict only.
+        for kind, rows in (("pairs", found), ("conflicts", conflicts)):
+            rows.extend(dict(x, previous=True) for x in combined[kind]
+                        if x["side"] in skipped_pairs or _pair_key(x) in failed_pairs)
+        archive.extend(dict(x, previous=True) for x in combined["archive"] if (x["side"], x["path"]) in failed_notes)
+        stats = progress(total)
+        report = dict(stats, scanned=int(time.time()), pairs=found, conflicts=conflicts, archive=archive)
+        try:
+            _write_private(COMBINED, report)
+        except OSError:
+            yield json.dumps({"error": "Could not save the scan. The previous report is unchanged."}) + "\n"
+            return
+        combined.update(report)
+        yield json.dumps(dict(stats, done=True)) + "\n"
     return StreamingResponse(run(), media_type="application/x-ndjson")
 
 
@@ -1806,6 +1874,16 @@ def health_apply(body: FixIn):
     if not v.safe_path(body.path).exists():  # e.g. a private note's name sent for the mcp vault
         raise HTTPException(404, f"{body.path} is not a note in this vault")
     stem = Path(body.path).stem
+    if c == "keep" and body.kind in ("duplicate", "combine"):
+        path, other = v.canon(body.path), v.canon(body.target)
+        if path == other or not v.safe_path(other).is_file():
+            raise HTTPException(400, "Choose two different existing notes.")
+        _set_aside(health_pair_key(body.side, path, other))
+        return {"done": "kept both"}
+    if c == "keep" and body.kind in ("orphan", "thin", "large", "archivable", "stale", "readstale"):
+        days = {"stale": 180, "readstale": 30}.get(body.kind, 0)
+        _set_aside(_note_key(body.side, v.canon(body.path), body.kind), days)
+        return {"done": f"Check again in {days} days" if days else "Kept for this check"}
     if body.kind == "orphan" and c == "archive":  # nothing links to it because nothing needs it any more
         dest = v.archive_path(body.path)
         v.move(body.path, dest, OWNER)
@@ -1821,7 +1899,9 @@ def health_apply(body: FixIn):
             raise HTTPException(400, f"{c} is not a note in this vault")
         with v.lock:
             text = v.read(body.path)
-            new = LINK_PARTS.sub(lambda m: m.group(1) + c + m.group(3) if link_key(m.group(2)) == link_key(body.target) else m.group(0), text)
+            new = repair_link(text, body.target, c)
+            if new == text or not body.target.strip() or link_key(body.target) in _known_links():
+                raise HTTPException(409, "This broken link has changed or now resolves. Refresh Brain health.")
             v.write(body.path, new, OWNER, base_revision=v.revision(text))
         return {"done": f"[[{body.target}]] → [[{c}]]"}
     if body.kind == "status":
@@ -1835,13 +1915,7 @@ def health_apply(body: FixIn):
     if body.kind == "large":
         r = v.roll_over(body.path, c, OWNER, body.target)
         return {"done": f"moved {r['moved']} entr{'y' if r['moved'] == 1 else 'ies'} to {r['to']}"}
-    if body.kind == "combine" and c == "keep":  # "could be combined", keep both: remembered for later scans; the notes stay as they are
-        _set_aside(_pair_key({"side": body.side, "path": v.canon(body.path), "other": v.canon(body.target)}))
-        return {"done": "kept both"}
     if body.kind in ("stale", "readstale", "thin", "archivable", "duplicate", "combine"):
-        if c == "keep":
-            v.update_properties(body.path, {"reviewed": date.today().isoformat()}, [], OWNER)
-            return {"done": "marked as reviewed"}
         if c == "archive" and body.kind not in ("duplicate", "combine"):
             dest = v.archive_path(body.path)
             v.move(body.path, dest, OWNER)

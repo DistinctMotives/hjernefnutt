@@ -104,16 +104,36 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
 - **Tasks:** every open task in both vaults, dated ones first, with Push 1 week and Copy for an agent. Tasks for an
   agent show its name in its colour; chips filter by who a task is for (yours, or one agent's), and Assign hands one of
   your tasks in the mcp vault to an agent by writing `@name` into it.
-- **Brain health:** hidden characters; broken links; orphans; projects without a status; large, stale, thin and
-  duplicate notes; notes not verified recently; notes agents read often but never update; notes that look finished (`status: done`
-  or similar, or a `due:` date over 90 days ago). Only shared notes appear on the orphan list. Private notes can stand
-  alone, and both vaults still get checked for broken links. Links from journal days and weekly digests don't count
-  toward the orphan check. You can archive orphans and finished notes from their row. Keep stops listing a finished one.
-  A large note's old log entries can be moved to a note next to it (`<note>-log-2026-12.md`).
-  With a chat model, a scan also finds notes that could be combined, notes that disagree (Fix it rewrites the wrong
-  line after you choose), and orphans or long-untouched notes that aren't worth keeping. The scan's results are kept
-  across restarts until the next scan.
 - **Weekly digest:** a note summing up the week's changes, written by itself or when you ask.
+
+### Brain health
+
+Open **Brain health** and choose a section to jump to its findings. Both vaults are checked.
+Private notes can be short and stand alone. Only shared notes appear under **Orphans** and **Thin notes**.
+
+- **Needs attention** shows hidden characters, broken links and conflicting statements from the model scan.
+  Repairs leave link examples in inline code and fenced code blocks alone. When the model has no clear
+  recommendation, choose an action before you can apply it.
+- **Maintenance** covers projects missing a status, notes due for verification, frequently read notes
+  that haven't changed in a month and large notes. **Move old entries…** can move dated log entries
+  to a linked file beside the original. These files have `log_of` and need no project status.
+- **Optional suggestions** covers old, finished, unlinked, short and similar notes. A link from a journal
+  day or weekly digest doesn't count toward the orphan check. **Thin notes** have fewer than 40 words.
+
+**Keep** dismisses one check for one note, even without a chat model. Age reminders return after 30 days
+for frequently read notes or 180 days for untouched notes. Other dismissals stay in effect for that path.
+Existing `reviewed` dates from earlier versions still work. New dismissals leave the note untouched.
+
+**Keep both** stops duplicate and merge suggestions for that pair in either order. Other comparisons and
+checks for disagreements continue. Notes with the same template or mostly fenced output need stronger
+text overlap to count as possible duplicates. Before merging, check that both notes describe the same
+thing and choose which note to keep. The other note moves to the archive.
+
+With a chat model connected, **Scan now** compares related notes in the same folder and looks for old or
+orphaned notes that could be archived. Pair comparisons need semantic search for the corresponding vault.
+A partial scan shows which checks failed or which vault could not be compared. Findings retained from
+earlier checks are labelled **Previous scan**. After restoring the model or semantic search, use
+**Retry scan** to run the checks again.
 
 ### On your phone
 

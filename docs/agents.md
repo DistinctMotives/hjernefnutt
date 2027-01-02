@@ -148,4 +148,6 @@ before assuming delivery.
 
 Use `list_changes()` for recent work, `list_changes(path=...)` for one note’s history and
 `get_diff(path, commit)` to inspect a change. Check `whoami()` for Git sync and search status.
-Use `brain_health()` to find broken links, possible duplicates and notes due for verification.
+Use `brain_health()` to find broken links, possible duplicates and notes due for verification in the shared vault.
+The report respects the owner's dismissals. Before suggesting a merge, check whether the notes describe
+the same thing. Equipment records can share a template while documenting different machines.

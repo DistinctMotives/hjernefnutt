@@ -234,7 +234,11 @@ async def ask_json(system: str, prompt: str, base_url: str, model: str, max_toke
             "response_format": {"type": "json_object"},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]})
         r.raise_for_status()
-    out = re.sub(r"<think>.*?</think>", "", r.json()["choices"][0]["message"]["content"] or "", flags=re.S)
+    try:
+        content = r.json()["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise ValueError("the model gave no usable suggestion; try again") from None
+    out = re.sub(r"<think>.*?</think>", "", content if isinstance(content, str) else "", flags=re.S)
     m = re.search(r"\{.*\}", out, re.S)
     try:
         d = json.loads(m.group(0)) if m else None

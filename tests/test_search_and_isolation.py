@@ -566,7 +566,7 @@ def test_thin_duplicates_and_merge(tmp_path):
     v.write("res/stub.md", "# Stub\n\nlook into this later", "o")
     v.write("res/ok-stub.md", "---\nreviewed: 2026-01-01\n---\nshort but fine", "o")
     v.write("res/topic-moc.md", "- [[a]]\n- [[b]]\n- [[stub]]", "o")
-    v.related = lambda rel, n=8: [{"path": p} for p in ("res/a.md", "res/b.md") if p != rel]
+    v.related = lambda rel, n=8, **kw: [{"path": p} for p in ("res/a.md", "res/b.md") if p != rel]
     h = v.health(set())
     assert [t["path"] for t in h["thin"]] == ["res/stub.md"]
     assert h["duplicates"] == [{"path": "res/a.md", "other": "res/b.md", "overlap": 0.98}]
@@ -585,7 +585,7 @@ def test_combine_candidates(tmp_path):
     v = _plain_vault(tmp_path)
     for r in ("res/a.md", "res/b.md", "res/topic-moc.md", "other/c.md", "res/seen.md"):
         v.write(r, "---\nreviewed: 2026-01-01\n---\nx" if "seen" in r else "x", "o")
-    v.related = lambda rel, n=8: [{"path": p} for p in ("res/a.md", "res/b.md", "res/topic-moc.md", "other/c.md", "res/seen.md") if p != rel]
+    v.related = lambda rel, n=8, **kw: [{"path": p} for p in ("res/a.md", "res/b.md", "res/topic-moc.md", "other/c.md", "res/seen.md") if p != rel]
     # same folder only, MOCs left out; reviewed notes stay in (reviewed: is about age, not contradictions)
     assert v.combine_candidates() == [("res/a.md", "res/b.md"), ("res/a.md", "res/seen.md"), ("res/b.md", "res/seen.md")]
 

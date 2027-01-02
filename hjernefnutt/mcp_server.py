@@ -21,7 +21,7 @@ from . import mcp_help, release, reminders
 from .bitwarden import Refused
 from .vault import (ARCHIVE, CHANNELS, EXCLUDE, GUIDE, INBOX, JOURNAL, LAYOUT, TEMPLATES, WEEKLY, ConflictError, PathError, Vault, folders,
                     _fm_match, _frontmatter, appended_under, edited, find_section, search_all, under, with_properties)
-from .vault import link_key, outline as _outline
+from .vault import health_note_key, link_key, outline as _outline
 
 def _rules(readonly: bool = False, review: bool = False) -> str:
     lines = [
@@ -302,7 +302,8 @@ def read_paths(rec: dict) -> list[str]:
 READ_MIN = 5  # reads in the window that make a long-unchanged note worth checking
 
 
-def read_not_updated(v: Vault, audit: Path | None, read_min: int = READ_MIN, days: int = 30) -> list[dict]:
+def read_not_updated(v: Vault, audit: Path | None, read_min: int = READ_MIN, days: int = 30, *,
+                     aside: set[str] | frozenset[str] = frozenset()) -> list[dict]:
     """Notes agents read at least read_min times in the last `days` days whose last commit is at least `days` old:
     what agents rely on may have drifted from reality. Most read first. Left out like stale: archive, channels,
     journal, templates, weekly, and notes with reviewed: newer than the cutoff. Only notes that exist in this vault
@@ -323,6 +324,7 @@ def read_not_updated(v: Vault, audit: Path | None, read_min: int = READ_MIN, day
     notes, dates = {v.rel(p): p for p in v.notes()}, v.last_commit_dates()
     out = [{"path": r, "reads": n, "last_change": dates[r]} for r, n in reads.items()
            if r in notes and r in dates and not r.startswith(skip) and datetime.fromisoformat(dates[r]) < cutoff
+           and health_note_key(v.side, r, "readstale") not in aside
            and str(_frontmatter(notes[r].read_text(errors="replace"))[0].get("reviewed") or "")[:10] < since]
     return sorted(out, key=lambda x: (-x["reads"], x["path"]))
 
@@ -446,7 +448,8 @@ def _folder(folder: str) -> str:
 
 
 def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, patterns=(), audit: Path | None = None,
-          guide_review=lambda: False, conflicts=lambda: [], task_reminder=lambda: False, secrets_access=None) -> MCPServer:
+          guide_review=lambda: False, conflicts=lambda: [], task_reminder=lambda: False, secrets_access=None,
+          health_aside=frozenset) -> MCPServer:
     """`rerank(query, texts) -> scores | None`: optional reranker for search (see chat.rerank).
     require_key: every tool call must come through the HTTP auth middleware (the app sets it; in-process tests don't).
     propose(path, content, reason, by, kind, base) -> id: where writes from a key in review mode go (the owner's
@@ -1082,7 +1085,7 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
         archivable: notes that look finished (status done or similar, or a due: date long past): archive them with move_note to archive/, or tell the owner;
         large: notes over 100,000 characters, with their largest section: if it's a log, move old entries out with roll_over_log;
         stale: notes untouched for 180 days (check they're still true); thin: near-empty notes;
-        duplicates: notes mostly repeating another (merge, then move the leftover to archive/);
+        duplicates: notes mostly repeating another (check that they describe the same thing before suggesting a merge);
         hidden: notes with invisible characters that can hide text (tell the owner; don't just strip them);
         read_not_updated: notes agents read 5+ times in 30 days but unchanged for 30+ days (check the note against
         reality and update it, or leave it if it's still true);
@@ -1096,7 +1099,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             rel = shared.rel(p)
             known |= {link_key(rel), rel.lower().removesuffix(".md")}
         cap = max(1, min(limit, 200))
-        lists = shared.health(known) | {"read_not_updated": read_not_updated(shared, audit)}
+        aside = health_aside()
+        lists = shared.health(known, aside=aside) | {"read_not_updated": read_not_updated(shared, audit, aside=aside)}
         c = [{k: x[k] for k in ("path", "says", "other", "other_says")} for x in conflicts() if x.get("side") == "mcp"]
         return {k: {"total": len(v), "items": v[:cap]} for k, v in (lists | {"conflicts": c}).items()}
 
