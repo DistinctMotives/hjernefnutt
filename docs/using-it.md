@@ -106,8 +106,9 @@ hjernefnutt understands wikilinks, callouts, embeds and the Tasks plugin's `📅
   your tasks in the mcp vault to an agent by writing `@name` into it.
 - **Brain health:** hidden characters; broken links; orphans; projects without a status; large, stale, thin and
   duplicate notes; notes not verified recently; notes agents read often but never update; notes that look finished (`status: done`
-  or similar, or a `due:` date over 90 days ago). A link from a journal day or weekly digest doesn't keep a note off the
-  orphan list. Orphans and finished notes can be archived from their row; Keep stops listing a finished one.
+  or similar, or a `due:` date over 90 days ago). Only shared notes appear on the orphan list. Private notes can stand
+  alone, and both vaults still get checked for broken links. Links from journal days and weekly digests don't count
+  toward the orphan check. You can archive orphans and finished notes from their row. Keep stops listing a finished one.
   A large note's old log entries can be moved to a note next to it (`<note>-log-2026-12.md`).
   With a chat model, a scan also finds notes that could be combined, notes that disagree (Fix it rewrites the wrong
   line after you choose), and orphans or long-untouched notes that aren't worth keeping. The scan's results are kept

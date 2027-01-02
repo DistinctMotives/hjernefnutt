@@ -369,6 +369,35 @@ def test_chat_note_without_a_working_model(app, client, monkeypatch):
     assert "typed by hand" in app.private.read(r.json()["path"]) and client.get("/api/chats/chat-down0001").status_code == 200
 
 
+def test_private_notes_need_no_incoming_links(app, client, monkeypatch):
+    loose, old = "ideas/scratch.md", "ideas/old.md"
+    app.private.write(loose, "# Scratch\n\nTry [[missing-idea]].\n", "t")
+    app.private.write(old, "# Older note\n", "t")
+    app.shared.write("kit/standalone.md", "# Standalone\n", "t")
+    monkeypatch.setattr(app.private, "last_commit_dates", lambda: {old: "2000-01-01T00:00:00+00:00"})
+    # Simulate an archive recommendation saved by a previous version.
+    monkeypatch.setattr(app, "combined", {"scanned": 1, "pairs": [], "conflicts": [], "archive": [
+        {"side": "private", "path": p, "reason": "old scan"} for p in (loose, old)]})
+    report = client.get("/api/health").json()
+    assert report["private"]["orphans"] == []
+    assert "kit/standalone.md" in report["mcp"]["orphans"]
+    assert {"path": loose, "target": "missing-idea"} in report["private"]["broken"]
+    assert [x["path"] for x in report["combine"]["archive"]] == [old]
+
+    asked = []
+
+    async def worth(path, *_):
+        asked.append(path)
+        return {"keep": True}
+
+    for v in app.vaults.values():
+        monkeypatch.setattr(v, "combine_candidates", lambda: [])
+    monkeypatch.setattr(app, "CHAT_BASE_URL", "http://127.0.0.1:1")
+    monkeypatch.setattr(app.chat, "worth", worth)
+    assert client.post("/api/health/combine-scan").is_success
+    assert loose not in asked and old in asked and "kit/standalone.md" in asked
+
+
 def test_scan_flags_lone_notes_not_worth_keeping(app, client, monkeypatch):
     app.shared.write("kit/howto.md", "# CPU hotplug\n\nGeneric steps from the docs.\n", "t")
     app.shared.write("kit/mine.md", "# My rack\n\nWhy I chose these switches.\n", "t")

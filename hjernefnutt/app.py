@@ -1621,7 +1621,10 @@ def health():
     alive = lambda side, path: vault(side).safe_path(path).exists()  # noqa: E731
     live = [x for x in combined["pairs"] if _pair_key(x) not in aside and alive(x["side"], x["path"]) and alive(x["side"], x["other"])]
     unreviewed = lambda side, path: "reviewed" not in vault_frontmatter(vault(side).read(path))[0]  # noqa: E731  "keep" silences it
-    worth = [x for x in combined["archive"] if alive(x["side"], x["path"]) and unreviewed(x["side"], x["path"])]
+    # Earlier scans could recommend archiving a private note just because nothing linked to it.
+    stale_private = {x["path"] for x in out["private"]["stale"]}
+    worth = [x for x in combined["archive"] if (x["side"] != "private" or x["path"] in stale_private)
+             and alive(x["side"], x["path"]) and unreviewed(x["side"], x["path"])]
     return out | {"combine": {"scanned": combined["scanned"], "pairs": live, "conflicts": _conflicts(), "archive": worth}}
 
 

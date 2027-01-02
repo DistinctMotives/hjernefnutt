@@ -1605,7 +1605,7 @@ class Vault:
         return dates
 
     def health(self, known: set[str], stale_days: int = 180, verify_days: int = VERIFY_DAYS) -> dict:
-        """Broken [[links]] (digests and archive left out: they name old paths), notes no other note links to (links from
+        """Broken [[links]] (digests and archive left out: they name old paths), shared notes no other note links to (links from
         journal days, digests, archive, channels and templates don't count: a digest lists every new note), projects
         without status, notes untouched for stale_days, notes over LARGE_NOTE with their largest section,
         notes whose verified: date is older than verify_days.
@@ -1620,12 +1620,14 @@ class Vault:
                 if not t or re.search(r"\.(png|jpe?g|gif|webp|pdf)$", t, re.I):
                     continue
                 k = link_key(t)
-                if not rel.startswith(skip):
+                if self.side != "private" and not rel.startswith(skip):
                     linked.add(k)
                 if k not in known and t.lower().removesuffix(".md") not in known and not rel.startswith((ARCHIVE, WEEKLY)):
                     broken.append({"path": rel, "target": t})
-        orphans = [r for r in texts if not r.startswith(skip + (INBOX,)) and "/" in r
-                   and link_key(r) not in linked and not r.endswith("-moc.md")]
+        # Private notes can stand alone. Missing targets still count as broken links in both vaults.
+        orphans = [] if self.side == "private" else [
+            r for r in texts if not r.startswith(skip + (INBOX,)) and "/" in r
+            and link_key(r) not in linked and not r.endswith("-moc.md")]
         no_status = [r for r, t in texts.items() if r.startswith(PROJECTS) and "status" not in _frontmatter(t)[0]]
         cutoff = datetime.now().astimezone().timestamp() - stale_days * 86400
         dates = self.last_commit_dates()
