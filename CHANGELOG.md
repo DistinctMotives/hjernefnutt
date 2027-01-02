@@ -2,6 +2,16 @@
 
 What changed in each release. The same notes are on the [releases page](https://github.com/DistinctMotives/hjernefnutt/releases).
 
+## 0.0.122 (2027-01-02)
+
+- Brain health groups findings under **Needs attention**, **Maintenance** and **Optional suggestions**. Private notes can be short and unlinked. Project logs no longer need a status, and similar equipment records are less likely to appear as duplicates.
+- **Keep** dismisses one check without editing the note. **Keep both** dismisses duplicate and merge suggestions for that pair while keeping conflict checks active.
+- Link repairs preserve code examples. Review the merge direction before combining notes. If the model has no clear recommendation, choose an action before applying it.
+- Partial scans mark earlier findings and offer **Retry scan**. If the report fails to load, you can reload it without running the model again.
+- The secret editor explains what **Replace secret value** changes. It leaves the credential at its source unchanged.
+
+As with any restart, pending secret change proposals expire and must be resubmitted.
+
 ## 0.0.121 (2027-01-02)
 
 - Choose **Edit** next to a secret to rename it, update its purpose or username, move it to another folder, or replace its value. The editor keeps the stored value hidden. IDs and `secret:…` references stay the same.

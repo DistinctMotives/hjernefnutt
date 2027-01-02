@@ -1,6 +1,6 @@
 [project]
 name = "hjernefnutt"
-version = "0.0.121"
+version = "0.0.122"
 requires-python = ">=3.14"
 license = "MIT"
 dependencies = [
