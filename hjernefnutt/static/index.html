@@ -2542,7 +2542,7 @@ async function bwEditSecret(sid) {
       <div class="bw-impact" hidden aria-live="polite"></div>
       <label class="bw-opt" data-resume hidden><input type="checkbox" name="resume">I verified the folder and credential. Resume access.</label>
       <div class="bw-replace">
-        <label class="bw-opt"><input type="checkbox" name="replace"><span>Replace value<small data-keep>The current value stays in Bitwarden.</small></span></label>
+        <label class="bw-opt"><input type="checkbox" name="replace"><span>Replace secret value<small data-keep>If you only replace the value, the name, ID and permissions stay the same.</small></span></label>
         <div data-replacement hidden>
           <label>New value <textarea class="txt masked" name="value" rows="3" maxlength="16384" disabled spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
             <small>This updates the stored copy only. Rotate the credential at its source separately.</small></label>

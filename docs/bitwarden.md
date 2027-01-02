@@ -224,7 +224,7 @@ Choose **Edit** next to a secret or **Edit secret…** in its sidebar menu. Chan
 When you change folders, check the preview for changes to agent access, expiry times and who can request the secret.
 Permissions set directly on the secret follow it. Choose **No folder** to remove inherited permissions.
 
-The editor never displays the stored value. To replace it, select **Replace value** and paste the new value. This updates
+The editor never displays the stored value. To replace it, select **Replace secret value** and paste the new value. This updates
 the copy in Bitwarden. Rotate the credential separately at the service that issued it.
 
 If the secret or permissions changed while the editor was open, **Reload secret** discards your unsaved edits and loads the
