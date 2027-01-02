@@ -89,6 +89,30 @@ def test_age_dismissals_expire_and_leave_other_checks_visible(app, client, repor
     assert h["stale"] and not h["orphans"]
 
 
+def test_age_and_orphan_dismissals_do_not_hide_archive_suggestions(app, client, report, monkeypatch, tmp_path):
+    monkeypatch.setattr(app, "COMBINED", tmp_path / "scan.json")
+    monkeypatch.setattr(app, "CHAT_BASE_URL", "http://127.0.0.1:1")
+    path = "ideas/retired.md"
+    for v in app.vaults.values():
+        v.write(path, "Old plan", "owner")
+    monkeypatch.setattr(app.private, "last_commit_dates", lambda: {path: "2000-01-01T00:00:00+00:00"})
+
+    async def worth(*_):
+        return {"keep": False, "reason": "Retired"}
+
+    monkeypatch.setattr(app.chat, "worth", worth)
+    assert client.post("/api/health/combine-scan").is_success
+    before = report()["combine"]["archive"]
+    assert {x["side"] for x in before} == {"private", "mcp"}
+    for side, kind in (("private", "stale"), ("mcp", "orphan")):
+        assert client.post("/api/health/apply", json=dict(side=side, path=path, kind=kind, choice="keep")).is_success
+    h = report()
+    assert not h["private"]["stale"] and not h["mcp"]["orphans"]
+    assert h["combine"]["archive"] == before
+    assert client.post("/api/health/combine-scan").is_success
+    assert report()["combine"]["archive"] == before
+
+
 def test_log_rollover_never_creates_a_project_status_warning(app, report):
     app.shared.write("projects/home.md", "# Home\n\n## Log\n- 2000-01-01: first\n", "owner")
     result = app.shared.roll_over("projects/home.md", "2001-01-01", "owner")

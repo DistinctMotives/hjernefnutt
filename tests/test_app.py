@@ -511,7 +511,7 @@ def test_set_aside_survives_a_new_scan(app, client, monkeypatch):
     async def model(a, ta, b, tb, *_):
         if a == "kit/a.md":
             return {"merge": False, "conflict": {"a": "lasts 20 minutes", "b": "lasts 40 minutes"}}
-        return {"merge": True, "into": "A", "reason": "same topic"}
+        return {"merge": True, "into": "A", "reason": "same topic", "conflict": None}
     monkeypatch.setattr(app.chat, "combine", model)
     scan = lambda: client.post("/api/health/combine-scan").text  # noqa: E731
     combine = lambda: client.get("/api/health").json()["combine"]  # noqa: E731

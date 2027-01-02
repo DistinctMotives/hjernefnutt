@@ -192,22 +192,34 @@ def link_key(target: str) -> str:
 
 # Inline code can span lines and contain shorter runs of backticks. Only a matching run closes it.
 _CODE_SPAN = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
+_HEALTH_FENCE = re.compile(r"^((?:[ \t]*(?:>|(?:[-+*]|[0-9]{1,9}[.)])[ \t]))*)[ \t]*(`{3,}|~{3,})")
 
 
 def _prose_blocks(text: str):
     """Offsets of paragraphs outside code blocks."""
-    # A quoted example can contain its own fences. Keep the original lines for offsets.
-    lines = text.splitlines(keepends=True) + [""]
-    unquoted = (re.sub(r"^(?: {0,3}> ?)+", "", line) for line in lines)
+    # List markers may open a fence but never close one. Match the same quote depth
+    # on the closing line so a quoted fence in a code sample stays literal.
+    close = None
     start = end = 0
-    for raw, (line, outside) in zip(lines, _markdown_lines(unquoted)):
-        # _markdown_lines marks the opening fence itself as outside. A blank line ends a paragraph.
-        indented_code = start == end and line.startswith(("    ", "\t"))
-        if not outside or indented_code or not line.strip() or line.lstrip().startswith(("```", "~~~")):
-            if start < end:
-                yield start, end
-            start = end + len(raw)
+    for raw in text.splitlines(keepends=True):
+        if close:
+            if close.fullmatch(raw):
+                close = None
+        elif m := _HEALTH_FENCE.match(raw):
+            quotes = m[1].count(">")
+            # The last marker may repeat, allowing a longer closing fence.
+            close = re.compile(rf"(?:[ \t]*>){{{quotes}}}[ \t]*{m[2]}+\s*")
+        else:
+            line = re.sub(r"^(?: {0,3}> ?)+", "", raw)
+            if line.strip() and not (start == end and line.startswith(("    ", "\t"))):
+                end += len(raw)
+                continue
+        if start < end:
+            yield start, end
         end += len(raw)
+        start = end
+    if start < end:
+        yield start, end
 
 
 def _health_links(text: str):
@@ -1660,8 +1672,7 @@ class Vault:
                 dates.setdefault(f.strip(), date)
         return dates
 
-    def health(self, known: set[str], stale_days: int = 180, verify_days: int = VERIFY_DAYS, *,
-               aside: set[str] | frozenset[str] = frozenset()) -> dict:
+    def health(self, known: set[str], stale_days: int = 180, verify_days: int = VERIFY_DAYS) -> dict:
         """Broken [[links]] (digests and archive left out: they name old paths), shared notes no other note links to (links from
         journal days, digests, archive, channels and templates don't count: a digest lists every new note), projects
         without status, notes untouched for stale_days, notes over LARGE_NOTE with their largest section,
@@ -1721,15 +1732,22 @@ class Vault:
         large.sort(key=lambda x: -x["size"])
         duplicates = self.duplicates({r: w for r, w in words.items() if len(w) >= THIN_WORDS}, live)
 
-        def visible(kind, rows):
-            return [x for x in rows if health_note_key(self.side, x["path"], kind) not in aside]
-
-        return {"broken": broken, "no_status": sorted(no_status),
-                "orphans": sorted(r for r in orphans if health_note_key(self.side, r, "orphan") not in aside),
-                "stale": visible("stale", stale), "thin": visible("thin", thin),
-                "archivable": visible("archivable", archivable), "large": visible("large", large),
+        return {"broken": broken, "no_status": sorted(no_status), "orphans": sorted(orphans),
+                "stale": stale, "thin": thin, "archivable": archivable, "large": large,
                 "hidden": self.hidden(), "verify": self.unverified(texts, skip, verify_days),
-                "duplicates": [x for x in duplicates if health_pair_key(self.side, x["path"], x["other"]) not in aside]}
+                "duplicates": duplicates}
+
+    def visible_health(self, report: dict, aside: set[str] | frozenset[str]) -> dict:
+        """Apply dismissals only for display. Other checks need the original findings."""
+        if not aside:
+            return report
+        out = report.copy()
+        for kind in ("stale", "thin", "archivable", "large"):
+            out[kind] = [x for x in report[kind] if health_note_key(self.side, x["path"], kind) not in aside]
+        out["orphans"] = [p for p in report["orphans"] if health_note_key(self.side, p, "orphan") not in aside]
+        out["duplicates"] = [x for x in report["duplicates"]
+                             if health_pair_key(self.side, x["path"], x["other"]) not in aside]
+        return out
 
     @staticmethod
     def unverified(texts: dict[str, str], skip: tuple[str, ...], days: int) -> list[dict]:

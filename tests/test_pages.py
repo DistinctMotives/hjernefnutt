@@ -1223,6 +1223,7 @@ def test_health_review_and_retry(server, width):
         assert not sent
         duplicate.locator("[data-act=keep]").click()
         sync_api.expect(duplicate).to_have_count(0)
+        sync_api.expect(page.locator("#toasts")).to_contain_text("kit/power.md + kit/battery.md")
         assert sent == [dict(side="mcp", kind="duplicate", path=pair["path"], target=pair["other"], choice="keep")]
         sync_api.expect(health.locator(".hjump").last.locator(".cnt")).to_have_text("0")
 
@@ -1233,6 +1234,84 @@ def test_health_review_and_retry(server, width):
         page.route("**/api/health/combine-scan", retry)
         health.get_by_role("button", name="Retry scan").click()
         sync_api.expect(health.get_by_role("button", name="Scan again")).to_be_visible()
+        sync_api.expect(health.locator(".hclear")).to_contain_text(["Could be combined"])
+
+
+def test_health_merge_and_scan_failures(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(viewport={"width": 375, "height": 800}, service_workers="block")
+        page.set_default_timeout(6000)
+        page.route("**/api/status", lambda r: r.fulfill(json={"chat": True}))
+        pairs = [dict(side="mcp", path=f"kit/{name}.md", other="kit/rack.md", previous=True) for name in ("a", "b")]
+        model = dict(scanned=int(time.time()), pairs=pairs, archive=[], conflicts=[], incomplete=True, failed=2, total=2)
+        page.route("**/api/health", lambda r: r.fulfill(json=dict(mcp={}, private={}, combine=model)))
+        sent = []
+
+        def apply(route):
+            sent.append(route.request.post_data_json)
+            pairs.pop(0)
+            route.fulfill(json={"done": "merged"})
+
+        page.route("**/api/health/apply", apply)
+        login(page, server)
+        page.locator('body[data-screen="home"]').wait_for()
+        page.evaluate("show('health')")
+        health = page.locator("#v-health")
+        for response, message in [
+            (dict(status=409, json={"detail": "A scan is already running."}), "already running"),
+            (dict(body='{"error":"Could not save the scan."}\n'), "Could not save"),
+            (dict(body='{"checked":1,"total":2}\n'), "stopped before it finished"),
+        ]:
+            page.route("**/api/health/combine-scan", lambda r: r.fulfill(**response), times=1)
+            health.get_by_role("button", name="Retry scan").click()
+            sync_api.expect(health.locator("#cscan-msg")).to_contain_text(message)
+            sync_api.expect(health.locator(".hold")).to_have_text(["Previous scan", "Previous scan"])
+        for name, direction in (("a", "merge"), ("b", "absorb")):
+            path = f"kit/{name}.md"
+            row = health.locator(f'[data-kind="combine"][data-path="{path}"]')
+            row.get_by_role("button", name="Review merge…").click()
+            box = health.locator(".sug")
+            sync_api.expect(box.locator("[data-act=accept]")).to_be_disabled()
+            choice = f"{direction}:kit/rack.md"
+            box.locator("select").select_option(choice)
+            box.locator("[data-act=accept]").click()
+            sync_api.expect(row).to_have_count(0)
+            assert sent[-1] == dict(side="mcp", kind="combine", path=path, target="kit/rack.md", choice=choice)
+
+
+def test_health_report_failure_and_age_reminders(server):
+    with sync_api.sync_playwright() as p, p.chromium.launch() as browser:
+        page = browser.new_page(service_workers="block")
+        page.set_default_timeout(6000)
+        changed = "2025-01-02T00:00:00Z"
+        shared = dict(stale=[dict(path="kit/old.md", date=changed)],
+                      read_not_updated=[dict(path="kit/busy.md", reads=10, last_change=changed)])
+        report = dict(mcp=shared, private={}, combine=dict(pairs=[], archive=[], conflicts=[]))
+        page.route("**/api/health", lambda r: r.fulfill(json=report))
+        sent = []
+
+        def apply(route):
+            sent.append(route.request.post_data_json)
+            shared["stale" if sent[-1]["kind"] == "stale" else "read_not_updated"] = []
+            route.fulfill(json={"done": "Kept"})
+
+        page.route("**/api/health/apply", apply)
+        login(page, server)
+        page.locator('body[data-screen="home"]').wait_for()
+        health = page.locator("#v-health")
+        for initial in (True, False):
+            page.route("**/api/health", lambda r: r.fulfill(status=500, json={"error": "Report unavailable"}), times=1)
+            page.evaluate("show('health')" if initial else "loadHealth()")
+            sync_api.expect(health.get_by_role("alert")).to_contain_text("Report unavailable")
+            sync_api.expect(health.locator(".hrow")).to_have_count(0)
+            health.get_by_role("button", name="Retry loading report").click()
+            sync_api.expect(health.locator(".hrow")).to_have_count(2)
+        for kind, name, days in (("stale", "old", 180), ("readstale", "busy", 30)):
+            row = health.locator(f'[data-kind="{kind}"]')
+            row.get_by_role("button", name=f"Keep for {days} days").click()
+            sync_api.expect(row).to_have_count(0)
+            sync_api.expect(page.locator("#toasts")).to_contain_text(f"{name}: Kept")
+            assert sent[-1] == dict(side="mcp", kind=kind, path=f"kit/{name}.md", target="", choice="keep")
 
 
 def test_health_keep_without_model(server):

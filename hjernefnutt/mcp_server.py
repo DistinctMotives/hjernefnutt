@@ -1100,7 +1100,8 @@ def build(shared: Vault, rerank=None, require_key: bool = False, propose=None, p
             known |= {link_key(rel), rel.lower().removesuffix(".md")}
         cap = max(1, min(limit, 200))
         aside = health_aside()
-        lists = shared.health(known, aside=aside) | {"read_not_updated": read_not_updated(shared, audit, aside=aside)}
+        lists = shared.visible_health(shared.health(known), aside)
+        lists["read_not_updated"] = read_not_updated(shared, audit, aside=aside)
         c = [{k: x[k] for k in ("path", "says", "other", "other_says")} for x in conflicts() if x.get("side") == "mcp"]
         return {k: {"total": len(v), "items": v[:cap]} for k, v in (lists | {"conflicts": c}).items()}
 

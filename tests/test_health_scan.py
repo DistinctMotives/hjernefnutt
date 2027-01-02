@@ -72,6 +72,28 @@ def test_partial_scan_keeps_only_unchecked_findings(app, client, monkeypatch, sc
     assert not any(app.combined[kind] for kind in ("archive", "pairs", "conflicts"))
 
 
+def test_missing_conflict_decision_is_not_an_all_clear(app, client, monkeypatch, scan):
+    a, b = "kit/a.md", "kit/b.md"
+    app.private.write(a, "Capacity is 10 GB", "t")
+    app.private.write(b, "Capacity is 20 GB", "t")
+    monkeypatch.setattr(app.private, "combine_candidates", lambda: [(a, b)])
+    verdict = {"merge": False, "conflict": {"a": "Capacity is 10 GB", "b": "Capacity is 20 GB"}}
+
+    async def compare(*_):
+        return verdict
+
+    monkeypatch.setattr(app.chat, "combine", compare)
+    assert scan()[-1]["checked"] == 1
+    (old,) = app._load_scan()["conflicts"]
+    del verdict["conflict"]
+    stats = scan()[-1]
+    assert stats["incomplete"] and stats["failed"] == 1 and stats["checked"] == 0
+    assert client.get("/api/health").json()["combine"]["conflicts"] == [dict(old, previous=True)]
+    verdict["conflict"] = None
+    assert not scan()[-1]["incomplete"]
+    assert app._load_scan()["conflicts"] == []
+
+
 def test_model_outage_preserves_saved_archive_finding(app, monkeypatch, scan):
     path = "kit/idea.md"
     app.shared.write(path, "An old note", "t")

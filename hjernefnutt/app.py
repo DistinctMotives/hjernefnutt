@@ -1631,13 +1631,14 @@ def _conflicts(side: str | None = None) -> list[dict]:
 def health():
     known = _known_links()
     aside = _aside()
-    out = {side: v.health(known, aside=aside) for side, v in vaults.items()}
+    raw = {side: v.health(known) for side, v in vaults.items()}
+    out = {side: v.visible_health(raw[side], aside) for side, v in vaults.items()}
     out["mcp"]["read_not_updated"] = mcp_server.read_not_updated(shared, AUDIT, aside=aside)
     alive = lambda side, path: vault(side).safe_path(path).exists()  # noqa: E731
     live = [x for x in combined["pairs"] if _pair_key(x) not in aside and alive(x["side"], x["path"]) and alive(x["side"], x["other"])]
     unreviewed = lambda side, path: "reviewed" not in vault_frontmatter(vault(side).read(path))[0]  # noqa: E731  "keep" silences it
     # Earlier scans could recommend archiving a private note just because nothing linked to it.
-    stale_private = {x["path"] for x in out["private"]["stale"]}
+    stale_private = {x["path"] for x in raw["private"]["stale"]}
     worth = [x for x in combined["archive"] if (x["side"] != "private" or x["path"] in stale_private)
              and _note_key(x["side"], x["path"], "archivable") not in aside
              and alive(x["side"], x["path"]) and unreviewed(x["side"], x["path"])]
@@ -1680,7 +1681,7 @@ async def combine_scan():
                 if not pairs and (not v.semantic or v.embed_error):
                     skipped_pairs.append(side)
                 todo.extend((side, a, b) for a, b in pairs)
-            h = await asyncio.to_thread(v.health, known, aside=aside)
+            h = await asyncio.to_thread(v.health, known)
             done = {x["path"] for x in h["archivable"]}
             for p in dict.fromkeys(h["orphans"] + [x["path"] for x in h["stale"]]):
                 if p not in done and _note_key(side, p, "archivable") not in aside and "reviewed" not in vault_frontmatter(v.read(p))[0]:
@@ -1704,8 +1705,10 @@ async def combine_scan():
                     raise ValueError("Missing merge decision")
                 if d["merge"] and str(d.get("into")).upper() not in ("A", "B"):
                     raise ValueError("Missing merge direction")
-                c = _conflict(side, a, ta, b, tb, d.get("conflict"))
-                if d.get("conflict") is not None and c is None:
+                if "conflict" not in d:
+                    raise ValueError("Missing conflict decision")
+                c = _conflict(side, a, ta, b, tb, d["conflict"])
+                if d["conflict"] is not None and c is None:
                     raise ValueError("Could not verify the quoted conflict")
             except (httpx.HTTPError, ValueError, OSError):
                 failed_pairs.add(_pair_key({"side": side, "path": a, "other": b}))

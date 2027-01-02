@@ -1,5 +1,29 @@
 """Brain health should only repair the Markdown links it reported."""
+import pytest
+
 from test_app import app, client  # noqa: F401 (fixtures)
+
+
+@pytest.mark.parametrize(("opening", "indent", "fence"), [
+    ("- ", "  ", "```"),
+    ("* ", "  ", "~~~"),
+    ("+ ", "  ", "````"),
+    ("1. ", "   ", "~~~"),
+    ("> 1) ", ">    ", "```"),
+    ("- > > ", "  > > ", "~~~"),
+])
+def test_repair_skips_list_fence_and_resumes_after_it(opening, indent, fence):
+    from hjernefnutt.vault import repair_link
+
+    example = f"{opening}{fence}md\n{indent}[[missing]]\n{indent}{fence}\n\n"
+    assert repair_link(example + "Fix [[missing]]", "missing", "new") == example + "Fix [[new]]"
+
+
+def test_list_marker_in_fenced_code_is_not_a_closing_fence():
+    from hjernefnutt.vault import repair_link
+
+    example = "```md\n- ```\n  [[missing]]\n> ```\n[[missing]]\n```\n"
+    assert repair_link(example + "[[missing]]", "missing", "new") == example + "[[new]]"
 
 
 def test_broken_link_repair_leaves_code_and_other_paths_untouched(app, client):

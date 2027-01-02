@@ -120,8 +120,9 @@ Private notes can be short and stand alone. Only shared notes appear under **Orp
 - **Optional suggestions** covers old, finished, unlinked, short and similar notes. A link from a journal
   day or weekly digest doesn't count toward the orphan check. **Thin notes** have fewer than 40 words.
 
-**Keep** dismisses one check for one note, even without a chat model. Age reminders return after 30 days
-for frequently read notes or 180 days for untouched notes. Other dismissals stay in effect for that path.
+**Keep** dismisses one check for one note, even without a chat model. For example, dismissing an age
+reminder leaves any separate archive suggestion visible. Age reminders return after 30 days for frequently
+read notes or 180 days for untouched notes. Other dismissals stay in effect for that path.
 Existing `reviewed` dates from earlier versions still work. New dismissals leave the note untouched.
 
 **Keep both** stops duplicate and merge suggestions for that pair in either order. Other comparisons and
@@ -133,7 +134,8 @@ With a chat model connected, **Scan now** compares related notes in the same fol
 orphaned notes that could be archived. Pair comparisons need semantic search for the corresponding vault.
 A partial scan shows which checks failed or which vault could not be compared. Findings retained from
 earlier checks are labelled **Previous scan**. After restoring the model or semantic search, use
-**Retry scan** to run the checks again.
+**Retry scan** to run the checks again. If the report itself fails to load, **Retry loading report**
+fetches the saved results without running the model again.
 
 ### On your phone
 

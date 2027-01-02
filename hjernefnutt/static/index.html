@@ -4226,11 +4226,24 @@ async function loadActivity() {
   el.querySelector('.tile.jump')?.addEventListener('click', () => $('#aerrors')?.scrollIntoView({behavior: 'smooth'}));
   el.querySelectorAll('[data-more]').forEach(b => b.onclick = () => { b.previousElementSibling.hidden = false; b.remove(); });
 }
+let healthRequest = 0;
 async function loadHealth() {
+  const request = ++healthRequest;
   const root = $('#v-health');
   if (!root.querySelector('.hsum')) root.innerHTML = '<div class="page"><h1>Brain health</h1><p class="note-msg">Checking…</p></div>';
-  if (chatOn === null) await status().catch(() => {});
-  const r = await api('/api/health'), scan = r.combine;
+  let r;
+  try {
+    if (chatOn === null) await status().catch(() => {});
+    r = await api('/api/health');
+  } catch (err) {
+    if (request !== healthRequest) return;
+    root.innerHTML = `<div class="page"><h1>Brain health</h1>
+      <p role="alert">Couldn’t load the health report. ${esc(err.message)}</p>
+      <button class="btn" data-act="reload-health">Retry loading report</button></div>`;
+    return;
+  }
+  if (request !== healthRequest) return;
+  const scan = r.combine;
   const all = k => SIDES.flatMap(s => (r[s]?.[k] || []).map(x => [s, x]));
   const action = (act, label, title = label) => `<button class="btn hs" data-act="${act}" title="${esc(title)}">${label}</button>`;
   const row = (side, path, extra = '', kind = '', target = '') => {
@@ -4310,6 +4323,10 @@ async function loadHealth() {
 }
 let healthConflicts = [];
 const nname = p => p.split('/').pop().replace(/\.md$/, '');
+function healthConfirmation(path, target, kind, choice, done) {
+  const pair = choice === 'keep' && ['duplicate', 'combine'].includes(kind);
+  toast(`${pair ? path + ' + ' + target : nname(path)}: ${done}`);
+}
 // Fix it on two notes that disagree: the model says which line is likely right and rewrites the other; the owner picks
 // (or edits the line, or sets the pair aside) and only Apply writes, as one edit of that one line
 async function conflictAct(b) {
@@ -4407,13 +4424,14 @@ $('#v-health').onclick = async e => {
     b.disabled = true;
     try {
       const r = await api('/api/health/apply', json('POST', {side, path, kind, target, choice}));
-      toast(`${path.split('/').pop().replace(/\.md$/, '')}: ${r.done}`);
+      healthConfirmation(path, target, kind, choice, r.done);
       if (choice !== 'keep') await loadTree();
       await loadHealth();
     } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
     return;
   }
   if (sug) return;
+  if (b?.dataset.act === 'reload-health') return loadHealth();
   if (b?.dataset.act === 'combine-scan') return combineScan(b);
   const h = e.target.closest('.hrow'); if (!h) return;
   if (!b) return openNote(h.dataset.side, h.dataset.path);
@@ -4429,7 +4447,7 @@ $('#v-health').onclick = async e => {
     b.disabled = true;
     try {
       const r = await api('/api/health/apply', json('POST', {side, path, kind, target, choice: 'keep'}));
-      toast(r.done); await loadHealth();
+      healthConfirmation(path, target, kind, 'keep', r.done); await loadHealth();
     } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
     return;
   }
